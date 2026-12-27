@@ -21,6 +21,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
@@ -477,6 +478,8 @@ func inert(m Model, id string) string {
 		return "the selected card is open, and a press never shuts it"
 	case strings.HasPrefix(id, cardID) && m.relationOpen() && cardType(m, id) == m.graphSel:
 		return "the card of the open relation; only another of its rows changes it"
+	case m.relationOpen() && id == openRow(m):
+		return "the row of the open relation; its panel is shown already"
 	case id == "do:dialog-outside" && m.formNote:
 		return "the form keeps what was typed and already says so"
 	}
@@ -492,10 +495,20 @@ func cardType(m Model, id string) string {
 	return m.graphBounds[i].Type
 }
 
+// openRow is the region of the open relation's row on its card.
+func openRow(m Model) string {
+	k := slices.IndexFunc(m.graphBounds, func(b fga.CardBounds) bool { return b.Type == m.graphSel })
+	return fmt.Sprintf("%s%d:%d", cardID, k, factAt(m.graph.Facts(m.graphSel), m.rel.rel))
+}
+
 // sample thins the rows of a list to the first two and the last: one code
 // answers a press on any of them.
 func sample(ids []string) []string {
 	family := func(id string) string {
+		// A card's own region has no place after it, and every one is walked.
+		if strings.HasPrefix(id, cardID) && strings.Count(id, ":") == 3 {
+			return strings.TrimRight(id, "0123456789")
+		}
 		for _, p := range []string{"row:", "do:log:", "do:opt-row:", "do:found:"} {
 			if strings.HasPrefix(id, p) {
 				return strings.TrimRight(id, "0123456789")

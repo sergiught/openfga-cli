@@ -40,6 +40,9 @@ type DiagramOptions struct {
 	// Mark wraps each line of the k-th card, in bounds order, so that a caller
 	// can tell where the card ended up. It must add no width.
 	Mark func(k int, line string) string
+	// MarkRow wraps, inside that, the cells of the i-th relation of the k-th
+	// card, as RelationAt counts them. It too must add no width.
+	MarkRow func(k, i int, cells string) string
 }
 
 // DiagramAnim is one frame of the diagram's motion.
@@ -183,7 +186,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 			bb = &cp
 		}
 		drawCard(c, bb, b.typ == opts.Selected)
-		cards = append(cards, cardSpan{k: index[b.typ], x: bb.x, y: bb.y, w: bb.w, h: bb.h})
+		cards = append(cards, cardSpan{k: index[b.typ], x: bb.x, y: bb.y, w: bb.w, h: bb.h, colW: bb.colW, rels: len(bb.rels)})
 		if _, _, ok := style.GradientEnds(); ok && prog < 1 {
 			fadeRect(c, bb.x, bb.y, bb.w, bb.h, prog)
 		}
@@ -191,11 +194,15 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	if opts.Mark == nil {
 		cards = nil
 	}
-	return r.header + "\n\n" + c.marked(cards, opts.Mark), slices.Clone(r.bounds)
+	return r.header + "\n\n" + c.marked(cards, opts.Mark, opts.MarkRow), slices.Clone(r.bounds)
 }
 
 // cardSpan is where one card was drawn on the canvas.
-type cardSpan struct{ k, x, y, w, h int }
+type cardSpan struct {
+	k, x, y, w, h int
+	colW          []int
+	rels          int
+}
 
 // of reports whether dc has a diagram of this model.
 func (dc *DiagramCache) of(g Graph) bool {
@@ -857,10 +864,10 @@ func (c *canvas) at(x, y int) rune {
 	return c.cells[y][x].r
 }
 
-func (c *canvas) String() string { return c.marked(nil, nil) }
+func (c *canvas) String() string { return c.marked(nil, nil, nil) }
 
 // marked is String with each line of each card passed through mark.
-func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string) string {
+func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string, markRow func(k, i int, cells string) string) string {
 	// Cards never overlap, so left to right they cut a row into pieces.
 	slices.SortFunc(cards, func(a, b cardSpan) int { return a.x - b.x })
 	var b strings.Builder
@@ -877,7 +884,7 @@ func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string) 
 			}
 			writeCells(&b, row[x:s.x])
 			var card strings.Builder
-			writeCells(&card, row[s.x:s.x+s.w])
+			writeCard(&card, row[s.x:s.x+s.w], s, y-s.y-firstRow, markRow)
 			b.WriteString(mark(s.k, card.String()))
 			x = s.x + s.w
 		}
@@ -887,6 +894,33 @@ func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string) 
 		}
 	}
 	return b.String()
+}
+
+// writeCard renders one line of a card, marking each relation on it where it
+// is the j-th line of the card's rows.
+func writeCard(b *strings.Builder, row []scell, s cardSpan, j int, markRow func(k, i int, cells string) string) {
+	x, per := 0, s.h-cardChrome
+	if markRow != nil && j >= 0 && j < per {
+		left := 2
+		for col, width := range s.colW {
+			i := col*per + j
+			if i >= s.rels {
+				break
+			}
+			// The cells RelationAt gives this column: one either side of it,
+			// and in the last one all up to the border.
+			from, to := left-1, left+width+1
+			if col == len(s.colW)-1 {
+				to = s.w - 1
+			}
+			writeCells(b, row[x:from])
+			var cells strings.Builder
+			writeCells(&cells, row[from:to])
+			b.WriteString(markRow(s.k, i, cells.String()))
+			x, left = to, left+width+2
+		}
+	}
+	writeCells(b, row[x:])
 }
 
 // writeCells renders a run of cells, one escape sequence per change of style.

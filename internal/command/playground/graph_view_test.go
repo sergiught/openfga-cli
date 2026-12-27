@@ -828,7 +828,7 @@ func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
 
 	// Hover tints the card and changes nothing else.
 	plain := m.View().Content
-	x, y := regionAt(t, m, org)
+	x, y := cardName(t, m, "organization") // a relation's row lights alone
 	hovered := feed(t, m, tea.MouseMotionMsg{X: x, Y: y})
 	assert.Equal(t, org, hovered.hover)
 	assert.NotEqual(t, plain, hovered.View().Content)

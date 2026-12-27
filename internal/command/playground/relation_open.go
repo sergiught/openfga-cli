@@ -26,7 +26,14 @@ type relationPanel struct {
 	rel    string
 	inside bool
 	at     int
-	back   []fga.RelationRef
+	back   []backStep
+}
+
+// backStep is a relation followed from, and the place among its leading rows
+// of the one that was followed.
+type backStep struct {
+	fga.RelationRef
+	at int
 }
 
 // relationOpen is whether the panel is the Model section's to draw: it stays
@@ -92,12 +99,12 @@ func (m Model) leads() []string {
 	return out
 }
 
-// enterPanel puts the keys on the first row that leads to to, or on the first
-// that leads anywhere. With none there is nothing to choose, so they stay on
-// the card.
-func (m *Model) enterPanel(to string) {
-	leads := m.leads()
-	m.rel.inside, m.rel.at = len(leads) > 0, max(0, slices.Index(leads, to))
+// enterPanel puts the keys on the at-th row that leads somewhere, or on the
+// last one there is. With none there is nothing to choose, so they stay on the
+// card.
+func (m *Model) enterPanel(at int) {
+	n := len(m.leads())
+	m.rel.inside, m.rel.at = n > 0, max(0, min(at, n-1))
 	m.revealLead()
 }
 
@@ -145,19 +152,20 @@ func (m *Model) revealLead() {
 	m.panelOff = max(0, min(off, first, m.sh.PanelMaxScroll(p)))
 }
 
-// followLead is ↵ or a click on a row that leads somewhere: that relation, with the
-// one left behind to come back to. The keys stay where they were.
-func (m *Model) followLead(to string) tea.Cmd {
-	typ, rel, ok := strings.Cut(to, "#")
+// followLead is ↵ or a click on the at-th row that leads somewhere: that
+// relation, with the one left behind to come back to. The keys stay where they
+// were.
+func (m *Model) followLead(at int) tea.Cmd {
+	typ, rel, ok := strings.Cut(m.leads()[at], "#")
 	if !ok || factAt(m.graph.Facts(typ), rel) < 0 {
 		return nil
 	}
-	back := append(slices.Clone(m.rel.back), fga.RelationRef{Type: m.graphSel, Relation: m.rel.rel})
+	back := append(slices.Clone(m.rel.back), backStep{fga.RelationRef{Type: m.graphSel, Relation: m.rel.rel}, at})
 	inside := m.rel.inside
 	cmd := m.openRelation(typ, rel)
 	m.rel.back = back
 	if inside {
-		m.enterPanel("")
+		m.enterPanel(0)
 	}
 	return cmd
 }
@@ -169,11 +177,11 @@ func (m *Model) goBack() tea.Cmd {
 		return nil
 	}
 	to, back := m.rel.back[n-1], m.rel.back[:n-1]
-	from, inside := m.graphSel+"#"+m.rel.rel, m.rel.inside
+	inside := m.rel.inside
 	cmd := m.openRelation(to.Type, to.Relation)
 	m.rel.back = back
 	if inside {
-		m.enterPanel(from)
+		m.enterPanel(to.at)
 	}
 	return cmd
 }
@@ -286,7 +294,7 @@ func (m *Model) keepRelation(typ string) {
 		return
 	}
 	m.graphSel = typ
-	m.rel.back = slices.DeleteFunc(m.rel.back, func(r fga.RelationRef) bool { return factAt(m.graph.Facts(r.Type), r.Relation) < 0 })
+	m.rel.back = slices.DeleteFunc(m.rel.back, func(r backStep) bool { return factAt(m.graph.Facts(r.Type), r.Relation) < 0 })
 }
 
 // dropRelation closes the panel of a relation that is gone with its model.

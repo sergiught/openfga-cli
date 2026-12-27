@@ -237,7 +237,7 @@ func modelPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 		leads := m.leads()
 		if i, err := strconv.Atoi(n); err == nil && i < len(leads) {
 			m.focus = shell.FocusPanel
-			cmd := m.followLead(leads[i])
+			cmd := m.followLead(i)
 			return handled(m, cmd)
 		}
 	}
@@ -269,7 +269,7 @@ func (m Model) shownDiags() []dsl.Diagnostic {
 }
 
 // cardID begins the region ID of a card on the diagram; its number in the
-// drawn order follows.
+// drawn order follows, and on a relation's row, ":" and the row's place.
 const cardID = "do:card:"
 
 // handleRelease ends a drag. A press on a card that never moved opens the
@@ -282,6 +282,7 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	n, ok := strings.CutPrefix(d.card, cardID)
+	n, _, _ = strings.Cut(n, ":")
 	if i, err := strconv.Atoi(n); ok && err == nil && i < len(m.graphBounds) {
 		typ := m.graphBounds[i].Type
 		if rel := m.relationAt(m.graphBounds[i], d); rel != "" {
@@ -510,7 +511,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				return graphKeys(m, msg)
 			}
 			if !m.rel.inside {
-				m.enterPanel("")
+				m.enterPanel(0)
 			}
 		case "left", "h":
 			if !m.rel.inside {
@@ -528,7 +529,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.scrollPanel(rows)
 		case "enter":
 			if leads := m.leads(); m.rel.inside && m.rel.at < len(leads) {
-				cmd = m.followLead(leads[m.rel.at])
+				cmd = m.followLead(m.rel.at)
 			}
 		case "E": // its cards are not on show
 		case "c":

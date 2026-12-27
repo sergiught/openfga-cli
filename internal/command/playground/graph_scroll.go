@@ -28,6 +28,9 @@ func (m *Model) graphOpts() fga.DiagramOptions {
 		Expanded: m.graphExpanded, Selected: m.graphSel, Width: m.graphWidth(), ViewportHeight: m.graphBodyHeight(),
 		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(), From: m.costFrom,
 		Mark: func(k int, line string) string { return hit.Mark(cardID+strconv.Itoa(k), line) },
+		MarkRow: func(k, i int, cells string) string {
+			return hit.Mark(cardID+strconv.Itoa(k)+":"+strconv.Itoa(i), cells)
+		},
 	}
 	if m.rel.open {
 		// Beside the panel every card is plain; those opened by E come back.
