@@ -65,7 +65,8 @@ func (m Model) viewString() string {
 	title := m.mainTitle()
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
-	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
+	// An open relation is beside the graph, not instead of the section.
+	if title == sectionNames[m.section] && (!m.detailShown() || m.relationOpen()) { // not under a "▸ Edit DSL"-style suffix
 		if m.section != secModel || m.modelCount() == "" {
 			sub := sectionSubtitles[m.section]
 			if m.section == secAssertions && m.mutationStatus == "" {

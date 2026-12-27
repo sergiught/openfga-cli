@@ -56,7 +56,7 @@ func TestAnOpenedCardAtTheRightEdgeIsShownWhole(t *testing.T) {
 
 // A large model lays the opened card out off the loop: the view follows when
 // that lands, unless the person has moved on.
-func TestAnOpenedCardOfALargeModelIsShownWholeOnceLaidOut(t *testing.T) {
+func TestTheSelectedCardOfALargeModelIsShownWholeAfterE(t *testing.T) {
 	// A chain of cards far wider than the pane, the selected one at its right edge.
 	atEdge := func(t *testing.T) (Model, tea.Msg) {
 		t.Helper()
@@ -74,7 +74,7 @@ func TestAnOpenedCardOfALargeModelIsShownWholeOnceLaidOut(t *testing.T) {
 		b, ok := m.cardBounds(m.graphSel)
 		require.True(t, ok)
 		require.Greater(t, b.X+b.W, m.graphVP.Width(), "setup: the card is not panned to the edge")
-		m, laid = pressForLayout(t, m, "enter")
+		m, laid = pressForLayout(t, m, "E")
 		require.NotNil(t, laid)
 		return m, laid
 	}

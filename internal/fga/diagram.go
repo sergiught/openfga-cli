@@ -29,6 +29,9 @@ type DiagramOptions struct {
 	FocusEdges bool
 	Width      int  // cells the diagram should fit; 0 = no limit
 	Plain      bool // the panel is open: rows show the name, and the cost icon where the cards still fit
+	// Walked is the relation of the selected card that the panel explains, ""
+	// without. It is painted and ends lines, and never moves a card.
+	Walked string
 	// From is the type the cost view opens on, "" its first card.
 	From string
 	// Anim draws one frame of the model graph's motion; nil is the static

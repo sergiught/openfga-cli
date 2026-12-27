@@ -84,7 +84,7 @@ func loadedFocused(g fga.Graph) tea.Model {
 }
 
 // A small model opens with names only, on the type that builds on others, and
-// Enter shows how its relations resolve.
+// E shows how its relations resolve.
 func TestGraphSmallModelOpensCompact(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph()})
@@ -96,7 +96,7 @@ func TestGraphSmallModelOpensCompact(t *testing.T) {
 		t.Error("a card opened by itself")
 	}
 	m, _ = m.Update(key("3"))
-	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("E"))
 	if !strings.Contains(ansi.Strip(m.(Model).graphVP.View()), "=owner") {
 		t.Error("expanded card should show relation detail")
 	}
@@ -131,34 +131,6 @@ func TestGraphTabCyclesSelection(t *testing.T) {
 	}
 	if m.(Model).graphSel != start {
 		t.Fatal("tab did not wrap to start")
-	}
-}
-
-func TestGraphEnterTogglesExpansion(t *testing.T) {
-	m := loadedFocused(largeGraph())
-	// The opening card may be a type without relations.
-	for range m.(Model).graphBounds {
-		if mm := m.(Model); mm.hasRelations(mm.graphSel) {
-			break
-		}
-		m, _ = m.Update(key("tab"))
-	}
-	sel := m.(Model).graphSel
-	m, _ = m.Update(key("enter"))
-	mm := m.(Model)
-	if !strings.Contains(ansi.Strip(mm.graphVP.View()), "←user") {
-		t.Error("expanded card should show relation detail")
-	}
-	if !mm.graphExpanded[sel] {
-		t.Fatalf("expand failed: %v", mm.graphExpanded)
-	}
-	m, _ = m.Update(key("enter"))
-	mm = m.(Model)
-	if strings.Contains(ansi.Strip(mm.graphVP.View()), "←user") {
-		t.Error("collapsed card should hide relation detail")
-	}
-	if mm.graphExpanded[sel] {
-		t.Fatalf("collapse failed: %v", mm.graphExpanded)
 	}
 }
 
@@ -229,9 +201,8 @@ func TestGraphResizeKeepsSelectionAndExpansion(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "big", graph: largeGraph()})
 	m, _ = m.Update(key("3"))
-	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("E"))
 	m, _ = m.Update(key("tab"))
-	m, _ = m.Update(key("enter"))
 	before := m.(Model)
 	sel := before.graphSel
 	if sel == "" || !before.graphExpanded[sel] {
@@ -263,7 +234,6 @@ func TestGraphFooterAndHelpAdvertiseExpand(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "big", graph: largeGraph()})
 	m, _ = m.Update(key("3"))
-	m, _ = m.Update(key("enter"))
 	out := ansi.Strip(m.(Model).viewString())
 	// The pinned legend names the diagram's marks only; the bindings live in
 	// the help overlay.
@@ -288,7 +258,7 @@ func TestGraphFooterNoCardKeysOnEmptyModel(t *testing.T) {
 	}
 }
 
-func TestGraphClickSelectsThenExpands(t *testing.T) {
+func TestGraphClickSelectsThenOpens(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "big", graph: largeGraph()})
 	m, _ = m.Update(key("3"))
@@ -305,8 +275,8 @@ func TestGraphClickSelectsThenExpands(t *testing.T) {
 	if mm.graphSel != target.Type || mm.focus != shell.FocusPanel {
 		t.Fatalf("click should select %s and focus panel", target.Type)
 	}
-	if !clickAt(mm, x, y).graphExpanded[target.Type] {
-		t.Error("second click should expand")
+	if !clickAt(mm, x, y).relationOpen() {
+		t.Error("second click should open a relation")
 	}
 }
 
@@ -708,7 +678,7 @@ func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 	top := mm.graphVP.YOffset()
 	for _, b := range mm.graphBounds {
 		title := b.Y + 1
-		if b.Type == mm.graphSel || title < top || title >= top+mm.graphVP.Height() || b.X < mm.graphVP.XOffset() || b.X+1 >= mm.graphVP.XOffset()+mm.graphVP.Width() {
+		if b.Type == mm.graphSel || !mm.hasRelations(b.Type) || title < top || title >= top+mm.graphVP.Height() || b.X < mm.graphVP.XOffset() || b.X+1 >= mm.graphVP.XOffset()+mm.graphVP.Width() {
 			continue
 		}
 		mm = clickAt(mm, bx+b.X+1-mm.graphVP.XOffset(), by+mm.graphHeaderHeight()+title-top)
@@ -850,7 +820,7 @@ func cardOf(t *testing.T, m Model, typ string) string {
 	return ""
 }
 
-func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
+func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
 	m := openWithDefinition(t, "github", 150, 42).(Model)
 	org := cardOf(t, m, "organization")
 	require.Contains(t, regionIDs(m), org)
@@ -885,7 +855,7 @@ func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
 
 	// Panned, the cards are still where they are drawn.
 	m = clickID(t, m, cardOf(t, m, "organization"))
-	assert.NotEqual(t, was, m.graphExpanded["organization"], "a second press expands")
+	assert.True(t, m.relationOpen(), "a second press opens a relation")
 }
 
 func TestOnlyTheSelectedCardIsTinted(t *testing.T) {

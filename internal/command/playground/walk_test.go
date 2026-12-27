@@ -181,7 +181,7 @@ func walkStates(t *testing.T) map[string]walkState {
 		// The first type has no relations, so the second tab reaches one
 		// whose card expands.
 		"detail Model":  on(walkData, secModel, keys("tab", "tab")),
-		"card expanded": on(walkData, secModel, keys("tab", "tab", "enter")),
+		"card expanded": on(walkData, secModel, keys("tab", "tab", "E")),
 		"editor":        on(walkData, secModel, keys("e", "esc")),
 		"editor insert": on(walkData, secModel, keys("e", "i")),
 		"discard the editor?": on(walkData, secModel, keys("e", "i", "z", "esc"), func(t *testing.T, m Model) Model {
