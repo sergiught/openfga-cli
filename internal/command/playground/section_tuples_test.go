@@ -3,6 +3,7 @@ package playground
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -218,6 +219,8 @@ func TestPanelRowsSelectTheTupleTheyName(t *testing.T) {
 	assert.Equal(t, "user:anne", k.User)
 }
 
+var cappedFooter = regexp.MustCompile(`ctrl\+k\s+f server filter`)
+
 func TestACappedFilteredListKeepsTheChipAndNamesTheWayToNarrow(t *testing.T) {
 	for _, size := range [][2]int{{150, 42}, {80, 24}, {60, 16}, {40, 10}} {
 		m := sized(t, tuplesModel(t, &objectStub{}, size[0], size[1], someTuples()...), size[0], size[1])
@@ -227,7 +230,8 @@ func TestACappedFilteredListKeepsTheChipAndNamesTheWayToNarrow(t *testing.T) {
 			screen := seen(m)
 			assert.NotEmpty(t, lineHolding(screen, "Tuples", "× F"), "at %v, capped %v\n%s", size, capped, screen)
 			assert.Contains(t, regionIDs(m), "key:F", "at %v, capped %v", size, capped)
-			assert.Equal(t, capped, strings.Contains(screen, "f narrow"), "at %v, capped %v\n%s", size, capped, screen)
+			// A capped list puts the key ahead of the others in the bottom row.
+			assert.Equal(t, capped, cappedFooter.MatchString(screen), "at %v, capped %v\n%s", size, capped, screen)
 		}
 	}
 }

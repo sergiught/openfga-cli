@@ -18,9 +18,9 @@ import (
 // with where the person sees what happened. An entry stands for one assignment.
 var quietStatus = map[string]string{
 	// The caller of populateTuples pushes what it set.
-	`populateTuples: "written, the active filter hides it (f edits it)"`:                               "pushed by tuplesLoadedMsg",
-	`populateTuples: "written, the / filter hides it"`:                                                 "pushed by tuplesLoadedMsg",
-	`populateTuples: "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (f narrows them)"`: "pushed by tuplesLoadedMsg",
+	`populateTuples: "written, the server filter hides it (f edits it)"`:                                          "pushed by tuplesLoadedMsg",
+	`populateTuples: "written, the / filter hides it"`:                                                            "pushed by tuplesLoadedMsg",
+	`populateTuples: "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (f opens the server filter)"`: "pushed by tuplesLoadedMsg",
 
 	`dispatch: "no permission to manage stores on this server"`: "the screen explains it, or a toast follows",
 	`dispatch: "the server did not accept your credentials"`:    "the screen explains it, or a toast follows",

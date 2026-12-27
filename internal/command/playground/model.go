@@ -73,7 +73,7 @@ var sectionSubtitles = []string{
 	"isolated sets of models and tuples",
 	"the types and relations that define access",
 	"who has which relation to what",
-	"history of tuple writes and deletes",
+	"newest first",
 	"ask who can access what",
 	"checks with an expected answer",
 	"model test files in this workspace",
@@ -1583,11 +1583,11 @@ func (m *Model) populateTuples() {
 		if !found && !m.tupleMutating {
 			switch {
 			case !m.tupleContains(id) && m.tupleFilters.applied.Active():
-				m.status = "written, the active filter hides it (f edits it)"
+				m.status = "written, the server filter hides it (f edits it)"
 			case m.tupleContains(id):
 				m.status = "written, the / filter hides it"
 			case m.tuplesCapped:
-				m.status = "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (f narrows them)"
+				m.status = "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (f opens the server filter)"
 			}
 		}
 	}
