@@ -459,7 +459,7 @@ func TestTheEditorSaysWhatMapperChecks(t *testing.T) {
 	}
 	selectEditorRow(t, h, "Filter coverage")
 	h.press("enter")
-	if v := plain(h.view(160, 30)); !strings.Contains(v, "a write may fall outside every filter the event produces") {
+	if v := plain(h.view(160, 30)); !strings.Contains(v, "Off: a write that no filter matches is not reported.") {
 		t.Fatalf("coverage off reads:\n%s", v)
 	}
 	_, editor := topAs[*testEditor](t, h).help()

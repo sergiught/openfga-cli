@@ -513,7 +513,7 @@ func lintFilters(i int, r Rule, ix *ModelIndex) []Problem {
 		if f.Action == "" && !r.WritesTuples() {
 			ps = append(ps, Problem{Rule: i, Section: "filters", Field: "action",
 				Message: "this filter patches, but the rule writes no tuples for it to " +
-					"reconcile against — mapper fails the event. Add tuples, or make it a delete"})
+					"reconcile against, so the event fails. Add tuples, or make it a delete"})
 		}
 		// Three fixed values name one tuple, and a filter is for a range of
 		// them. A type prefix ("document:") is still a range.

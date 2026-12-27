@@ -9,7 +9,7 @@ func TestAPressOnRulesGoesUpFromARule(t *testing.T) {
 	h := loadedWs(t, explainSrc)
 	h.resize(140, 40)
 	for _, press := range []func(){
-		func() { h.clickText("Rules ›") },
+		func() { h.clickText("Rules ▸") },
 		func() { h.click(2, cellOfRow(h, "Rules")) },
 	} {
 		h.press("1", "enter")

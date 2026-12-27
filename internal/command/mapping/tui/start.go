@@ -348,7 +348,7 @@ func (c *start) Keys() []string {
 	if c.list.FilterApplied() {
 		return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc clear filter"}
 	}
-	return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"}
+	return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "q quit"}
 }
 
 func (c *start) heading() (string, string) {
@@ -460,7 +460,7 @@ func (h *startScreen) View() string {
 	}
 	h.sh.SetSidebar(nil)
 	h.sh.SetBrand(h.opts.Version, h.opts.Server)
-	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " › ")), h.body())
+	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " ▸ ")), h.body())
 	beside, _ := h.subtitle()
 	h.sh.SetMainSubtitle(beside)
 	h.sh.SetMainFilter(h.st.Filter())
@@ -502,8 +502,8 @@ func (h *startScreen) helpSize() (int, int) {
 	return h.sh.DialogRoom(helpButtons, "", h.width < helpWideBelow)
 }
 
-// helpBody is what ? shows on the start screen: what the step under it
-// explains, then its keys, scrolled to helpOff.
+// helpBody is what ? shows on the start screen: the keys of the step under it,
+// then what it explains, scrolled to helpOff.
 func (h *startScreen) helpBody(dw, dh int) string {
 	var lines []string
 	hints := h.st.Keys()
@@ -516,10 +516,11 @@ func (h *startScreen) helpBody(dw, dh int) string {
 			lines = append(lines, icons.ASCII(fmt.Sprintf("%-10s%s", key, label)))
 		}
 	}
-	body := strings.Join(lines, "\n") + "\n\n" + shell.MouseHelp()
+	body := strings.Join(lines, "\n")
 	if title, text, ok := h.st.Help(); ok {
-		body = style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text) + "\n\n" + body
+		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text)
 	}
+	body += "\n\n" + shell.MouseHelp()
 	lines = strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
 	h.helpOff = min(h.helpOff, max(len(lines)-dh, 0))
 	return scrolled(lines, h.helpOff, dh)
@@ -530,7 +531,7 @@ func (h *startScreen) helpBody(dw, dh int) string {
 func (h *startScreen) subtitle() (beside, below string) {
 	_, sub := h.st.Heading()
 	mw, _ := h.sh.MainSize()
-	need := lipgloss.Width(strings.Join(h.st.Titles(), " › ")) + 2 + lipgloss.Width(sub)
+	need := lipgloss.Width(strings.Join(h.st.Titles(), " ▸ ")) + 2 + lipgloss.Width(sub)
 	if h.st.Filter() != nil {
 		need += filterRoom
 	}

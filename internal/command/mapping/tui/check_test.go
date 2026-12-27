@@ -54,13 +54,13 @@ func TestCheckEmptyWithAndWithoutAModel(t *testing.T) {
 	d := &mapping.Document{}
 	h := newHarness(t, d, nil, openCheck(nil, "model.fga", "", nil))
 	v := plain(h.view(80, 10))
-	for _, want := range []string{"✓ NO PROBLEMS", "the mapping can be used", "every type and relation it names is in model.fga"} {
+	for _, want := range []string{"✓ NO PROBLEMS", "the mapping can be used", "every type and relation it names is in the model"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("with a model lacks %q:\n%s", want, v)
 		}
 	}
 	h = newHarness(t, d, nil, openCheck(nil, "", "", nil))
-	if v := plain(h.view(80, 10)); !strings.Contains(v, "– No model: only mapper's checks ran (m to choose one).") {
+	if v := plain(h.view(80, 10)); !strings.Contains(v, "– Only the mapping itself was checked.") {
 		t.Fatalf("without a model:\n%s", v)
 	}
 }

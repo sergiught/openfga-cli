@@ -146,7 +146,7 @@ func TestEveryDialogNamesItsCancel(t *testing.T) {
 	}
 	s := NewSession(context.Background(), freshRule(), nil)
 	rows := []row{
-		{"modelDialog", "esc keep current", newModelDialog(s, "", "")},
+		{"modelDialog", "esc skip", newModelDialog(s, "", "")},
 		{"quitPrompt", "esc cancel", newQuitPrompt(s, "mapping.yaml")},
 		{"confirm", "esc cancel", newConfirm(s, "t", "q", "go")},
 		{"confirmDelete", "esc cancel", newConfirmDelete(s, 0)},

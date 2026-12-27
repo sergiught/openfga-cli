@@ -162,16 +162,24 @@ func NewArea(label, placeholder string) *Field {
 }
 
 // styleArea themes an area like New themes a text input.
-func (f *Field) styleArea() {
+func (f *Field) styleArea() { StyleArea(&f.area) }
+
+// StyleArea gives an area the colours of the theme in use: the library's
+// defaults paint a gray bar under a placeholder of the same gray. A gutter,
+// where the area has one, is faint.
+func StyleArea(a *textarea.Model) {
 	text := lipgloss.NewStyle().Foreground(style.Fg)
 	placeholder := PlaceholderStyle()
 	focused := lipgloss.NewStyle()
-	st := f.area.Styles()
-	st.Focused = textarea.StyleState{Base: focused, Text: text, CursorLine: text, Placeholder: placeholder, EndOfBuffer: focused}
+	gutter := lipgloss.NewStyle().Foreground(style.Faintc)
+	st := a.Styles()
+	st.Focused = textarea.StyleState{Base: focused, Text: text, CursorLine: text, Placeholder: placeholder, EndOfBuffer: focused,
+		Prompt: gutter, LineNumber: gutter, CursorLineNumber: gutter}
 	plain := lipgloss.NewStyle().Foreground(style.Fg)
-	st.Blurred = textarea.StyleState{Text: plain, CursorLine: plain, Placeholder: placeholder}
+	st.Blurred = textarea.StyleState{Text: plain, CursorLine: plain, Placeholder: placeholder,
+		Prompt: gutter, LineNumber: gutter, CursorLineNumber: gutter}
 	st.Cursor.Color = style.Primary
-	f.area.SetStyles(st)
+	a.SetStyles(st)
 }
 
 // NewToggle returns a two-choice toggle field (◉ on / ○ off). Space or ←→ flip

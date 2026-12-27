@@ -27,7 +27,7 @@ func TestAMissingFileSaysSoAndItsEmptyRuleBearsNoVerdict(t *testing.T) {
 
 func TestTheBudgetLineIsPlain(t *testing.T) {
 	got := plain(budgetLine(mapping.Preview{}, 80))
-	if got != "0 of the 40 tuples one event may write" {
+	if got != "0 tuples. One event may write up to 40." {
 		t.Errorf("budget line = %q", got)
 	}
 }

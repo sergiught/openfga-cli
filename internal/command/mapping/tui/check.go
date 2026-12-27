@@ -361,10 +361,10 @@ func (c *checkView) lacks(shown int) string {
 func (c *checkView) empty() string {
 	muted := style.Subtitle
 	if c.model == "" {
-		return muted.Render("– No model: only mapper's checks ran (m to choose one).")
+		return muted.Render("– Only the mapping itself was checked.\nm chooses a model.")
 	}
 	return style.AllowedBadge.Render(icons.I().Check+" NO PROBLEMS") + "\n" + muted.Render("the mapping can be used\n"+
-		"every type and relation it names is in "+style.SanitizeTerminal(c.model))
+		"every type and relation it names is in the model")
 }
 
 func (c *checkView) Keys() []string {
@@ -377,7 +377,7 @@ func (c *checkView) Keys() []string {
 
 func (c *checkView) heading() (string, string) {
 	if c.model == "" {
-		return "Check", "without a model, only the mapping itself is checked"
+		return "Check", "without a model"
 	}
 	return "Check", "against " + style.SanitizeTerminal(c.model)
 }

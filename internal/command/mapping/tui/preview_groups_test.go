@@ -28,7 +28,7 @@ func TestThePreviewGroupsTuplesByRule(t *testing.T) {
 	// Each heading stands over its own tuples, and a tuple two rules write is
 	// drawn once, under the first, which says who else writes it.
 	at := 0
-	for _, want := range []string{"members", "member", "also from viewers", "viewers", "viewer", "2 rules did not match", "2 of the"} {
+	for _, want := range []string{"members", "member", "also from viewers", "viewers", "viewer", "2 rules did not match", "2 tuples."} {
 		i := strings.Index(view[at:], want)
 		if i < 0 {
 			t.Fatalf("no %q after byte %d:\n%s", want, at, view)

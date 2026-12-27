@@ -214,7 +214,7 @@ func (c *filterList) help() (string, string) {
 		"writes the rule's tuples that are new, and deletes the matches the rule's tuples leave " +
 		"out. Re-writing the whole list makes the removals happen by themselves.\n\n" +
 		"delete removes every match and needs no tuples, which suits a rule that only cleans up. " +
-		"A patch there would fail the event: mapper reads an empty list as a mistake, not as " +
+		"A patch there would fail the event: an empty list counts as a mistake, not as " +
 		"\"delete everything\".\n\n" +
 		"Key a filter on the object to reach everything on it, or on the user to reach what the " +
 		"event can't name, such as every organization a deleted user belonged to:\n\n" +

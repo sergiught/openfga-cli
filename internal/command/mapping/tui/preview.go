@@ -585,10 +585,10 @@ func (c *Preview) isGuidedDiagnostic(d mapper.Diagnostic) bool {
 func budgetLine(p mapping.Preview, w int) string {
 	if p.OverBudget {
 		return lipgloss.NewStyle().Foreground(style.Red).Render(wrapText(fmt.Sprintf(
-			"more than %d tuples — mapper fails the whole event", mapping.MaxTuples), w))
+			"More than %d tuples. The whole event fails.", mapping.MaxTuples), w))
 	}
 	return lipgloss.NewStyle().Foreground(style.Faintc).Render(wrapText(fmt.Sprintf(
-		"%d of the %d tuples one event may write", p.TupleCount(), mapping.MaxTuples), w))
+		"%s. One event may write up to %d.", mapping.Plural(p.TupleCount(), "tuple"), mapping.MaxTuples), w))
 }
 
 func filterSummary(f language.TupleFilter) string {

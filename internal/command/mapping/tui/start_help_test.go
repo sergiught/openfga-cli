@@ -32,14 +32,14 @@ func TestStartHelpExplainsTheRecipe(t *testing.T) {
 	if why < 0 {
 		t.Fatalf("no explanation in the help:\n%s", ansi.Strip(h.View()))
 	}
-	if keys := strings.Index(top, "ctrl+c"); keys >= 0 && keys < why {
-		t.Errorf("the keys come before the explanation:\n%s", ansi.Strip(h.View()))
+	if keys := strings.Index(top, "ctrl+c"); keys < 0 || keys > why {
+		t.Errorf("the keys do not come before the explanation:\n%s", ansi.Strip(h.View()))
 	}
 	if strings.Contains(top, "shift+drag") {
 		t.Fatalf("the help fits, so this proves no scrolling:\n%s", ansi.Strip(h.View()))
 	}
 	h.Update(wsKey("end"))
-	if !strings.Contains(seen(), "ctrl+c") || !h.help {
+	if !strings.Contains(seen(), "shift+drag") || !h.help {
 		t.Errorf("end does not reach the foot of the help:\n%s", ansi.Strip(h.View()))
 	}
 	h.Update(wsKey("home"))

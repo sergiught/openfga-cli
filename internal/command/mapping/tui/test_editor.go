@@ -80,7 +80,9 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 	}
 	var items []picker.Item
 	var refs []testRow
+	group := "" // the heading the rows added from here on stand under
 	add := func(it picker.Item, ref testRow) {
+		it.Group = group
 		// Every value here can come from the user's own event payload.
 		it.Title, it.Desc = style.SanitizeTerminal(it.Title), style.SanitizeTerminal(it.Desc)
 		if ref.kind == "tuple" {
@@ -90,6 +92,7 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 	}
 	add(picker.Item{Title: "Name", Desc: tc.Name}, testRow{kind: "name"})
 	add(picker.Item{Title: "Event", Desc: eventLabel(tc.Input)}, testRow{kind: "event"})
+	group = "EXPECTS"
 	for i, t := range tc.ExpectTuples {
 		add(picker.Item{Title: mapping.TupleText(t, nil)}, testRow{kind: "tuple", i: i})
 	}
@@ -106,7 +109,7 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 	}
 	// mapper checks coverage against the filters the event produces, not the
 	// ones the test expects.
-	coverage := picker.Item{Title: "Filter coverage: off", Desc: "a write may fall outside every filter the event produces"}
+	coverage := picker.Item{Title: "Filter coverage: off", Desc: "Off: a write that no filter matches is not reported."}
 	if tc.AssertWritesCoveredByFilter {
 		coverage = picker.Item{Title: "Filter coverage: on", Desc: "every write the event produces must fall under a filter it produces"}
 	}
@@ -206,7 +209,7 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 			// Removing the last filter loosens the test rather than failing it,
 			// unlike removing any other row, so it is said.
 			if len(tc.ExpectTupleFilters) == 0 {
-				c.s.post(toastMsg{text: "filters are no longer checked for this test: mapper checks them only when a test lists at least one"})
+				c.s.post(toastMsg{text: "filters are no longer checked for this test: they are checked only when a test lists at least one"})
 			}
 		default:
 			return
@@ -301,7 +304,14 @@ func (c *testEditor) View(width, height int) string {
 	}
 	lines := []string{"", style.Faint.Render(ansi.Truncate(icons.ASCII(head), width, "…"))}
 	for _, l := range event[c.evOff:min(c.evOff+room, len(event))] {
-		lines = append(lines, lipgloss.NewStyle().Foreground(style.Muted).Render(ansi.Truncate(l, width, "…")))
+		value := lipgloss.NewStyle().Foreground(style.Muted)
+		l = ansi.Truncate(l, width, "…")
+		// Field names stand out, as they do in the preview's event.
+		if m := jsonKey.FindStringSubmatch(l); m != nil {
+			lines = append(lines, m[1]+style.Key.Render(m[2])+value.Render(m[3]))
+			continue
+		}
+		lines = append(lines, value.Render(l))
 	}
 	return out + "\n" + strings.Join(lines, "\n")
 }
@@ -347,7 +357,9 @@ func (c *testEditor) heading() (string, string) {
 	if tc == nil {
 		return "Test", ""
 	}
-	return "Test", c.res.verdict(tc.Name)
+	// Cut like a rule's name, so the verdict keeps its room.
+	title := ansi.Truncate(style.SanitizeTerminal(tc.Name), 32, "…")
+	return cmp.Or(title, "Test"), c.res.verdict(tc.Name)
 }
 
 func (c *testEditor) help() (string, string) {

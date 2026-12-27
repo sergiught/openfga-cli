@@ -126,7 +126,7 @@ func (c *iterHub) help() (string, string) {
 		"  as: identity\n" +
 		"  user:{{ identity.user_id }}  identity  connection:{{ identity.connection }}\n\n" +
 		fmt.Sprintf("Two limits bound the list, and no sample is big enough to show them: "+
-			"mapper walks at most %d items, and one event may produce up to %d tuples by "+
+			"the list may have at most %d items, and one event may produce up to %d tuples by "+
 			"default (the host can change it) — two per item runs out at %d. Either overrun fails the event outright.",
 			mapping.MaxIteratorItems, mapping.MaxTuples, mapping.MaxTuples/2)
 }

@@ -78,7 +78,7 @@ func TestHelpStartsWithTheKeysInFront(t *testing.T) {
 		{"DISCARD", over(func(h *wsHarness) component { return newConfirm(h.w.sess, "Discard", "Discard?", "discard") }), []string{"y discard", "esc cancel"}},
 		{"DELETE THIS RULE?", push(paneRules, func(s *Session) component { return newConfirmDelete(s, 0) }), []string{"y delete", "esc cancel"}},
 		{"SAVE BEFORE YOU QUIT?", over(func(h *wsHarness) component { return newQuitPrompt(h.w.sess, h.w.path) }), []string{"s save", "d discard", "esc cancel"}},
-		{"CHECK AGAINST A MODEL", func(h *wsHarness) { h.press("m") }, []string{"↑↓ choose", "↵ select", "esc keep current"}},
+		{"CHECK AGAINST A MODEL", func(h *wsHarness) { h.press("m") }, []string{"↑↓ choose", "↵ select", "esc skip"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// With a store, so Apply is not blocked.
@@ -146,7 +146,7 @@ func TestHelpListsOnlyLiveKeys(t *testing.T) {
 	h = loadedWs(t, twoRules)
 	h.press("4", "?")
 	first, all := helpSections(h)
-	if len(first) < 2 || first[0] != "APPLY" || !strings.HasPrefix(first[1], "Apply runs") {
+	if first[0] != "GLOBAL" || !strings.Contains(all, "\nABOUT APPLY\nApply runs") {
 		t.Errorf("a blocked Apply must list no keys:\n%s", all)
 	}
 }

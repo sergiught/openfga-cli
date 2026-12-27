@@ -52,7 +52,7 @@ func TestAnOverBudgetSampleReadsRed(t *testing.T) {
 	if strings.Contains(plain(view), "0 of 40") {
 		t.Fatalf("the budget line reads 0 of 40 when it is blown:\n%s", plain(view))
 	}
-	red := lipgloss.NewStyle().Foreground(style.Red).Render("more than 40 tuples — mapper fails the whole event")
+	red := lipgloss.NewStyle().Foreground(style.Red).Render("More than 40 tuples. The whole event fails.")
 	if !strings.Contains(view, red) {
 		t.Fatalf("no red over-budget line:\n%s", plain(view))
 	}
@@ -346,7 +346,7 @@ func TestAFailedSampleShowsNoTupleCount(t *testing.T) {
 		{Name: "a", Sample: sample, Tuples: []mapping.Tuple{tup("group:1"), tup("group:2")}},
 		{Name: "b", Tuples: []mapping.Tuple{tup("group:{{ input.missing.x }}")}},
 	}}
-	if view := plain(previewOn(doc, Focus{}).View(80, 40)); strings.Contains(view, "of the 40 tuples") {
+	if view := plain(previewOn(doc, Focus{}).View(80, 40)); strings.Contains(view, "may write up to 40") {
 		t.Fatalf("a failed sample shows a tuple count:\n%s", view)
 	}
 }
@@ -431,11 +431,11 @@ func TestTheEmptyDocumentsPreviewIsNoFault(t *testing.T) {
 func TestTheTupleBudgetCountsOnlyWhatActuallyRan(t *testing.T) {
 	doc := tuplesDoc(mapping.Tuple{User: "user:alice", Relation: "member", Object: "organization:acme"})
 	doc.Rules[0].Name = "" // a nameless rule does not compile
-	if view := plain(previewOn(doc, Focus{}).View(80, 40)); strings.Contains(view, "of the 40 tuples") {
+	if view := plain(previewOn(doc, Focus{}).View(80, 40)); strings.Contains(view, "may write up to 40") {
 		t.Fatalf("a document that never compiled reports a budget:\n%s", view)
 	}
 	doc.Rules[0].Name = "member_added"
-	if view := plain(previewOn(doc, Focus{}).View(80, 40)); !strings.Contains(view, "1 of the 40 tuples") {
+	if view := plain(previewOn(doc, Focus{}).View(80, 40)); !strings.Contains(view, "1 tuple. One event may write up to 40.") {
 		t.Fatalf("the sample's count against the cap is missing:\n%s", view)
 	}
 }
