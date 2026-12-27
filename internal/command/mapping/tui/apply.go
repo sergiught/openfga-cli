@@ -19,6 +19,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -106,6 +107,7 @@ type applyView struct {
 	unsure int
 	// sent is the plan the report says was written; nil after a failure.
 	sent    *mapping.Plan
+	drawn   drawnPlan
 	running string // "planning event 2 of 5" or "applying event 1 of 3"; "" when idle
 	done    int    // the events behind the running line, of total
 	total   int
@@ -114,6 +116,16 @@ type applyView struct {
 	earlier  []pastRun
 	applying bool   // events are being sent: the keys that would change them are refused
 	outcome  string // ✓ or ✗ after an apply, until the next plan
+}
+
+// drawnPlan is the rows of the plan drawn last, kept because a long one takes
+// longer to colour and wrap than a frame may.
+type drawnPlan struct {
+	plan  *mapping.Plan
+	sent  bool // under the report, without the summary
+	width int
+	theme theme.Theme
+	rows  []string
 }
 
 // pastRun is how an apply on another store ended.
@@ -294,7 +306,7 @@ func (c *applyView) below(width int) []string {
 			said = "What the events produce. Rules with a filter read the store."
 		}
 		add(style.Faint.Render(said))
-		add(paintPlan(c.planText, c.plan.plan)...)
+		rows = append(rows, c.planRows(width)...)
 		c.addEarlier(&rows, width)
 		return rows
 	}
@@ -312,10 +324,35 @@ func (c *applyView) below(width int) []string {
 	}
 	rows = append(rows, wrapCause(c.cause, width)...)
 	if c.sent != nil {
-		add(paintPlan(mapping.PlanText(c.sent, style.SanitizeTerminal), c.sent)...)
+		rows = append(rows, c.planRows(width)...)
 	}
 	c.addEarlier(&rows, width)
 	return rows
+}
+
+// planRows is the plan on screen, or else the one that was sent, wrapped at width.
+func (c *applyView) planRows(width int) []string {
+	want := drawnPlan{plan: c.sent, sent: true, width: width, theme: style.Active}
+	if c.plan != nil {
+		want.plan, want.sent = c.plan.plan, false
+	}
+	if d := c.drawn; d.plan == want.plan && d.sent == want.sent && d.width == width && d.theme == want.theme {
+		return d.rows
+	}
+	lines := c.planText
+	if want.sent {
+		lines = mapping.PlanText(c.sent, style.SanitizeTerminal)
+	}
+	for _, l := range paintPlan(lines, want.plan) {
+		want.rows = append(want.rows, wrapLine(l, width)...)
+	}
+	c.drawn = want
+	return want.rows
+}
+
+// hasBelow is whether there is anything for below to show.
+func (c *applyView) hasBelow() bool {
+	return c.plan != nil || c.sent != nil || len(c.below(0)) > 0
 }
 
 // paintPlan colours the lines of p, as PlanText words them.
@@ -582,10 +619,10 @@ func (c *applyView) key(k tea.KeyPressMsg) tea.Cmd {
 	// pgup and pgdown scroll what is under the list, and ↑↓ the plan too: with
 	// a plan on screen it is what the keys are for. View clamps the offset.
 	switch {
-	case s == "pgup" && len(c.below(0)) > 0:
+	case s == "pgup" && c.hasBelow():
 		c.off = max(c.off-max(c.page-1, 1), 0)
 		return nil
-	case s == "pgdown" && len(c.below(0)) > 0:
+	case s == "pgdown" && c.hasBelow():
 		c.off += max(c.page-1, 1)
 		return nil
 	case s == "up" && c.plan != nil:

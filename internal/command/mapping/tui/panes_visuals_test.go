@@ -14,6 +14,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
@@ -390,5 +391,36 @@ func TestMappingPanesNeverOverflow(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// A plan is coloured and wrapped once, and again when what it shows, the width
+// or the theme changes.
+func TestAPlanIsDrawnOnce(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	c := newApplyView(nil, "")
+	c.sent = &mapping.Plan{}
+	for i := range 200 {
+		c.sent.Events = append(c.sent.Events, mapping.EventPlan{Changes: []language.Tuple{
+			{User: fmt.Sprintf("user:%d", i), Relation: "member", Object: "org:a"},
+		}})
+	}
+	first := c.below(80)
+	if n := testing.AllocsPerRun(5, func() { c.below(80) }); n > 50 {
+		t.Errorf("drawing the same plan again takes %v allocations", n)
+	}
+	if !slices.Equal(first, c.below(80)) {
+		t.Error("the rows changed")
+	}
+	if slices.Equal(first, c.below(12)) {
+		t.Error("another width drew the same rows")
+	}
+	style.Apply(theme.Mono())
+	if slices.Equal(first, c.below(80)) {
+		t.Error("another theme drew the same rows")
+	}
+	c.plan, c.planText = &applyPlan{plan: c.sent}, []string{"nothing to change"}
+	if got := plain(strings.Join(c.below(80), "\n")); !strings.Contains(got, "nothing to change") {
+		t.Errorf("the plan on screen is not drawn: %q", got)
 	}
 }
