@@ -379,7 +379,7 @@ func TestStartRowsCannotDriveTheTerminal(t *testing.T) {
 func TestStartHonoursTheMinimumSize(t *testing.T) {
 	h := newStartHarness(t, nil)
 	h.send(tea.WindowSizeMsg{Width: 50, Height: 10})
-	if !strings.Contains(h.view(), "terminal too small") {
+	if !strings.Contains(h.view(), "Terminal too small") {
 		t.Fatal("no size notice")
 	}
 	h.send(tea.WindowSizeMsg{Width: 60, Height: 16})
