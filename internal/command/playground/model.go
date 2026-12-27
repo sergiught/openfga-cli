@@ -309,6 +309,9 @@ type Model struct {
 	// editorKept is editorFor of text that was not applied and waits in the
 	// closed editor, or "".
 	editorKept string
+	// editorSent is what the last write sent from the editor, which may have
+	// been reloaded since.
+	editorSent string
 
 	// landing is set from a start on a profile with a store until the model
 	// arrives, which moves to it, or until the person acts.

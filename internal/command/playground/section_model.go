@@ -471,6 +471,13 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.editorKept = ""
 		switch {
 		case kept: // the text that was not applied, and why
+			// e may have loaded other text while the write was on its way.
+			// Unchanged text is left alone, with its cursor and undo.
+			if m.editor.Value() != m.editorSent {
+				m.editorTop = 0
+				m.editor.SetValue(m.editorSent)
+			}
+			m.editorErrRev = m.editor.Revision()
 			m.reflowEditorScroll()
 		case m.modelDSL != "":
 			m.editorErr, m.editorTop = "", 0

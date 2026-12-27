@@ -2484,6 +2484,7 @@ func (m Model) writeModel(r *applyReview) (tea.Model, tea.Cmd) {
 	m.beginLoad()
 	m.modelApplying = true
 	m.editorApplyRev = m.editor.Revision()
+	m.editorSent = m.editor.Value()
 	m.modelApplyGen++
 	m.mutationStatus = "applying model…"
 	m.status = m.mutationStatus
@@ -2498,7 +2499,7 @@ func (m Model) writeModel(r *applyReview) (tea.Model, tea.Cmd) {
 	m.reviewedWrite = r != nil
 	m.applyCopies = len(from) > 0
 	return m, applyAndCopyCmd(m.ctx, m.client,
-		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value(), from, behind, latest)
+		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editorSent, from, behind, latest)
 }
 
 // applyWouldWrite is whether applying the editor would add a model. No write can

@@ -17,8 +17,8 @@ import (
 )
 
 // refusedAfterDiscard edits the model, sends it, discards the editor while the
-// write is on its way, and then has the write fail with err.
-func refusedAfterDiscard(t *testing.T, err error) Model {
+// write is on its way, does meanwhile, and then has the write fail with err.
+func refusedAfterDiscard(t *testing.T, err error, meanwhile ...func(Model) Model) Model {
 	t.Helper()
 	configtest.Isolate(t)
 	m := sized(t, openEditorOn(t, "model\n  schema 1.1\ntype user\n").(Model), 141, 38)
@@ -29,6 +29,9 @@ func refusedAfterDiscard(t *testing.T, err error) Model {
 	require.NotNil(t, m.confirm, seen(m))
 	m = keyed(t, m, "y")
 	require.False(t, m.editorOpen, seen(m))
+	for _, do := range meanwhile {
+		m = do(m)
+	}
 	return feed(t, m, modelAppliedMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), err: err})
 }
 
@@ -57,6 +60,35 @@ func TestAnUnansweredWriteIsNotSaidToHaveFailed(t *testing.T) {
 	assert.Contains(t, toastText(m), maybeArrived)
 	assert.Contains(t, toastText(m), "e opens your text again.")
 	assert.NotContains(t, toastText(m), "Could not apply")
+}
+
+// e still works while the write is on its way and loads the old model. What
+// comes back after the refusal is the text that was sent.
+func TestOpeningTheEditorDuringTheWriteKeepsTheSentText(t *testing.T) {
+	for name, meanwhile := range map[string]func(t *testing.T, m Model) Model{
+		"looked and closed": func(t *testing.T, m Model) Model {
+			return keyed(t, m, "e", "esc", "esc")
+		},
+		"typed and discarded": func(t *testing.T, m Model) Model {
+			m = typeKeys(keyed(t, m, "e"), "Go# other").(Model)
+			return keyed(t, m, "esc", "esc", "y")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := refusedAfterDiscard(t, apiErr(), func(m Model) Model {
+				m = meanwhile(t, m)
+				require.False(t, m.editorOpen, seen(m))
+				return m
+			})
+			assert.Contains(t, toastText(m), "Could not apply the model. e opens it again.")
+
+			m = keyed(t, m, "e")
+			require.True(t, m.editorOpen, seen(m))
+			assert.Contains(t, seen(m), "# mine")
+			assert.NotContains(t, seen(m), "# other")
+			assert.Contains(t, seen(m), "error: ")
+		})
+	}
 }
 
 // Another version on screen is what e edits.
