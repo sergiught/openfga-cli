@@ -1409,6 +1409,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.PushKeyed("tests-result", toast.Error, m.status)
 		}
 		m.toasts.Drop("tests-result") // a finished run supersedes the last failure
+		var again string              // read off the old results, before they go
+		if msg.gen == m.wb.againGen {
+			again = m.ranAgain(msg.results)
+		}
 		m.keepTestSelected(func() {
 			if msg.ws != nil {
 				m.wb.workspace, m.wb.files = msg.ws, msg.ws.TestFiles
@@ -1434,6 +1438,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.wb.coverage == nil {
 				cmd = tea.Batch(cmd, m.wbStatus(toast.Warn, "coverage unavailable: "+cmp.Or(m.wb.coverageErr, "no test could run")))
 			}
+		}
+		if again != "" {
+			cmd = tea.Batch(cmd, m.toasts.PushKeyed("ran", toast.Info, again))
 		}
 		return m, tea.Batch(cmd, m.savedFileNote())
 

@@ -25,6 +25,7 @@ type Button struct {
 	Danger   bool // deletes something: red once it is the main one or focused
 	Focused  bool
 	Disabled bool // drawn faint, not pressable
+	On       bool // what it switches is on: filled, as the Tab shown is
 }
 
 // View draws the button and marks it. Its width is the same in every state.
@@ -36,14 +37,14 @@ func (b Button) View() string {
 		fg, bg = style.Faintc, style.BgRaised
 	case b.Danger && (b.Main || b.Focused):
 		fg, bg = style.OnAccent, style.Red
-	case b.Main:
+	case b.Main || b.On:
 		fg, bg = style.OnAccent, style.Primary
 	}
-	base := lipgloss.NewStyle().Foreground(fg).Bold(b.Main || b.Focused)
+	base := lipgloss.NewStyle().Foreground(fg).Bold(b.Main || b.Focused || b.On)
 	left, right := "  ", "  "
 	if mono {
 		left, right = "[ ", " ]"
-		base = base.Reverse(b.Focused).Faint(b.Disabled)
+		base = base.Reverse(b.Focused || b.On).Faint(b.Disabled)
 	} else {
 		base = base.Background(bg)
 	}

@@ -43,6 +43,7 @@ type action struct {
 
 	shown string    // the key as the status row writes it, when not key
 	title string    // the button's text, when not the label's
+	lit   bool      // the button is filled: what it switches is on
 	help  [2]string // the row of ?: keys and words
 
 	on actionOn
@@ -135,7 +136,7 @@ func (a action) button() widget.Button {
 		r, n := utf8.DecodeRuneInString(a.label)
 		text = string(unicode.ToUpper(r)) + a.label[n:]
 	}
-	b := widget.Button{Label: text, Key: a.key, Main: a.main, Danger: a.danger}
+	b := widget.Button{Label: text, Key: a.key, Main: a.main, Danger: a.danger, On: a.lit}
 	switch {
 	// "key:enter" is also the sidebar's way into the section.
 	case a.run != nil || a.at == inPanel && a.key == "enter":

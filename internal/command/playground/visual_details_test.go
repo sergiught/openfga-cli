@@ -158,7 +158,7 @@ func TestCoverageRowsIndentWhenWrapped(t *testing.T) {
 	out := ansi.Strip(renderWorkbenchCoverage(cov, 40))
 	lines := strings.Split(out, "\n")
 	for i, ln := range lines {
-		if strings.Contains(ln, "document.viewer") {
+		if strings.Contains(ln, "document#viewer") {
 			next := lines[i+1]
 			if !strings.HasPrefix(next, "    ") {
 				t.Fatalf("wrapped relation row continues at column 0: %q", next)

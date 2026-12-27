@@ -675,6 +675,8 @@ type workbench struct {
 	selectPath string
 	// coverageGen is the run whose coverage is to be shown when it lands.
 	coverageGen int
+	// againGen is a run asked for over results already on screen.
+	againGen int
 	// selectName is the test of selectPath, "" for its first, and
 	// explainSelected opens its explanation.
 	selectName      string

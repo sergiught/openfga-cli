@@ -252,7 +252,7 @@ func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 		if a.Passed {
 			continue
 		}
-		b.WriteString(style.Failure.Render(testFailMark()+" "+safeText(a.Subject)) + "\n")
+		b.WriteString(style.Failure.Render(testFailMark()) + " " + paintSubject(a) + "\n")
 		b.WriteString(whyFailed(a) + "\n\n")
 	}
 	if b.Len() == 0 {
@@ -357,6 +357,63 @@ func (m Model) tryTest(arg string) (tea.Model, tea.Cmd) {
 	ran := nm.(Model)
 	ran.wb.selectPath, ran.wb.selectName, ran.wb.explainSelected = path, name, true
 	return ran, cmd
+}
+
+// runAgain is runSuite for a press of t or T. Over results already there, the
+// outcome is said when the run lands: with nothing changed, the tree looks the
+// same as before.
+func (m Model) runAgain(filter string) (tea.Model, tea.Cmd) {
+	had := len(m.wb.results) > 0
+	nm, cmd := m.runSuite(filter)
+	ran := nm.(Model)
+	if had {
+		ran.wb.againGen = ran.wb.runGen
+	}
+	return ran, cmd
+}
+
+// ranAgain is what to say of a run of res over the results still on screen: how
+// the selected test went, or on a file's row how many passed. It is "" for a
+// test that had no result.
+func (m Model) ranAgain(res *modeltest.Results) string {
+	node, ok := m.wbSelectedNode()
+	if !ok {
+		return ""
+	}
+	if node.kind == wbNodeFile {
+		s := res.Summary
+		line := "Ran " + plural(s.Total, "test") + ": " + itoa(s.Passed) + " passed"
+		if s.Total > s.Passed {
+			line += ", " + itoa(s.Total-s.Passed) + " failed"
+		}
+		return line + ", " + itoa(int(res.Summary.DurationMs)) + "ms"
+	}
+	tf := m.wb.files[node.fileIdx]
+	tests := m.wbFileTests(tf)
+	if node.testIdx >= len(tests) {
+		return ""
+	}
+	was := tests[node.testIdx]
+	i := slices.IndexFunc(res.Tests, func(r modeltest.TestResult) bool { return wbResultKey(r) == wbResultKey(was) })
+	if i < 0 {
+		return ""
+	}
+	now := res.Tests[i]
+	var how string
+	switch {
+	case now.Error != "":
+		how = "could not run"
+	case now.Passed && was.Passed:
+		how = "still passes"
+	case now.Passed:
+		how = "passes now"
+	case was.Passed:
+		how = "fails now"
+	default:
+		how = "still fails"
+	}
+	name := safeText(wbTestLabel(now.Name, wbFileStem(m.wb.workspace, tf)))
+	return "Ran " + name + ": " + how + ", " + itoa(int(now.DurationMs)) + "ms"
 }
 
 // forgetSelect drops the test that was to be selected once it had run.

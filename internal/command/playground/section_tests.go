@@ -43,7 +43,7 @@ func testActions() []action {
 		{key: "v", label: "show details", name: "Show the details", words: "explain explanation verbose why", help: [2]string{"v", "hide or show the details"}, quiet: true, when: func(m Model) bool { return hasTestFiles(m) && (!m.wb.verbose || m.wb.showCoverage) }},
 		{key: "v", label: "hide details", name: "Hide the details", words: "explain explanation verbose why", help: [2]string{"v", "hide or show the details"}, quiet: true, when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose && !m.wb.showCoverage }},
 		{key: "c", label: "coverage", name: "Show coverage", words: "tested", help: [2]string{"c", "toggle coverage"}, quiet: true, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.showCoverage }},
-		{key: "c", label: "hide cov", title: "* Coverage", name: "Hide coverage", words: "tree", help: [2]string{"c", "toggle coverage"}, quiet: true, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
+		{key: "c", label: "hide cov", title: "Coverage", lit: true, name: "Hide coverage", words: "tree", help: [2]string{"c", "toggle coverage"}, quiet: true, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
 		{key: "enter", label: "open", title: "Open this folder's tests", name: "Open this folder's tests", words: "load workspace run", help: [2]string{"↵", "open this folder's tests"}, at: inTitle, main: true, when: folderTestsOffered, run: Model.openFolderTests},
 		moveRows("esc", "back to sidebar"),
 	}
@@ -197,13 +197,13 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	case "e":
 		return m.openWorkbenchEditor()
 	case "t":
-		return m.runSuite("")
+		return m.runAgain("")
 	case "T":
 		tf, _, ok := m.wbSelectedFile()
 		if !ok {
 			return m, nil
 		}
-		return m.runSuite(wbFileStem(m.wb.workspace, tf) + "/**") // a test's name can have a "/" in it
+		return m.runAgain(wbFileStem(m.wb.workspace, tf) + "/**") // a test's name can have a "/" in it
 	case "c":
 		if m.wb.coverage == nil {
 			m.wb.showCoverage = false
