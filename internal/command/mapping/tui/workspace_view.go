@@ -162,6 +162,10 @@ func (w *workspace) subtitle() (beside, below string) {
 		// Filtering types too, but its line takes no help's place, and the
 		// list must not move when / is pressed.
 		if st := w.stacks[paneRules]; narrowed && (!st.Typing() || st.Filtering()) {
+			// A short form of the line may still stand beside the title.
+			if b, ok := w.behind(w.active).top().(briefly); ok && need-lipgloss.Width(first)+lipgloss.Width(b.brief()) <= mw {
+				return b.brief(), ""
+			}
 			return "", ""
 		}
 		if w.explains() {

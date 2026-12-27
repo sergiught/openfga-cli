@@ -21,6 +21,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // testRow is what an editor row stands for: a part of the test, or the
@@ -304,14 +305,8 @@ func (c *testEditor) View(width, height int) string {
 	}
 	lines := []string{"", style.Faint.Render(ansi.Truncate(icons.ASCII(head), width, "…"))}
 	for _, l := range event[c.evOff:min(c.evOff+room, len(event))] {
-		value := lipgloss.NewStyle().Foreground(style.Muted)
-		l = ansi.Truncate(l, width, "…")
-		// Field names stand out, as they do in the preview's event.
-		if m := jsonKey.FindStringSubmatch(l); m != nil {
-			lines = append(lines, m[1]+style.Key.Render(m[2])+value.Render(m[3]))
-			continue
-		}
-		lines = append(lines, value.Render(l))
+		// Coloured whole, so that a cut string still reads as one.
+		lines = append(lines, ansi.Truncate(viz.JSON(l), width, "…"))
 	}
 	return out + "\n" + strings.Join(lines, "\n")
 }

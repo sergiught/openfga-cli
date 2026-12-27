@@ -193,11 +193,11 @@ func TestClickOnAFinding(t *testing.T) {
 	h := loadedWs(t, strings.ReplaceAll(twoRules, `input.type == "organization.member.`, `input.type == (`))
 	h.resize(100, 40)
 	h.press("2")
-	h.clickText("member-removed ›")
+	h.clickText("member-removed ▸")
 	if got := h.w.check.list.Model.Index(); got != 1 || h.w.active != paneCheck {
 		t.Fatalf("first click: finding %d pane %v:\n%s", got, h.w.active, h.view())
 	}
-	h.clickText("member-removed ›")
+	h.clickText("member-removed ▸")
 	if h.w.active != paneRules {
 		t.Fatalf("a click on the selected finding did not jump:\n%s", h.view())
 	}

@@ -26,7 +26,7 @@ func TestCheckRowsJumpToTheRule(t *testing.T) {
 	}
 	h := newHarness(t, d, nil, openCheck(fs, "model.fga", "model.fga", nil))
 	v := plain(h.view(80, 14))
-	for _, want := range []string{"document — no file", "rule 2 › tuple — bad relation", "first › trigger — bad when"} {
+	for _, want := range []string{"document — no file", "rule 2 ▸ tuple — bad relation", "first ▸ trigger — bad when"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
@@ -151,7 +151,7 @@ func TestCheckRowsNameTheFieldInTheRule(t *testing.T) {
 		t.Fatalf("no finding for the missing user: %+v", h.w.findings)
 	}
 	h.press("2")
-	if v := flat(h.view()); !strings.Contains(v, flat("r › tuples[0].user — is required")) {
+	if v := flat(h.view()); !strings.Contains(v, flat("r ▸ tuples[0].user — is required")) {
 		t.Fatalf("the row lacks its field:\n%s", h.view())
 	}
 }
@@ -164,7 +164,7 @@ func TestCheckRowsFallBackToTheSectionAndShowADocumentField(t *testing.T) {
 	}
 	h := newHarness(t, d, nil, openCheck(fs, "", "", nil))
 	v := plain(h.view(80, 10))
-	for _, want := range []string{"a › trigger — no sample", "version — bad"} {
+	for _, want := range []string{"a ▸ trigger — no sample", "version — bad"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
@@ -187,7 +187,7 @@ func TestANarrowCheckRowKeepsItsMessage(t *testing.T) {
 		return ""
 	}
 	// 60 columns: the field is cut to nothing, and the message keeps its 20.
-	if row := rowAt(60); !strings.Contains(row, name+" › … — "+msg[:20]) {
+	if row := rowAt(60); !strings.Contains(row, name+" ▸ … — "+msg[:20]) {
 		t.Fatalf("60 columns: %q", row)
 	}
 	// A little wider, the field is cut in the middle and keeps its start.

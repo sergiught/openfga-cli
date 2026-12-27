@@ -565,8 +565,12 @@ func startIntro(width, room int) string {
 	const what = `A mapping turns events, such as "user joined org", into tuples.`
 	first := wrap.Render(what)
 	both := wrap.Render(what + " Each rule says which events it takes and what they write.")
-	example := icons.ASCII("user joined org → rule → user:anne member org:acme")
-	for _, parts := range [][]string{{both, style.Faint.Render(example)}, {both}, {first}} {
+	// In the colours the preview shows a file and its tuples in.
+	arrow := style.Faint.Render(icons.ASCII(" → "))
+	example := "user joined org" + arrow + style.Key.Render("rule") + arrow +
+		paintPart(style.TupleUser, "user:anne") + " " + paintPart(style.TupleRelation, "member") +
+		" " + paintPart(style.TupleObject, "org:acme")
+	for _, parts := range [][]string{{both, example}, {both}, {first}} {
 		if len(parts) == 2 && lipgloss.Width(example) > width {
 			continue
 		}

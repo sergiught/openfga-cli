@@ -7,10 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -88,29 +85,19 @@ func (w *workspace) sidePanel() *shell.Panel {
 	return p
 }
 
-// fillPanel puts the preview in p: the notes on the section, which switch it
-// when pressed, over the section and what the sample evaluates to.
+// fillPanel puts the preview in p: the file/event switch over the section and
+// what the sample evaluates to.
 func (w *workspace) fillPanel(p *shell.Panel) {
 	if p == nil {
 		return
 	}
 	pw, ph := w.sh.PanelSize()
 	body := w.preview.View(pw, max(ph-1, 1))
-	head, notes := w.preview.Heading()
+	head, sw := w.preview.Heading()
 	if head == "" {
 		head = "Preview"
 	}
-	note := ""
-	for _, n := range notes {
-		if n != "" && ansi.StringWidth(n) <= pw {
-			note = style.Faint.Render(n)
-			break
-		}
-	}
-	if _, ok := w.preview.Switch(); ok && note != "" {
-		note = hit.Mark("key:ctrl+t", note)
-	}
-	p.Title, p.Body = head, note+"\n"+strings.TrimRight(body, "\n")
+	p.Title, p.Body = head, sw+"\n"+strings.TrimRight(body, "\n")
 	w.panelOff = min(w.panelOff, w.sh.PanelMaxScroll(p))
 	p.Scroll = w.panelOff
 }

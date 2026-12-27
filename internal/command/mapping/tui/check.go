@@ -78,13 +78,13 @@ func (c *checkView) rebuild() {
 	c.list.SetItems(items)
 }
 
-// fitRow words a row "rule › field — message". When width is known and the row
+// fitRow words a row "rule ▸ field — message". When width is known and the row
 // would not fit, the field is cut first, from the middle, then the rule name,
 // so that the message keeps at least minMessage columns.
 func fitRow(rule, field, msg string, width int) string {
 	row := func(r, f string) string {
 		if f != "" {
-			r += icons.ASCII(" › ") + f
+			r += icons.ASCII(" ▸ ") + f
 		}
 		return r + " — " + msg
 	}

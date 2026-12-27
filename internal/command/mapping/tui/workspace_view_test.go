@@ -8,6 +8,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 func TestNoPaneSubtitleEndsWithAFullStop(t *testing.T) {
@@ -77,7 +78,7 @@ func TestThePreviewIsTitledOverItsFile(t *testing.T) {
 	if at < 0 {
 		t.Fatalf("no heading row:\n%s", strings.Join(rows, "\n"))
 	}
-	if !strings.Contains(rows[at+2], "ctrl+t input payload") {
+	if !strings.Contains(rows[at+2], plain(widget.Tab("file", true)+widget.Tab("event", false))+"  ctrl+t") {
 		t.Errorf("the preview's switch is not under its title: %q", rows[at+2])
 	}
 	if !strings.Contains(rows[at+3], "version:") {
