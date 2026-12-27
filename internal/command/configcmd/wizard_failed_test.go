@@ -33,6 +33,14 @@ func unauthorized() error {
 	return &openfga.ErrorResponse{Response: &http.Response{StatusCode: http.StatusUnauthorized}}
 }
 
+// refusedSignIn is a tried sign-in that the server turned down.
+func refusedSignIn(t *testing.T) *wizardModel {
+	t.Helper()
+	m := tested(t, unauthorized())
+	m.values.auth.Method = config.AuthAPIToken
+	return m
+}
+
 // goOn continues from the connection test. After a failure Next has to be
 // given the focus first; tab does nothing after a test that passed.
 func goOn(m *wizardModel) {
@@ -61,17 +69,23 @@ func TestFailedTestSubtitleFollowsTheResult(t *testing.T) {
 	if view := drawn(m); !strings.Contains(view, "The server answered.") || strings.Contains(view, running) {
 		t.Errorf("passed:\n%s", view)
 	}
+	if view := drawn(refusedSignIn(t)); !strings.Contains(view, "The sign-in was refused.") {
+		t.Errorf("refused:\n%s", view)
+	}
 	for name, tc := range map[string]struct {
 		err  error
 		want string
 	}{
 		"nobody there":   {refusedDial(), "The server did not answer."},
-		"refused":        {unauthorized(), "The sign-in was refused."},
+		"no sign-in":     {unauthorized(), "The server asks you to sign in."},
 		"something else": {io.ErrUnexpectedEOF, "The connection test failed."},
 	} {
 		view := drawn(tested(t, tc.err))
 		if !strings.Contains(view, tc.want) || strings.Contains(view, running) {
 			t.Errorf("%s: no %q\n%s", name, tc.want, view)
+		}
+		if strings.Contains(view, "was refused") {
+			t.Errorf("%s: nothing was refused\n%s", name, view)
 		}
 	}
 }
@@ -143,16 +157,19 @@ func TestFailedTestClosingWords(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err           error
 		profile, want string
+		method        string
 	}{
 		"nobody there": {refusedDial(), "default", "Saved profile default.\n" +
 			"The server at http://localhost:8080 did not answer. Start it, then run ofga.\n" +
-			"No server yet? Run ofga playground.\n"},
+			"No server yet? Run ofga playground.\n", ""},
 		"refused": {unauthorized(), "default",
-			"Saved profile default.\nThe sign-in was refused. Run ofga init again.\n"},
+			"Saved profile default.\nThe sign-in was refused. Run ofga init again.\n", config.AuthAPIToken},
 		"refused, named": {unauthorized(), "prod",
-			"Saved profile prod.\nThe sign-in was refused. Run ofga init prod again.\n"},
+			"Saved profile prod.\nThe sign-in was refused. Run ofga init prod again.\n", config.AuthAPIToken},
+		"no sign-in": {unauthorized(), "default",
+			"Saved profile default.\nThe server asks you to sign in. Run ofga init again.\n", config.AuthNone},
 		"something else": {io.ErrUnexpectedEOF, "default",
-			"Saved profile default.\nThe connection test failed. Run ofga init again.\n"},
+			"Saved profile default.\nThe connection test failed. Run ofga init again.\n", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			configtest.Isolate(t)
@@ -166,7 +183,7 @@ func TestFailedTestClosingWords(t *testing.T) {
 			eligible = func(*cobra.Command, *cli.CLI, bool) bool { return true }
 			tour = func(_ *cobra.Command, _ *cli.CLI, s wizardSeed, save func(wizardValues) error) (*wizardModel, error) {
 				m := newWizard(context.Background(), 0, s)
-				m.probed, m.connErr = true, tc.err
+				m.probed, m.connErr, m.values.auth.Method = true, tc.err, tc.method
 				return m, save(m.values)
 			}
 			var said bytes.Buffer
@@ -191,10 +208,14 @@ func TestFailedTestClosingWords(t *testing.T) {
 	}
 }
 
-// The second line and the cause of a timeout are the same words.
-func TestFailedTestSaysNoAnswerOnce(t *testing.T) {
+// The second line stands for the card's sentence.
+func TestFailedTestSaysItOnce(t *testing.T) {
 	m := tested(t, &url.Error{Op: "Get", URL: "http://fga.invalid/stores", Err: context.DeadlineExceeded})
 	if view := drawn(m); strings.Count(view, "The server did not answer.") != 1 {
+		t.Errorf("want it once:\n%s", view)
+	}
+	m = tested(t, unauthorized())
+	if view := drawn(m); strings.Count(view, "The server asks you to sign in.") != 1 {
 		t.Errorf("want it once:\n%s", view)
 	}
 }

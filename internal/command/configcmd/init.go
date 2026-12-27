@@ -304,10 +304,11 @@ func lastWords(wizard *wizardModel) string {
 		if name := wizard.seed.profile; name != "" && name != "default" {
 			again += " " + cli.ShellWord(name)
 		}
-		if wizard.testResult() == testRefused {
-			return "The sign-in was refused. Run " + again + " again."
+		said := "The connection test failed."
+		if result := wizard.testResult(); result == testRefused || result == testNoSignIn {
+			said = testSubtitle[result]
 		}
-		return "The connection test failed. Run " + again + " again."
+		return said + " Run " + again + " again."
 	}
 	return "next: run `ofga stores list` to check the connection"
 }

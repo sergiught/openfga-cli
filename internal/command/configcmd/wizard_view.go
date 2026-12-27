@@ -73,6 +73,7 @@ var testSubtitle = map[testResult]string{
 	testPassed:   "The server answered.",
 	testNoAnswer: "The server did not answer.",
 	testRefused:  "The sign-in was refused.",
+	testNoSignIn: "The server asks you to sign in.",
 	testFailed:   "The connection test failed.",
 }
 
@@ -381,7 +382,7 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 // can go on. A tight card cuts the reason, then the sentence, then the blank row.
 func failedProbe(err error, method string, cw, rows int) string {
 	name, sentence := causeOf(err, method)
-	if sentence == testSubtitle[testNoAnswer] {
+	if sentence == testSubtitle[testNoAnswer] || sentence == testSubtitle[testNoSignIn] {
 		sentence = "" // the step's second line says it
 	}
 	head := []string{style.Failure.Render(ansi.Truncate("✗ "+name, cw, "…"))}
