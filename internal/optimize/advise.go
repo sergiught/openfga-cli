@@ -48,12 +48,12 @@ func advise(m *Model) []Finding {
 			ownRecursion := inf && introducesRecursion(m, deps, typ, rel, us)
 			switch {
 			case us.GetIntersection() != nil && inf && hasRecursiveOperand(m, deps, cyclic, typ, rel, us.GetIntersection().GetChild()):
-				add(&caller, "C1", TierCaller, "follows nested data inside an 'and' or a 'but not'.", "Recursive operand inside an intersection: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the intersection or cap depth in callers.")
+				add(&caller, "C1", TierCaller, "uses `and` on nested data.", "Recursive operand inside an intersection: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the intersection or cap depth in callers.")
 			case us.GetDifference() != nil && inf && hasRecursiveOperand(m, deps, cyclic, typ, rel, []*openfgav1.Userset{us.GetDifference().GetBase(), us.GetDifference().GetSubtract()}):
-				add(&caller, "C1", TierCaller, "follows nested data inside an 'and' or a 'but not'.", "Recursive operand inside an exclusion: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the exclusion or cap depth in callers.")
+				add(&caller, "C1", TierCaller, "uses `but not` on nested data.", "Recursive operand inside an exclusion: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the exclusion or cap depth in callers.")
 			}
 			if us.GetDifference() != nil {
-				add(&caller, "C2", TierCaller, "has a 'but not', which every Check reads too.", "Exclusion present: the subtracted side is always evaluated, so a Check on this relation costs an extra datastore read, and an extra dispatch when the subtracted side is not a direct relation.")
+				add(&caller, "C2", TierCaller, "has a `but not`, which every Check reads too.", "Exclusion present: the subtracted side is always evaluated, so a Check on this relation costs an extra datastore read, and an extra dispatch when the subtracted side is not a direct relation.")
 			}
 			if ownRecursion {
 				add(&tuple, "T1", TierTuple, "is nested: each level of data makes a Check read more.", "Relation introduces recursion: each nesting level in the tuple data costs one more datastore read and one more dispatch; keep nesting shallow.")

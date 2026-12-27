@@ -341,8 +341,7 @@ func modelActions() []action {
 			// The button stops at once; the key first leaves a panel in front.
 			run: func(m Model) (tea.Model, tea.Cmd) { m.stopBench(); return m, nil }},
 		{shown: "↑↓", label: "move", help: [2]string{"↑↓ j/k", "move"}, when: func(m Model) bool { return benching(m) && !m.opt.running }},
-		{key: "v", label: "graph view", name: "Switch graph view", words: "cost diagram", help: [2]string{"v", "switch graph view (closes the optimizer)"}, when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && len(m.graph.Types) > 0 }},
-		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && !benchRunning(m) }, help: [2]string{"esc", "back to graph"}},
+		{key: "esc", label: "back to the model", name: "Back to the model", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && !benchRunning(m) }, help: [2]string{"esc", "back to the model"}},
 	}
 }
 

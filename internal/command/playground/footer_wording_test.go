@@ -161,8 +161,8 @@ func TestHelpRowsMatchBindings(t *testing.T) {
 		t.Errorf("Stores help lacks the n key:\n%s", stores)
 	}
 	for state, rows := range map[string][][2]string{
-		"review accepted":  {{"↑↓ j/k", "move"}, {"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark the accepted rewrites"}, {"v", "switch graph view"}, {"esc", "back to graph"}},
-		"benchmark result": {{"B", "run the benchmark again"}, {"o", "review optimizations"}, {"v", "switch graph view"}, {"esc", "back to graph"}},
+		"review accepted":  {{"↑↓ j/k", "move"}, {"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark the accepted rewrites"}, {"esc", "back to the model"}},
+		"benchmark result": {{"B", "run the benchmark again"}, {"o", "review optimizations"}, {"esc", "back to the model"}},
 	} {
 		help := ansi.Strip(walkStates(t)[state](t, 150, 42).helpBody())
 		for _, r := range rows {

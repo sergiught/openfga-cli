@@ -21,14 +21,15 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
-// denyRows returns a profile's deny checks, most reads first, then by name.
+// denyRows returns a profile's deny checks, most reads first, then by name,
+// without those that read nothing: their rows would be all zeros.
 func denyRows(r *bench.Result) []bench.CheckResult {
 	if r == nil {
 		return nil
 	}
 	var rows []bench.CheckResult
 	for _, c := range r.Checks {
-		if !c.Allowed {
+		if !c.Allowed && (c.Before.Reads != 0 || c.Before.Dispatches != 0) {
 			rows = append(rows, c)
 		}
 	}
@@ -55,7 +56,7 @@ func checkName(name string) (_ string, holders bool) {
 }
 
 // holdersNote explains the rows checkName marks.
-const holdersNote = `"for everyone with" rows ask about all holders of one relation on the same object, not about one user. 0 reads: no tuple had to be read`
+const holdersNote = `"for everyone with" rows ask about all holders of one relation on the same object, not about one user.`
 
 // optDoc is an optimizer view before it is cut to its pane: lines that stay
 // at the top, lines that scroll, and lines that stay at the foot. What scrolls
@@ -121,7 +122,7 @@ func (m Model) optDocFor(w, h int) optDoc {
 	msg := ""
 	switch {
 	case m.opt.running:
-		msg = m.spinner.View() + fmt.Sprintf(" benchmarking… (synthesized tuples, %d runs)", benchIterations)
+		msg = m.spinner.View() + fmt.Sprintf(" benchmarking… (made-up data, %d runs)", benchIterations)
 	case m.opt.errNoGraph:
 		msg = style.Warn.Render(m.opt.err)
 	case m.opt.err != "":
@@ -215,14 +216,14 @@ func (m Model) profileDoc(w, h int) optDoc {
 	r := m.opt.profile
 	head := []string{benchfmt.Plural(r.TupleCount, "tuple"), benchfmt.Plural(len(r.Checks), "check")}
 	if r.Source != "" {
-		head = append([]string{r.Source}, head...)
+		head = append([]string{benchfmt.SourceLabel(r.Source)}, head...)
 	}
 	if r.Iterations > 0 {
 		head = append(head, benchfmt.Plural(r.Iterations, "run"))
 	}
 	d := optDoc{cur: -1, head: []string{paneHeading(strings.Join(head, " · ")), ""}}
-	d.head = append(d.head, benchfmt.Totals(r)...)
-	d.head = append(d.head, "", paneHeading("Most expensive deny checks"))
+	d.head = append(d.head, benchfmt.ScreenTotals(r)...)
+	d.head = append(d.head, "", paneHeading("Most expensive denied checks"))
 
 	d.foot = []string{style.Faint.Render("in-process, indicative only")}
 	if m.opt.safeN > 0 {
@@ -231,8 +232,26 @@ func (m Model) profileDoc(w, h int) optDoc {
 	}
 
 	rows := denyRows(r)
+	// The checks left out of the table are counted, so none goes missing.
+	quiet := -len(rows)
+	for _, c := range r.Checks {
+		if !c.Allowed {
+			quiet++
+		}
+	}
+	nothing := func(more string) string {
+		verb := "read"
+		if quiet == 1 {
+			verb = "reads"
+		}
+		return style.Faint.Render("  " + benchfmt.Plural(quiet, more+"check") + " " + verb + " nothing")
+	}
 	if len(rows) == 0 {
-		d.add(style.Faint.Render("  no deny checks"))
+		msg := style.Faint.Render("  no denied checks")
+		if quiet > 0 {
+			msg = nothing("")
+		}
+		d.add(msg)
 		return d
 	}
 	names, widths := make([]string, len(rows)), make([]int, len(rows))
@@ -252,7 +271,7 @@ func (m Model) profileDoc(w, h int) optDoc {
 	// The note goes above the table where that leaves room to read the rows,
 	// and after them otherwise.
 	below := note
-	if h-len(d.head)-1-len(note)-len(d.foot) >= 6 {
+	if note != nil && h-len(d.head)-1-len(note)-len(d.foot) >= 6 {
 		d.head = slices.Insert(d.head, len(d.head)-1, append(note, "")...)
 		below = nil
 	}
@@ -276,7 +295,7 @@ func (m Model) profileDoc(w, h int) optDoc {
 	}
 	all := []col{
 		{"READS", 6, func(b bench.Metrics) string { return fmt.Sprint(b.Reads) }},
-		{"DISPATCHES", 10, func(b bench.Metrics) string { return benchfmt.Dispatch(b.Dispatches) }},
+		{"SUB-CHECKS", 10, func(b bench.Metrics) string { return benchfmt.Dispatch(b.Dispatches) }},
 		{"P50 ms", 7, func(b bench.Metrics) string { return fmt.Sprintf("%.2f", b.P50Ms) }},
 	}
 	// A name too long for what the columns leave gets a line of its own above
@@ -289,7 +308,7 @@ func (m Model) profileDoc(w, h int) optDoc {
 		for _, c := range cols {
 			numW += 2 + c.w
 		}
-		for _, drop := range []string{"DISPATCHES", "P50 ms"} {
+		for _, drop := range []string{"SUB-CHECKS", "P50 ms"} {
 			if tw-2-numW < min(nameW, 12) {
 				i := slices.IndexFunc(cols, func(c col) bool { return c.title == drop })
 				numW -= 2 + cols[i].w
@@ -339,6 +358,9 @@ func (m Model) profileDoc(w, h int) optDoc {
 		d.add(title)
 		d.after = append(d.head, foot...)
 		d.head, d.foot = nil, nil
+	}
+	if quiet > 0 {
+		d.after = append(d.after, nothing("more "))
 	}
 	d.after = append(d.after, below...)
 
@@ -394,10 +416,10 @@ func (m Model) reviewDoc(lw int) optDoc {
 			}
 			// The mark and the cell beside it are the thing to press.
 			box = hit.Mark("do:opt-accept:"+strconv.Itoa(i), box+" ")
-			tail := f.ID
+			tail := ""
 			dep := o.accepted[o.keys[i]] && !applied[o.keys[i]]
 			if dep {
-				tail += " depends on a rejected rewrite"
+				tail = "depends on a rejected rewrite"
 			}
 			d.addFinding(i, box, f, tail, i == cur, dep, lw)
 		}
@@ -416,7 +438,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 		for i, g := range o.gated {
 			g := displayFinding(g.Finding)
 			n := len(o.rows) + i
-			d.addFinding(n, "    ", g, g.ID+" (not applied)", n == cur, true, lw)
+			d.addFinding(n, "    ", g, "(not applied)", n == cur, true, lw)
 		}
 	}
 	adv := len(o.rows) + len(o.gated)
@@ -427,7 +449,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 		d.add(paneHeading(fmt.Sprintf("Worth a look · %d", len(o.advice))))
 		d.add(wrapLines(style.Faint.Render("can't be rewritten safely, select one for details"), lw)...)
 		for i, f := range o.advice {
-			d.addFinding(adv+i, "", displayFinding(f), f.ID, adv+i == cur, false, lw)
+			d.addFinding(adv+i, "", displayFinding(f), "", adv+i == cur, false, lw)
 		}
 	}
 
@@ -441,7 +463,9 @@ func (m Model) reviewDoc(lw int) optDoc {
 
 func reviewPanel(m Model, w, _ int) *shell.Panel {
 	title, card := m.reviewCard(max(0, m.opt.cursor))
-	return textPanel(title, card, w)
+	// Wrapped as prose first: a comma or colon at the edge would otherwise push
+	// a line past the panel, which cuts it off.
+	return textPanel(title, strings.Join(wrapLines(card, w), "\n"), w)
 }
 
 // selBar is the accent bar that marks the selected row, the same bar the
@@ -471,19 +495,30 @@ func (d *optDoc) addFinding(i int, mark string, f optimize.Finding, tail string,
 	hang := max(2, lipgloss.Width(mark))
 	// The gutter and the scrollbar take their cells.
 	w := max(1, lw-4-hang)
-	lines := strings.Split(lipgloss.Wrap(f.Type+"#"+f.Relation+": "+findingTitle(f), w, ""), "\n")
-	if last := len(lines) - 1; lipgloss.Width(lines[last])+1+lipgloss.Width(tail) <= w {
-		lines[last] += " "
+	// A sentence that starts with the relation's name continues the row's own,
+	// so that it is named once.
+	says := findingTitle(f)
+	if rest, ok := strings.CutPrefix(says, "`"+f.Relation+"` "); ok {
+		says = " " + rest
 	} else {
-		lines = append(lines, "")
+		says = ": " + says
+	}
+	text, code := lipgloss.NewStyle(), style.Key
+	switch {
+	case dim:
+		text, code = style.Faint, style.Faint
+	case selected:
+		text, code = text.Foreground(style.Primary).Bold(true), code.Bold(true)
+	}
+	lines := strings.Split(lipgloss.Wrap(text.Render(f.Type+"#"+f.Relation)+codeWords(says, text, code), w, ""), "\n")
+	if tail != "" {
+		if last := len(lines) - 1; lipgloss.Width(lines[last])+1+lipgloss.Width(tail) <= w {
+			lines[last] += " "
+		} else {
+			lines = append(lines, "")
+		}
 	}
 	for n, l := range lines {
-		switch {
-		case dim:
-			l = style.Faint.Render(l)
-		case selected:
-			l = lipgloss.NewStyle().Foreground(style.Primary).Bold(true).Render(l)
-		}
 		if n == len(lines)-1 {
 			l += style.Faint.Render(tail)
 		}
@@ -498,6 +533,20 @@ func (d *optDoc) addFinding(i int, mark string, f optimize.Finding, tail string,
 		}
 		d.addRow(lead+l, i, selected)
 	}
+}
+
+// codeWords renders s in the text style, and what stands between backticks in
+// the code style, without the backticks.
+func codeWords(s string, text, code lipgloss.Style) string {
+	parts := strings.Split(s, "`")
+	for i, p := range parts {
+		if i%2 == 1 {
+			parts[i] = code.Render(p)
+		} else {
+			parts[i] = text.Render(p)
+		}
+	}
+	return strings.Join(parts, "")
 }
 
 // wrapLines wraps s to width w and splits it into lines.
@@ -516,7 +565,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 	case o.err != "":
 		return "", style.Failure.Render(o.err)
 	case o.selBench != nil:
-		lines := benchfmt.Summary(o.selBench)
+		lines := benchfmt.ScreenSummary(o.selBench)
 		// benchfmt styles its heading for the plain CLI; a pane has its own.
 		lines[0] = paneHeading(ansi.Strip(lines[0]))
 		return "Selection benchmark", strings.Join(lines, "\n")
@@ -531,12 +580,15 @@ func (m Model) reviewCard(cur int) (string, string) {
 		f = o.gated[cur-len(o.rows)].Finding
 	case cur-adv < len(o.advice):
 		f = o.advice[cur-adv]
+	case o.report != nil && o.report.Blocked == "" && adv+len(o.advice) == 0:
+		return "", style.Faint.Render("The rules found nothing to change in this model.")
 	default:
 		return "", ""
 	}
 	f = displayFinding(f)
-	title := f.Type + "#" + f.Relation + " · " + f.ID
-	says := style.Value.Render(findingTitle(f))
+	title := f.Type + "#" + f.Relation
+	says := codeWords(findingTitle(f), style.Value, style.Key)
+	plain := lipgloss.NewStyle()
 	if gated {
 		title += " (not applied)"
 		return title, strings.Join([]string{
@@ -552,10 +604,10 @@ func (m Model) reviewCard(cur int) (string, string) {
 		for _, l := range strings.Split(f.After, "\n") {
 			b = append(b, style.Success.Render("+ "+l))
 		}
-		b = append(b, "", paneHeading("why it's safe"), f.Proof)
+		b = append(b, "", paneHeading("why it's safe"), codeWords(f.Proof, plain, style.Key))
 		return title, strings.Join(b, "\n")
 	}
-	b = append(b, paneHeading("why it costs"), f.Reason)
+	b = append(b, paneHeading("why it costs"), codeWords(f.Reason, plain, style.Key))
 	if len(f.Weights) > 0 {
 		keys := make([]string, 0, len(f.Weights))
 		for k := range f.Weights {
@@ -613,7 +665,7 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	case o.err != "":
 		wrap(style.Failure.Render(o.err))
 	case o.writeNoGraph != "":
-		wrap(style.Warn.Render(noGraphMsg(o.writeNoGraph) + "; rewrites are proven safe by the rules but not double-checked against answers"))
+		wrap(style.Warn.Render("These changes are safe by the rules. Answers were not compared."))
 	case o.writeBench != nil && len(o.writeBench.Mismatches) > 0:
 		ms := o.writeBench.Mismatches
 		head = append(head, style.Failure.Render(benchfmt.Plural(len(ms), "answer")+" changed, not writing"))
@@ -622,15 +674,15 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 		}
 		head = append(head, style.Faint.Render("please report this as a bug"))
 	case o.writeBench != nil:
-		for _, l := range benchfmt.Totals(o.writeBench) {
-			head = append(head, icons.ASCII(l))
+		for _, l := range benchfmt.ScreenTotals(o.writeBench) {
+			wrap(icons.ASCII(l))
 		}
 		for _, l := range benchfmt.Unexercised(o.writeBench) {
 			wrap(l)
 		}
 	}
 	if o.writeBench != nil && len(o.writeBench.Unstable) > 0 && !o.running {
-		head = append(head, style.Faint.Render(benchfmt.Plural(len(o.writeBench.Unstable), "unstable answer")+" differ between runs (engine nondeterminism, not blocking)"))
+		wrap(style.Faint.Render(benchfmt.UnstableNote))
 	}
 	if !m.modelIsLatest {
 		wrap(style.Warn.Render("! You are viewing an older model version. Writing makes the optimized copy the latest and drops changes made in " + m.newerVersions() + "."))

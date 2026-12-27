@@ -42,8 +42,8 @@ func TestAdviceHasATitleThatNamesTheRelation(t *testing.T) {
 		"    define banned: [user]\n    define parent: [doc]\n    define nested: [user] or nested from parent\n"+
 		"    define open: nested but not banned\n    define wide: [user] or banned or nested or open\n"))
 	want := map[string]string{
-		"open C1":   "`open` follows nested data inside an 'and' or a 'but not'.",
-		"open C2":   "`open` has a 'but not', which every Check reads too.",
+		"open C1":   "`open` uses `but not` on nested data.",
+		"open C2":   "`open` has a `but not`, which every Check reads too.",
 		"nested T1": "`nested` is nested: each level of data makes a Check read more.",
 		"wide T2":   "`wide` has many ways in, and a Check that finds none tries all of them.",
 	}

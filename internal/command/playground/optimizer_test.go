@@ -103,7 +103,7 @@ func TestOptimizer_ShiftBShowsProfile(t *testing.T) {
 	}
 	out := view(m)
 	for _, want := range []string{
-		"Model ▸ Benchmark", "synthesis · ", "Deny reads", "Most expensive deny checks",
+		"Model ▸ Benchmark", "made-up data · ", "Denied checks", "Most expensive denied checks",
 		"safe rewrites available, press o to review", "in-process, indicative only",
 	} {
 		if !strings.Contains(out, want) {
@@ -145,7 +145,7 @@ func TestOptimizer_EscReturnsToGraph(t *testing.T) {
 	if !called || o.running || o.view != optNone {
 		t.Errorf("esc: cancelled=%v running=%v view=%v", called, o.running, o.view)
 	}
-	if strings.Contains(view(m), "Most expensive deny checks") {
+	if strings.Contains(view(m), "Most expensive denied checks") {
 		t.Error("benchmark view still showing after esc")
 	}
 }
@@ -437,12 +437,12 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 func TestOptimizer_FooterWording(t *testing.T) {
 	m := review(t, referenceDSL(t))
 	out := view(m)
-	if !strings.Contains(out, "esc back to graph") || strings.Contains(out, "esc cancel") {
+	if !strings.Contains(out, "esc back to the model") || strings.Contains(out, "esc cancel") {
 		t.Errorf("review footer:\n%s", out)
 	}
 	m, _ = shiftB(t, optModel(t, referenceDSL(t)), true)
 	out = view(m)
-	if !strings.Contains(out, "esc back to graph") || strings.Contains(out, "esc cancel") {
+	if !strings.Contains(out, "esc back to the model") || strings.Contains(out, "esc cancel") {
 		t.Errorf("bench footer:\n%s", out)
 	}
 }
@@ -459,7 +459,7 @@ func TestOptimizer_GatedRowShown(t *testing.T) {
 	out := view(m) + panelText(m.(Model))
 	// The card hard-wraps, so compare without whitespace.
 	flat := strings.Join(strings.Fields(out), "")
-	for _, want := range []string{"doc#viewer:", "S4 (not applied)", "changes whether OpenFGA can build the weighted graph"} {
+	for _, want := range []string{"doc#viewer:", "(not applied)", "changes whether OpenFGA can build the weighted graph"} {
 		if !strings.Contains(flat, strings.Join(strings.Fields(want), "")) {
 			t.Errorf("view missing %q:\n%s", want, out)
 		}
@@ -490,7 +490,7 @@ func TestOptimizer_ReviewBShowsSummary(t *testing.T) {
 		t.Fatalf("want one selection msg, got %+v", msgs)
 	}
 	out := view(m)
-	for _, want := range []string{"Benchmark ·", "Deny reads"} {
+	for _, want := range []string{"Benchmark ·", "Denied checks"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary missing %q:\n%s", want, out)
 		}
@@ -618,7 +618,7 @@ func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
 	}
 	m, _ = m.Update(msgs[0])
 	out = view(m)
-	if !strings.Contains(out, "Answers          all ") || !strings.Contains(out, " unchanged") {
+	if !strings.Contains(out, "Answers     all ") || !strings.Contains(out, " unchanged") {
 		t.Errorf("totals missing:\n%s", out)
 	}
 	if !strings.Contains(out, "│  - ") || !strings.Contains(out, "│  + ") {
@@ -656,7 +656,7 @@ func TestOptimizer_UnstableDoesNotBlock(t *testing.T) {
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	msgs[0].result.Unstable = []bench.Mismatch{{Check: bench.Check{Name: "flaky"}}}
 	m, _ = m.Update(msgs[0])
-	if out := view(m); !strings.Contains(out, "1 unstable") {
+	if out := view(m); !strings.Contains(out, "Some answers differ from run to run.") {
 		t.Errorf("unstable note missing:\n%s", out)
 	}
 	if _, cmd := m.Update(key("y")); cmd == nil {
@@ -670,7 +670,7 @@ func TestOptimizer_NoGraphWarnsAndAllowsWrite(t *testing.T) {
 	m, _ = m.Update(optBenchMsg{origin: msgs[0].origin, kind: optKindWrite, noGraph: "tupleset type lacks the relation"})
 	out := strings.Join(strings.Fields(view(m)), " ")
 	// The dialog box borders break the wrapped lines; compare word by word.
-	for _, w := range strings.Fields("couldn't benchmark this model (tupleset type lacks the relation); rewrites are proven safe by the rules but not double-checked against answers") {
+	for _, w := range strings.Fields("These changes are safe by the rules. Answers were not compared.") {
 		if !strings.Contains(out, w) {
 			t.Fatalf("warning word %q missing:\n%s", w, view(m))
 		}
@@ -843,7 +843,7 @@ func TestOptimizer_ReopenDropsOldWriteBench(t *testing.T) {
 		t.Error("y wrote on a stale result")
 	}
 	m, _ = m.Update(second[0])
-	if out := view(m); !strings.Contains(out, "Answers          all ") {
+	if out := view(m); !strings.Contains(out, "Answers     all ") {
 		t.Errorf("totals missing:\n%s", out)
 	}
 	if got := m.(Model).pendingLoads; got != before-2 {
@@ -913,7 +913,7 @@ func TestOptimizer_AdviceOnly(t *testing.T) {
 	}
 	m, _ = m.Update(key("down"))
 	// At the width the product really renders the inset card title is cut
-	// ("doc#allowed · C2 · exclu…"), so assert the part that always survives.
+	// ("doc#allowed · exclu…"), so assert the part that always survives.
 	out = view(m)
 	flat = strings.Join(strings.Fields(out), " ")
 	for _, want := range []string{"doc#allowed", "cost per user type"} {
@@ -1201,7 +1201,7 @@ func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
 	for _, l := range strings.Split(out, "\n") {
 		if col < 0 {
 			// The card starts where its title does, on the heading row.
-			if i := strings.Index(l, "doc#allowed · C2"); i >= 0 {
+			if i := strings.Index(l, "doc#allowed"); i >= 0 {
 				col = ansi.StringWidth(l[:i])
 			}
 			continue
@@ -1247,17 +1247,17 @@ func TestOptimizer_WriteDialogFoldsTotalsNotData(t *testing.T) {
 	m = mm
 	var cr bench.CheckResult
 	cr.After = &bench.Metrics{}
-	msgs[0].result = &bench.Result{Checks: []bench.CheckResult{cr}}
+	msgs[0].result = &bench.Result{Checks: []bench.CheckResult{cr}, Totals: bench.Totals{DenyReadsBefore: 2, DenyReadsAfter: 1}}
 	m, _ = m.Update(msgs[0])
 	out := view(m)
-	if !strings.Contains(out, "Deny reads") || !strings.Contains(out, " right ") {
+	if !strings.Contains(out, "Reads ") || !strings.Contains(out, " right ") {
 		t.Errorf("totals not folded to ASCII:\n%s", out)
 	}
 	if !strings.Contains(out, "new model version on a→b") {
 		t.Errorf("store name was rewritten:\n%s", out)
 	}
 	for _, l := range strings.Split(out, "\n") {
-		if strings.Contains(l, "Deny reads") && strings.Contains(l, "→") {
+		if strings.Contains(l, "Reads ") && strings.Contains(l, "→") {
 			t.Errorf("totals keep the arrow glyph: %q", l)
 		}
 	}
@@ -1346,6 +1346,7 @@ func TestBenchmarkBarsUseTheBrandGradient(t *testing.T) {
 		var c bench.CheckResult
 		c.Name = fmt.Sprintf("deny r%02d", i)
 		c.Before.Reads = reads
+		c.Before.Dispatches = 1 // a row that reads nothing is still listed
 		checks = append(checks, c)
 	}
 	mm := newTestModel().(Model)
@@ -1418,7 +1419,7 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 
 	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}
 	drawn("benchmark", strings.Join(drawnOpt(mm, 100, 30), "\n"),
-		"synthesis · 2 tuples · 0 checks", "Most expensive deny checks")
+		"made-up data · 2 tuples · 0 checks", "Most expensive denied checks")
 	mm.opt.profile.Source = ""
 	drawn("benchmark without a source", drawnOpt(mm, 100, 30)[0], "2 tuples · 0 checks")
 
@@ -1433,7 +1434,7 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	mm.opt.cursor = 2
 	drawn("advice card", reviewPanel(mm, 60, 30).Body, "cost per user type (∞ = grows with your data)")
 	mm.opt.selBench = &bench.Result{Source: "synthesis"}
-	drawn("selection benchmark", reviewPanel(mm, 60, 30).Body, "Benchmark · synthesis · 0 tuples · 0 checks")
+	drawn("selection benchmark", reviewPanel(mm, 60, 30).Body, "Benchmark · made-up data · 0 tuples · 0 checks")
 }
 
 // A heading or note too long for its row keeps its look on the next one.
