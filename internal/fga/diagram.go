@@ -118,7 +118,7 @@ func (dc *DiagramCache) Take(made *DiagramCache) {
 func (g Graph) Holds(dc *DiagramCache, cost bool, opts DiagramOptions) bool {
 	if cost {
 		w := dc.weighted
-		return len(w.types) == len(g.Types) && len(w.types) > 0 && &w.types[0] == &g.Types[0] && w.from == opts.From && w.theme == style.Active.Name && w.light == style.IsLight()
+		return len(w.types) == len(g.Types) && len(w.types) > 0 && &w.types[0] == &g.Types[0] && w.theme == style.Active.Name && w.light == style.IsLight()
 	}
 	return dc.matches(g, opts)
 }

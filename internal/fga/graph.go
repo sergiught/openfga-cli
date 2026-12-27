@@ -243,25 +243,30 @@ func (g Graph) RenderWeightedDiagram() string {
 // PrepareWeighted is PrepareDiagram for the cost view, opened on the type from.
 func (g Graph) PrepareWeighted(from string) func() *DiagramCache {
 	theme, light := style.Active.Name, style.IsLight()
-	var draw func() (string, CardBounds)
+	var draw func() costMark
 	if g.src == nil {
 		out := g.RenderWeightedDiagram()
-		draw = func() (string, CardBounds) { return out, CardBounds{} }
+		draw = func() costMark {
+			return func(string) (string, CardBounds) { return out, CardBounds{} }
+		}
 	} else {
-		draw = buildWeightedGraph(g.src).prepare(from)
+		draw = buildWeightedGraph(g.src).prepare()
 	}
 	return func() *DiagramCache {
-		out, first := draw()
-		return &DiagramCache{weighted: weightedDiagram{types: g.Types, from: from, theme: theme, light: light, out: out, first: first}}
+		mark := draw()
+		out, first := mark(from)
+		return &DiagramCache{weighted: weightedDiagram{types: g.Types, theme: theme, light: light, mark: mark, from: from, out: out, first: first}}
 	}
 }
 
 // weightedDiagram is the last weighted graph drawn and what it was drawn from.
 type weightedDiagram struct {
 	types []TypeNode
-	from  string
 	theme string
 	light bool
+	// mark draws the layout for another type than from, which out and first are.
+	mark  costMark
+	from  string
 	out   string
 	first CardBounds
 }
@@ -271,7 +276,8 @@ type weightedDiagram struct {
 func (dc *DiagramCache) CostFirst() CardBounds { return dc.weighted.first }
 
 // RenderWeightedCached is RenderWeightedDiagram, laid out again only when the
-// model, the theme or the type it opens on changed. A nil cache always lays out.
+// model or the theme changed; another type only moves the mark. A nil cache
+// always lays out.
 func (g Graph) RenderWeightedCached(cache *DiagramCache, from string) string {
 	if len(g.Types) == 0 {
 		return g.RenderWeightedDiagram()
@@ -279,8 +285,12 @@ func (g Graph) RenderWeightedCached(cache *DiagramCache, from string) string {
 	if cache == nil {
 		return g.PrepareWeighted(from)().weighted.out
 	}
-	if !g.Holds(cache, true, DiagramOptions{From: from}) {
+	if !g.Holds(cache, true, DiagramOptions{}) {
 		cache.Take(g.PrepareWeighted(from)())
+	}
+	if w := &cache.weighted; w.from != from {
+		w.from = from
+		w.out, w.first = w.mark(from)
 	}
 	return cache.weighted.out
 }

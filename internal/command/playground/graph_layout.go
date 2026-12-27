@@ -122,8 +122,7 @@ func (m *Model) layoutCmd(opts fga.DiagramOptions) tea.Cmd {
 func (m *Model) layoutKey(opts fga.DiagramOptions) layoutKey {
 	key := layoutKey{types: &m.graph.Types[0], view: m.graphView, theme: style.Active.Name, light: style.IsLight()}
 	if m.graphView == 1 {
-		// The cost view is the same in any pane.
-		key.focus = opts.From
+		// The cost view is laid out the same in any pane and for any type.
 		return key
 	}
 	key.w, key.h = opts.Width, opts.ViewportHeight

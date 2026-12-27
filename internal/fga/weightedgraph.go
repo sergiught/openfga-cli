@@ -368,17 +368,19 @@ func operatorParts(rule openfga.Userset) (name string, children []openfga.Userse
 // names per node kind and lays out and routes its own edges.
 
 func (g weightedGraph) render() string {
-	out, _ := g.prepare("")()
+	out, _ := g.prepare()()("")
 	return out
 }
 
 // prepare reads from the theme all that the drawing takes, and returns the rest
-// of the work, which may run off the main loop while the theme changes. The
-// drawing also says where the card the view opens on sits: see opensOn.
-func (g weightedGraph) prepare(from string) func() (string, CardBounds) {
+// of the work, which may run off the main loop while the theme changes: the
+// layout, which hands back the drawing marked for a type.
+func (g weightedGraph) prepare() func() costMark {
 	if len(g.nodes) == 0 {
 		empty := style.Faint.Render("no authorization model in this store")
-		return func() (string, CardBounds) { return empty, CardBounds{} }
+		return func() costMark {
+			return func(string) (string, CardBounds) { return empty, CardBounds{} }
+		}
 	}
 	boxes, styles, edges := g.toBoxes()
 	header := g.header()
@@ -391,10 +393,12 @@ func (g weightedGraph) prepare(from string) func() (string, CardBounds) {
 	if !look.mono {
 		look.fill, look.marked = style.BgPanel, style.Blend(style.BgBase, style.Primary, 0.1)
 	}
-	return func() (string, CardBounds) {
-		return drawCost(boxes, styles, edges, colors, header, look, from)
-	}
+	return func() costMark { return drawCost(boxes, styles, edges, colors, header, look) }
 }
+
+// costMark is a laid-out cost view marked for the type from, with where the card
+// it opens on sits: see opensOn. It is cheap beside the layout.
+type costMark func(from string) (string, CardBounds)
 
 // costLook is what the cards take from the theme.
 type costLook struct {
@@ -422,7 +426,7 @@ func opensOn(boxes []*nodeBox, from string) *nodeBox {
 }
 
 func drawCost(boxes []*nodeBox, styles map[string]wgBoxStyle, edges []DiagramEdge, colors map[string]color.Color,
-	header string, look costLook, from string) (string, CardBounds) {
+	header string, look costLook) costMark {
 	lay := newLayered(boxes, edges)
 	lay.order()
 	w, h := lay.position()
@@ -431,34 +435,38 @@ func drawCost(boxes []*nodeBox, styles map[string]wgBoxStyle, edges []DiagramEdg
 	for _, b := range boxes {
 		drawWeightedBox(c, b, styles[b.typ], look.subtle, look.mono)
 	}
-	first := opensOn(boxes, from)
-	for y := first.y; y < first.y+first.h; y++ {
-		for x := first.x; x < first.x+first.w; x++ {
-			if cell := &c.cells[y][x]; cell.fg == look.subtle {
-				cell.fg = look.primary
+	// What follows depends on the type, so it goes on a copy.
+	return func(from string) (string, CardBounds) {
+		c := c.clone()
+		first := opensOn(boxes, from)
+		for y := first.y; y < first.y+first.h; y++ {
+			for x := first.x; x < first.x+first.w; x++ {
+				if cell := &c.cells[y][x]; cell.fg == look.subtle {
+					cell.fg = look.primary
+				}
 			}
 		}
-	}
-	if look.mono {
-		thickenFrame(c, first)
-	}
-	// Ports and arrowheads sit on box borders, so stamp them after the boxes.
-	for _, mk := range marks {
-		c.set(mk.x, mk.y, scell{r: mk.r, fg: mk.col})
-	}
-	// Last, as the ports stamped on the borders are part of the surface too.
-	for _, b := range boxes {
-		fill := look.fill
-		if b == first && !look.mono {
-			fill = look.marked
+		if look.mono {
+			thickenFrame(c, first)
 		}
-		for y := b.y; y < b.y+b.h; y++ {
-			for x := b.x; x < b.x+b.w; x++ {
-				c.cells[y][x].bg = fill
+		// Ports and arrowheads sit on box borders, so stamp them after the boxes.
+		for _, mk := range marks {
+			c.set(mk.x, mk.y, scell{r: mk.r, fg: mk.col})
+		}
+		// Last, as the ports stamped on the borders are part of the surface too.
+		for _, b := range boxes {
+			fill := look.fill
+			if b == first && !look.mono {
+				fill = look.marked
+			}
+			for y := b.y; y < b.y+b.h; y++ {
+				for x := b.x; x < b.x+b.w; x++ {
+					c.cells[y][x].bg = fill
+				}
 			}
 		}
+		return header + "\n\n" + c.String(), CardBounds{Type: first.typ, X: first.x, Y: first.y, W: first.w, H: first.h}
 	}
-	return header + "\n\n" + c.String(), CardBounds{Type: first.typ, X: first.x, Y: first.y, W: first.w, H: first.h}
 }
 
 // costNote says what the numbers in the cost view count.
