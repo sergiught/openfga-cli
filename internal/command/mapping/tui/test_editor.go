@@ -106,6 +106,7 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 		// the event produces some: said here, it reads as though it always does.
 		add(picker.Item{Title: "Expects nothing", Desc: "the event must produce no tuples"}, testRow{})
 	}
+	group = "CHECKS" // how the test is run, not one more thing it expects
 	if n := c.uncheckedFilters(); n > 0 {
 		add(picker.Item{Title: "Filters: not checked — the event produces " + mapping.Plural(n, "filter")}, testRow{})
 	}
@@ -547,13 +548,11 @@ func (c *expectForm) Update(msg tea.Msg) (component, tea.Cmd) {
 		return c, nil
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "esc" {
-		switch {
-		case !c.typed():
+		if c.typed() {
+			title, detail := c.discardQuestion()
+			c.s.post(openMsg{c: newConfirm(c.s, title, detail, "discard")})
+		} else {
 			c.s.post(doneMsg{})
-		case c.edit < 0:
-			c.s.post(openMsg{c: newConfirm(c.s, "Discard this tuple?", "It has not been added to the test.", "discard")})
-		default:
-			c.s.post(openMsg{c: newConfirm(c.s, "Discard the changes?", "The test keeps the tuple as it was.", "discard")})
 		}
 		return c, nil
 	}
@@ -563,6 +562,14 @@ func (c *expectForm) Update(msg tea.Msg) (component, tea.Cmd) {
 
 // typed is whether the form holds something closing it would lose.
 func (c *expectForm) typed() bool { return !slices.Equal(c.form.Values(), c.opened) }
+
+// discardQuestion is what is asked before what was typed is dropped.
+func (c *expectForm) discardQuestion() (title, detail string) {
+	if c.edit < 0 {
+		return "Discard this tuple?", "It has not been added to the test."
+	}
+	return "Discard the changes?", "The test keeps the tuple as it was."
+}
 
 // ready is whether ctrl+s has a tuple to add, or a change to keep: the three
 // parts are there and something was typed.

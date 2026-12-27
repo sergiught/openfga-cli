@@ -9,9 +9,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
-// quit leaves, asking first about input no save keeps (a rule being added,
-// text in a paste box) on any pane, then Save / Discard / Cancel when there
-// are unsaved edits. An apply running is stopped instead, between requests:
+// quit leaves, asking first about input no save keeps (see heldInput) on any
+// pane, then Save / Discard / Cancel when there are unsaved edits. An apply running is stopped instead, between requests:
 // the next quit, once the stop is reported, leaves. A plan being made is
 // dropped when the workspace leaves, and kept when the quit is cancelled.
 func (w *workspace) quit() tea.Cmd {

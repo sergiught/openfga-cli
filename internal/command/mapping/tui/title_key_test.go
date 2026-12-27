@@ -23,6 +23,16 @@ func TestAKeyOnAHeadingButtonIsNotRepeated(t *testing.T) {
 	assert.Contains(t, rows[len(rows)-1], "ctrl+s save")
 }
 
+// The test editor's Add button is the same: "a add tuple" is not said again.
+func TestTheTestEditorsAddButtonSaysItsKeyOnce(t *testing.T) {
+	h := loadedWs(t, contextSrc)
+	h.resize(150, 42)
+	h.press("3", "enter")
+	rows := strings.Split(h.view(), "\n")
+	assert.Contains(t, plain(strings.Join(rows[:4], "\n")), "Add tuple")
+	assert.NotContains(t, plain(rows[len(rows)-1]), "a add tuple")
+}
+
 // ↵ picks the palette's row, not the rule the heading behind it can open.
 func TestThePaletteNamesEnterOverAHeadingButton(t *testing.T) {
 	h := loadedWs(t, twoRules)

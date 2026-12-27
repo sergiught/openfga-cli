@@ -30,7 +30,17 @@ var globalKeys = [][2]string{
 func (w *workspace) liveGlobalKeys() [][2]string {
 	_, dialog := w.dialog()
 	preview := w.active == paneRules && !w.over && w.loadErr == nil
-	return slices.DeleteFunc(slices.Clone(globalKeys), func(row [2]string) bool {
+	rows := slices.Clone(globalKeys)
+	// The preview's row says what the switch says, which in an iterator is the
+	// item's name.
+	if preview {
+		for i := range rows {
+			if rows[i][0] == "ctrl+t" {
+				rows[i][1] = "the preview: file or " + w.preview.word + "; opens a closed one"
+			}
+		}
+	}
+	return slices.DeleteFunc(rows, func(row [2]string) bool {
 		if dialog != nil { // a dialog is modal
 			return !slices.Contains([]string{"ctrl+s", "?", "q", "ctrl+c"}, row[0])
 		}

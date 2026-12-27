@@ -15,9 +15,11 @@ import (
 
 // An expression that fails comes back as one line, the expression escaped in
 // it, then the line at fault and a caret. The first line alone matches too,
-// which is all a finding keeps.
+// which is all a finding keeps. The reason can quote a value with a newline or
+// with what reads as a position, so the fault's own position is the one before
+// the line at fault or the end.
 var exprFault = regexp.MustCompile(
-	`^evaluation error(?: at \d+:\d+)? in expression "(?:[^"\\]|\\.)*": (.*) \((\d+):(\d+)\)(?:\n \| (.*))?`)
+	`^evaluation error(?: at \d+:\d+)? in expression "(?:[^"\\]|\\.)*": ((?s:.*?)) \((\d+):(\d+)\)(?:\n \| (.*)|$)`)
 
 var (
 	nothingThere = regexp.MustCompile(`^cannot fetch (.+) from <nil>$`)

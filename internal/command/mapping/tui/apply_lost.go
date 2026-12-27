@@ -108,7 +108,8 @@ func cutByProtocol(err error) bool {
 	for ; err != nil; err = errors.Unwrap(err) {
 		text := err.Error()
 		if strings.HasPrefix(text, "stream error:") || strings.HasPrefix(text, "connection error:") ||
-			strings.HasPrefix(text, "http2:") || text == "http: server closed idle connection" {
+			strings.HasPrefix(text, "http2:") || strings.HasPrefix(text, "malformed HTTP ") ||
+			text == "http: server closed idle connection" {
 			return true
 		}
 	}
@@ -118,6 +119,21 @@ func cutByProtocol(err error) bool {
 // mayBeApplied is the doubt about an event whose request was not heard of.
 func mayBeApplied(event int) string {
 	return fmt.Sprintf("Event %d may or may not have been applied.", event)
+}
+
+// setPlanLost reports that making p lost the server. A plan writes nothing, so
+// there is no doubt to raise.
+func (c *applyView) setPlanLost(f lostServer, p *applyPlan) {
+	// With a resume on offer for another event, r stays the resume's.
+	key := "r"
+	// A resume asks to apply what it planned, and r resumes again.
+	if c.resumeAt > 0 && !p.confirm {
+		key = "p"
+	} else {
+		c.lost = p
+	}
+	c.planErr = []string{icons.I().Cross + " " + f.server + " " + f.did + ".", key + " tries again."}
+	c.lostCause, c.off = sanitizedLines(f.cause)[0], 0
 }
 
 // setLost reports an apply of p that lost the server at p.Events[applied]:

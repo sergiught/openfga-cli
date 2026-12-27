@@ -44,6 +44,9 @@ type Preview struct {
 	// label and payload are the focused sample as the pane shows it, worked
 	// out once per Refresh: inside an iterator that means asking mapper.
 	label, payload string
+	// word names what the payload is of on the switch: "event", or an
+	// iterator's alias.
+	word string
 	// groups is p's output by the rule that produced it, and rest what of it
 	// no rule can be named for. Both are empty unless p is clean.
 	groups []mapping.RuleOutput
@@ -78,7 +81,7 @@ func (c *Preview) Refresh(at Focus) {
 	if c.p.Evaluated && c.p.OK() {
 		c.groups, c.rest = mapping.ByRule(c.s.Ctx, c.s.Doc, sample, c.p)
 	}
-	c.label, c.payload = c.samplePayload()
+	c.word, c.label, c.payload = c.samplePayload()
 }
 
 // Result is the evaluation the pane is showing.
@@ -125,7 +128,7 @@ func (c *Preview) Keys() []string {
 }
 
 // Switch is what ctrl+t leads to, in the words the hints use: the file from
-// the payload, the payload from the file, nothing without a sample.
+// the event or item, that from the file, nothing without a sample.
 func (c *Preview) Switch() (string, bool) {
 	if c.showsPayload() {
 		return "file", true
@@ -133,7 +136,7 @@ func (c *Preview) Switch() (string, bool) {
 	if c.payload == "" {
 		return "", false
 	}
-	return c.label, true
+	return c.word, true
 }
 
 // showsPayload is whether the payload is on show. The mode is a preference: a
@@ -156,7 +159,7 @@ func (c *Preview) Heading() (string, string) {
 		return c.head, ""
 	}
 	onEvent := c.showsPayload()
-	file, event := widget.Tab("file", !onEvent), widget.Tab("event", onEvent)
+	file, event := widget.Tab("file", !onEvent), widget.Tab(c.word, onEvent)
 	// Only the other half is pressed: a press on this one must not leave it.
 	if onEvent {
 		file = hit.Mark("key:ctrl+t", file)
@@ -273,25 +276,28 @@ func (c *Preview) window(rows []string, n int) string {
 	return strings.Join(rows[*off:*off+n], "\n")
 }
 
-// samplePayload is the focused rule's sample as indented JSON, and the name to
-// head it with: the root the expressions on screen are written against.
+// samplePayload is the focused rule's sample as indented JSON, the word the
+// switch calls it by and the name to head it with: the root the expressions on
+// screen are written against.
 // Inside an iterator that is the first item under the alias, as mapper itself
 // evaluates the source.
-func (c *Preview) samplePayload() (string, string) {
+func (c *Preview) samplePayload() (word, label, payload string) {
 	r := c.s.rule(c.at.Rule)
 	if r == nil || r.Sample == nil {
-		return "", ""
+		return "event", "", ""
 	}
-	label, value := "input payload", any(r.Sample.Event)
+	word, label = "event", "input payload"
+	value := any(r.Sample.Event)
 	if c.at.InIter && r.Iterator != nil && r.Iterator.As != "" {
 		item, ok := mapping.IteratorItem(c.s.Ctx, *r, r.Sample.Event)
 		if !ok {
-			return "", ""
+			return "event", "", ""
 		}
+		word = style.SanitizeTerminal(r.Iterator.As)
 		label, value = r.Iterator.As+" payload", item
 	}
 	out, _ := json.MarshalIndent(value, "", "  ")
-	return label, string(out)
+	return word, label, string(out)
 }
 
 // diagLocation prefixes a diagnostic with its line, or with nothing when mapper
