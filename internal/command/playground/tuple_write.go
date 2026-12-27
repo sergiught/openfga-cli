@@ -316,14 +316,15 @@ func withArticle(name string) string {
 const anotherToast = "tuple-again"
 
 // offerAnother says a tuple from the form was written and offers the next one.
-// The key works in Tuples only, so the button is drawn only there.
+// The key works in Tuples only, so the button is drawn only there. It spells
+// the key out: an underlined letter would read as the plain "a".
 func (m *Model) offerAnother(k openfga.TupleKey, said string) tea.Cmd {
 	m.lastWritten = &k
 	if m.section != secTuples {
 		return m.toasts.Push(toast.Success, said)
 	}
 	m.offerAgain = true
-	again := widget.Button{ID: "do:write-another", Label: "Write another", Key: "A"}
+	again := widget.Button{ID: "do:write-another", Label: "Write another (A)", Key: "A"}
 	return m.toasts.PushAction(anotherToast, toast.Success, said, again.View())
 }
 

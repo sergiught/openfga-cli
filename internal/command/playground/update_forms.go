@@ -655,7 +655,17 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	at, before := m.fieldErrorAt()
 	held := m.qform.Values()
 	cmd := m.qform.Update(msg)
-	m.unjoin()
+	// Only a change of the text can have added a second value to it. A cursor
+	// key and a submit leave it as it is.
+	if i := m.qform.FocusedIndex(); i < len(held) && m.qform.Values()[i] != held[i] {
+		// Typing adds to what the field got the focus with, a paste to what it
+		// held just before.
+		kept := held[i]
+		if _, typed := msg.(tea.KeyPressMsg); typed {
+			kept = m.qform.AtFocus(i)
+		}
+		m.unjoin(kept)
+	}
 	m.noteEdits(held)
 	if follow, rebuilt := m.syncQueryForm(at, before); rebuilt {
 		return m, follow

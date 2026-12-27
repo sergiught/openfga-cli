@@ -65,6 +65,12 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ choose", "↵ open", "esc close"}
 	case m.formDialogActive():
 		return m.formHints()
+	case m.filterTyping() && (m.section == secModel && m.modelPicking || m.section == secQuery && m.historyPicking):
+		// A picker takes the row on enter, filter or not.
+		if _, ok := m.activeList().Selected(); !ok {
+			return []string{"esc cancel"}
+		}
+		return []string{m.pickerEnter(), "esc cancel"}
 	case m.filterTyping():
 		// Every other key types a letter, "?" included.
 		if l := m.activeList(); l != nil && (l.Model.FilterValue() == "" || l.NoHit() && (m.section != secTuples || !m.cutFindMissed())) {
@@ -101,17 +107,13 @@ func (m Model) statusKeys() []string {
 		// whole playground rather than just the in-flight suite.
 		return []string{"running…", "esc back", "ctrl+c quit"}
 	case m.section == secModel && m.modelPicking:
-		enter := "↵ load"
-		if m.pickedOpenVersion() {
-			enter = "↵ close"
-		}
-		keys := []string{"↑↓ choose", "/ filter", enter}
+		keys := []string{"↑↓ choose", "/ filter", m.pickerEnter()}
 		if text, _ := m.copyText(); text != "" {
 			keys = append(keys, "y copy")
 		}
 		return append(keys, pickerEsc(m.modelsList))
 	case m.section == secQuery && m.historyPicking:
-		return []string{"↑↓ choose", "/ filter", "↵ rerun", pickerEsc(m.historyList)}
+		return []string{"↑↓ choose", "/ filter", m.pickerEnter(), pickerEsc(m.historyList)}
 	case m.walking():
 		return []string{"↑↓←→ choose", "↵ why this one", "y copy", "esc back"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.editing:
@@ -132,7 +134,7 @@ func (m Model) statusKeys() []string {
 			tab = "tab complete"
 		}
 		// The letters are text in a field, so up is the way to the modes.
-		if m.caretDrawn() {
+		if m.caretDrawn() && m.qform.FocusedIndex() == m.firstField() {
 			keys = append(keys, "↑ mode")
 		}
 		keys = append(keys, tab)
@@ -211,6 +213,17 @@ func (m Model) capHints(keys []string) []string {
 		keys = slices.DeleteFunc(keys, func(k string) bool { return k == spare })
 	}
 	return keys
+}
+
+// pickerEnter names what enter does in the open picker.
+func (m Model) pickerEnter() string {
+	switch {
+	case m.section == secQuery:
+		return "↵ rerun"
+	case m.pickedOpenVersion():
+		return "↵ close"
+	}
+	return "↵ load"
 }
 
 // pickerEsc names what esc does in a picker: it takes a filter off first.

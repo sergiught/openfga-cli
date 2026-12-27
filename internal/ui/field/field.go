@@ -58,6 +58,7 @@ type Field struct {
 	notes         map[string]string // what the matches line says after a highlighted candidate
 	seed          string            // what the last SetValues or Reset gave it
 	set           string            // value() right after that
+	atFocus       string            // value() when the focus last came; see AtFocus
 	entered       bool              // the caret is placed for editing, not at the start for reading
 	oneHint       bool              // kindText: an empty input shows its candidates (see NewSuggested)
 	inline        bool              // kindToggle: drawn beside its label (see NewSwitch)
@@ -255,6 +256,7 @@ func (f *Field) SetTint(c color.Color) {
 func (f *Field) focus() tea.Cmd {
 	f.err = "" // clear any inline error while the user edits; re-checked on blur
 	f.step = 0
+	f.atFocus = f.value()
 	switch f.kind {
 	case kindText:
 		return f.in.Focus()
@@ -1198,6 +1200,14 @@ func offersCompletion(s, value string) bool {
 // FocusedIndex returns the index of the currently focused field. Used to
 // capture focus before a form rebuild so it can be restored via FocusIndex.
 func (f *Form) FocusedIndex() int { return f.focus }
+
+// AtFocus is what field i held when it last got the focus.
+func (f *Form) AtFocus(i int) string {
+	if i < 0 || i >= len(f.fields) {
+		return ""
+	}
+	return f.fields[i].atFocus
+}
 
 // FocusedError returns the validation error the focused field shows, or "". A
 // blocked submit moves focus to the first invalid field, so after one this is
