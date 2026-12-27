@@ -46,7 +46,8 @@ type (
 		gen  int
 		plan *mapping.Plan
 		read bool // making it read the store
-		err  error
+		// readErr is why a read of the store failed, when one did.
+		readErr, err error
 	}
 	planProgressMsg struct{ gen, done, total int }
 	applyDoneMsg    struct {
@@ -276,6 +277,10 @@ func (w *workspace) applyRequested(r applyRequest) tea.Cmd {
 		return w.askApply()
 	case requestResume:
 		return w.startPlan(w.apply.resumeAt, true)
+	case requestRetry:
+		if p := w.apply.lost; p != nil {
+			return w.startPlan(p.from, p.confirm)
+		}
 	}
 	return nil
 }
@@ -338,7 +343,7 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 	w.cancelPlanning()
 	c := w.apply
 	c.setPlan(nil)
-	c.planErr = nil
+	c.clearPlanErr()
 	m, _, err := mapping.CompileSource(w.file.Src)
 	if err != nil {
 		c.planErr = sanitizedLines("the saved file does not compile: " + err.Error())
@@ -350,7 +355,7 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 	gen, reader := w.applyGen, &notedReader{TupleReader: w.opts.Apply.Reader}
 	feed := make(chan tea.Msg, 1)
 	w.applyCancel, w.applyFeed = cancel, feed
-	w.pending = &applyPlan{key: w.planKey(), from: from}
+	w.pending = &applyPlan{key: w.planKey(), from: from, confirm: confirm}
 	w.confirmNext = confirm
 	w.busy++
 	c.progress("planning", 0, len(events)+1-from)
@@ -359,21 +364,24 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 		p, err := mapping.PlanEvents(ctx, m, events, from, reader, func(done, total int) {
 			offer(feed, planProgressMsg{gen: gen, done: done, total: total})
 		})
-		return planDoneMsg{gen: gen, plan: p, read: reader.read, err: err}
+		return planDoneMsg{gen: gen, plan: p, read: reader.read, readErr: reader.err, err: err}
 	}
 	return tea.Batch(w.spin.Tick, run, readFeed(feed))
 }
 
 // notedReader notes that a plan read the store, which it does only for what a
-// rule's filter covers.
+// rule's filter covers, and why a read failed.
 type notedReader struct {
 	mapping.TupleReader
 	read bool
+	err  error
 }
 
 func (r *notedReader) ReadTuples(ctx context.Context, filter language.TupleFilter) ([]language.Tuple, error) {
 	r.read = true
-	return r.TupleReader.ReadTuples(ctx, filter)
+	tuples, err := r.TupleReader.ReadTuples(ctx, filter)
+	r.err = err
+	return tuples, err
 }
 
 // planProgress moves the planning line on, and waits for the next.
@@ -398,6 +406,14 @@ func (w *workspace) planDone(msg planDoneMsg) tea.Cmd {
 	c := w.apply
 	c.idle()
 	if msg.err != nil {
+		// Only a failed read is asked about: an expression that runs out of
+		// time looks like a server that did.
+		if msg.readErr != nil {
+			if f, ok := serverFailure(msg.readErr); ok {
+				c.setPlanLost(f, p)
+				return nil
+			}
+		}
 		c.planErr = sanitizedLines(msg.err.Error())
 		return nil
 	}
@@ -460,7 +476,7 @@ func (w *workspace) dropPlan(why string) tea.Cmd {
 	planning := w.cancelPlanning()
 	had := planning || c.plan != nil
 	c.setPlan(nil)
-	c.planErr = nil
+	c.clearPlanErr()
 	if !had {
 		return nil
 	}
@@ -536,7 +552,7 @@ func (w *workspace) startApply(p *applyPlan) tea.Cmd {
 	w.busy++
 	c := w.apply
 	c.clearResume()
-	c.planErr = nil
+	c.clearPlanErr()
 	c.applying = true
 	c.progress("applying", 0, len(plan.Events))
 	// A stop cancels ctx, which Execute checks before each request. The

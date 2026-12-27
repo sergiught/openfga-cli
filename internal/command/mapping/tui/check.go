@@ -76,7 +76,7 @@ func (c *checkView) rebuild() {
 		// A failed expression leads its row: after the names it would be cut.
 		if say, _, _, ok := expressionFault(f.Message); ok {
 			if field != "" {
-				rule += icons.ASCII(" › ") + field
+				rule += icons.ASCII(" ▸ ") + field
 			}
 			text = say + " — " + rule
 		}

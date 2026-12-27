@@ -527,8 +527,8 @@ func (w *workspace) jump(j Jump) tea.Cmd {
 }
 
 // heldInput is the question to ask before dropping stacks that hold input no
-// save keeps: a rule being added, or text in a paste box. An empty title is
-// nothing to ask about.
+// save keeps: a rule being added, text in a paste box, or an expected tuple
+// half typed. An empty title is nothing to ask about.
 func heldInput(stacks ...*Stack) (title, detail, yes string) {
 	for _, st := range stacks {
 		if st != nil && st.holdsNewRule() {
@@ -538,6 +538,17 @@ func heldInput(stacks ...*Stack) (title, detail, yes string) {
 	for _, st := range stacks {
 		if st != nil && st.holdsPaste() {
 			return discardPaste, discardPasteDetail, "discard"
+		}
+	}
+	for _, st := range stacks {
+		if st == nil {
+			continue
+		}
+		for _, c := range st.items {
+			if f, ok := c.(*expectForm); ok && f.typed() {
+				title, detail = f.discardQuestion()
+				return title, detail, "discard"
+			}
 		}
 	}
 	return "", "", ""

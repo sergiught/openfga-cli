@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 var sgrColor = regexp.MustCompile(`(38|48);(?:2;(\d+);(\d+);(\d+)|5;(\d+))`)
@@ -154,5 +155,17 @@ func TestTheStartScreenSaysQQuit(t *testing.T) {
 	h.press("esc")
 	if !h.s.quit {
 		t.Fatal("esc no longer quits the start screen")
+	}
+}
+
+// The keys of a test's event are coloured apart from their values.
+func TestTheTestsEventColoursItsKeys(t *testing.T) {
+	h := newHarness(t, editorDoc(t), nil, openTestEditor)
+	view := h.st.View(100, 40)
+	if !strings.Contains(view, viz.Fg(style.Keyword, `"type"`)) {
+		t.Errorf("the key is not coloured as a key:\n%s", view)
+	}
+	if strings.Contains(view, viz.Fg(style.Keyword, `"organization.member.added"`)) {
+		t.Errorf("the value is coloured as a key:\n%s", view)
 	}
 }

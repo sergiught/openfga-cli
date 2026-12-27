@@ -80,7 +80,7 @@ func TestAJSONPathIteratorShowsItsItem(t *testing.T) {
 	}}}
 	c := previewOn(doc, Focus{Rule: 0, InIter: true})
 	label, ok := c.Switch()
-	if !ok || label != "identity payload" {
+	if !ok || label != "identity" {
 		t.Fatalf("switch = %q, %v; want the item's payload on offer", label, ok)
 	}
 	c.Update(key("ctrl+t"))

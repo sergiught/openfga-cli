@@ -52,6 +52,8 @@ const (
 	// requestResume asks the host to plan again from the event the last apply
 	// did not finish, then to apply it as requestApply does.
 	requestResume
+	// requestRetry asks the host to make the plan that lost the server again.
+	requestRetry
 )
 
 // planDropped tells the host the events or the selection changed, so a plan
@@ -65,6 +67,8 @@ type applyPlan struct {
 	at   time.Time // w.now() when the plan landed
 	from int       // 1 unless resuming
 	read bool      // whether making it read the store
+	// confirm asks to apply it once it lands, kept so a retry does the same.
+	confirm bool
 }
 
 // applyView is the Apply pane's root component. It renders and edits the
@@ -85,6 +89,10 @@ type applyView struct {
 	off      int        // how far the plan is scrolled
 	page     int        // the rows the plan had when last drawn
 	planErr  []string   // why the last planning failed, sanitized
+	// lost is the plan that lost the server, which r makes again; lostCause is
+	// why. nil when there is none, or r is the resume's.
+	lost      *applyPlan
+	lostCause string
 	// report is how the last apply ended, sanitized. It and the resume point
 	// outlast saves, reloads and a re-plan that fails or is cancelled: only a
 	// new apply, a fresh plan from p, or another selection clears them.
@@ -262,6 +270,9 @@ func (c *applyView) progress(verb string, done, total int) {
 	c.running = fmt.Sprintf("%s event %d of %d", verb, min(done+1, total), total)
 }
 
+// clearPlanErr forgets why the last planning failed.
+func (c *applyView) clearPlanErr() { c.planErr, c.lost, c.lostCause = nil, nil, "" }
+
 // idle clears the running line.
 func (c *applyView) idle() { c.running, c.done, c.total = "", 0, 0 }
 
@@ -287,7 +298,8 @@ func (c *applyView) below(width int) []string {
 		c.addEarlier(&rows, width)
 		return rows
 	}
-	add(c.planErr...)
+	rows = append(rows, wrapReport(c.planErr, width)...)
+	rows = append(rows, wrapCause(c.lostCause, width)...)
 	rows = append(rows, wrapReport(c.report, width)...)
 	switch {
 	case c.next != "":
@@ -603,7 +615,9 @@ func (c *applyView) key(k tea.KeyPressMsg) tea.Cmd {
 			c.s.post(requestMsg{what: requestApply})
 		}
 	case "r":
-		if c.resumeAt > 0 {
+		if c.lost != nil {
+			c.s.post(requestMsg{what: requestRetry})
+		} else if c.resumeAt > 0 {
 			c.s.post(requestMsg{what: requestResume})
 		}
 	case "esc":
@@ -718,7 +732,10 @@ func (c *applyView) Keys() []string {
 		return listKeys(c.list, keys)
 	}
 	keys := []string{"space select", "p plan", "v paste", "o load", "d remove", "/ filter", "esc back", "? help"}
-	if c.resumeAt > 0 {
+	switch {
+	case c.lost != nil:
+		keys = append([]string{"r try again"}, keys...)
+	case c.resumeAt > 0:
 		keys = append([]string{"r resume"}, keys...)
 	}
 	return listKeys(c.list, keys)

@@ -700,15 +700,15 @@ func TestTheIteratorFocusReachesThePreview(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*iterHub); !ok {
 		t.Fatalf("top is %T, want the iterator hub", h.topOf(paneRules))
 	}
-	if label, _ := h.w.preview.Switch(); label != "input payload" {
-		t.Fatalf("on the iterator hub the preview offers %q, want the event's payload", label)
+	if label, _ := h.w.preview.Switch(); label != "event" {
+		t.Fatalf("on the iterator hub the preview offers %q, want the event", label)
 	}
 	h.press("down", "down", "enter") // its Tuples row
-	if label, _ := h.w.preview.Switch(); !h.w.preview.at.InIter || label != "identity payload" {
+	if label, _ := h.w.preview.Switch(); !h.w.preview.at.InIter || label != "identity" {
 		t.Fatalf("in the iterator's tuples the preview is at %+v offering %q, want the item's payload", h.w.preview.at, label)
 	}
 	h.press("esc")
-	if label, _ := h.w.preview.Switch(); h.w.preview.at.InIter || label != "input payload" {
+	if label, _ := h.w.preview.Switch(); h.w.preview.at.InIter || label != "event" {
 		t.Fatalf("back on the iterator hub the preview is at %+v offering %q, want the event's", h.w.preview.at, label)
 	}
 }
