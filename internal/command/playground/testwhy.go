@@ -131,9 +131,14 @@ func saidAs(v any) string {
 		if len(v) == 0 {
 			return "nothing"
 		}
-		return strings.Join(v, ", ")
+		// The values come from a test file, and the line keeps its colours.
+		safe := make([]string, len(v))
+		for i := range v {
+			safe[i] = safeText(v[i])
+		}
+		return strings.Join(safe, ", ")
 	}
-	return fmt.Sprint(v)
+	return safeText(fmt.Sprint(v))
 }
 
 // treeGlyphs draw the branches of a reason.

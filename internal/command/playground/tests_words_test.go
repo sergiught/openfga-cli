@@ -149,3 +149,14 @@ func TestListFailuresColourTheirValues(t *testing.T) {
 	})
 	assert.Contains(t, out, viz.Fg(style.TupleUser, "user:bob"))
 }
+
+// A value from a test file cannot conceal or recolour the line that says what
+// was expected and got.
+func TestTheExpectedLineStripsEscapesFromValues(t *testing.T) {
+	out := whyFailed(modeltest.AssertionResult{
+		Kind: "list_objects", Expected: []string{"doc:a\x1b[8m"}, Got: []string{"doc:b\x1b[31m"},
+	})
+	assert.NotContains(t, out, "\x1b[8m")
+	assert.NotContains(t, out, "\x1b[31m")
+	assert.Contains(t, ansi.Strip(out), "expected doc:a, got doc:b")
+}
