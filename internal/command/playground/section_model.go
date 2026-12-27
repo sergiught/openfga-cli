@@ -475,15 +475,21 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.editorOpen = true
 		kept := m.editorKept == m.editorFor()
 		m.editorKept = ""
+		// An optimizer write sends none of the editor's text.
+		writing := m.modelApplying && m.editorApplyRev != 0
 		switch {
-		case kept: // the text that was not applied, and why
-			// e may have loaded other text while the write was on its way.
+		case kept, writing: // the text that was sent, and why it was not applied
+			// The editor may still hold text typed after the write and discarded.
 			// Unchanged text is left alone, with its cursor and undo.
 			if m.editor.Value() != m.editorSent {
 				m.editorTop = 0
 				m.editor.SetValue(m.editorSent)
 			}
 			m.editorErrRev = m.editor.Revision()
+			if writing {
+				// What is on screen is what is being written, however it got back.
+				m.editorApplyRev = m.editor.Revision()
+			}
 			m.reflowEditorScroll()
 		case m.modelDSL != "":
 			m.editorErr, m.editorTop = "", 0
