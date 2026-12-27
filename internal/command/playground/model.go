@@ -1368,6 +1368,10 @@ func (m *Model) resize() {
 	// A resize that leaves the form's width alone does not rebuild it; it
 	// still needs the new height.
 	m.qform.SetHeight(h - 2)
+	// How many rows of the relation panel lead somewhere depends on the height.
+	if m.relationOpen() && m.rel.inside {
+		m.enterPanel(m.rel.at)
+	}
 }
 
 // setResPathOnly switches the resolution view between the full tree and the

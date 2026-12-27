@@ -105,6 +105,12 @@ func TestCommandBarSaysHowManyRelationsItLeavesOut(t *testing.T) {
 	assert.Contains(t, seen(m), "22 more types and relations match: type more")
 }
 
+func TestFindSaysThatEnterOpens(t *testing.T) {
+	m := press(t, githubOpen(t, 141, 38), "/")
+	assert.Contains(t, statusRow(m), "↵ open")
+	assert.NotContains(t, statusRow(m), "↵ run")
+}
+
 func TestFindIsNamedAndOnlyOnTheDiagram(t *testing.T) {
 	m := githubOpen(t, 141, 38)
 	assert.Contains(t, statusRow(m), "/ find")

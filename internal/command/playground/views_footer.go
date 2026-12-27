@@ -44,6 +44,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↵ apply", "c toggle copy", "esc back"}
 	case m.shownReview() != nil:
 		return []string{"↵ apply", "esc back"}
+	case m.pal != nil && m.pal.find:
+		return []string{"↑↓ choose", "↵ open", "esc close"}
 	case m.pal != nil:
 		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.opt.dialog && m.modelApplying:

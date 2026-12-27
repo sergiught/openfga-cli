@@ -4,6 +4,7 @@ package playground
 // followed; the pointer does the same.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -226,4 +227,35 @@ func TestThePanelsKeysAreSpelledOutWithoutGlyphs(t *testing.T) {
 	m := pressAll(t, githubOpen(t, 141, 38), "enter", "down", "down", "down", "down", "down", "right", "enter")
 	assert.Contains(t, statusRow(m), "backspace back")
 	assert.Contains(t, statusRow(m), "left back to the card")
+}
+
+// How many of "Used by" are listed depends on the height, so the chosen row can
+// go with the rows a shorter window has no room for.
+func TestAShorterWindowKeepsTheKeysOnARowOfThePanel(t *testing.T) {
+	dsl := "type user\ntype doc\n  relations\n    define base: [user]\n"
+	for i := range 40 {
+		dsl += fmt.Sprintf("    define use%02d: base\n", i)
+	}
+	m := playground(t, 141, 38)
+	m = feed(t, m, modelLoadedMsg{modelID: "m", graph: *dslGraph(t, dsl)})
+	m.graphSel = "doc"
+	m = pressAll(t, m, "3", "enter")
+	require.Equal(t, "doc#base", relationShown(m))
+	m = press(t, m, "right")
+	for range 12 {
+		m = press(t, m, "down")
+	}
+	require.Equal(t, 12, m.rel.at)
+
+	m = resizedTo(m, 141, 20)
+	require.True(t, m.rel.inside)
+	assert.Equal(t, len(m.leads())-1, m.rel.at, "the last row there is")
+	m = press(t, m, "enter")
+	assert.NotEqual(t, "doc#base", relationShown(m), "↵ goes there")
+
+	// With no row left to choose, the keys go back to the card.
+	m = resizedTo(press(t, m, "backspace"), 141, 10)
+	require.Empty(t, m.leads())
+	assert.False(t, m.rel.inside)
+	assert.NotContains(t, statusRow(m), "go there")
 }
