@@ -90,7 +90,7 @@ func causeOf(err error, method string) (head, sentence string) {
 	case rejected:
 		return "Sign-in refused", "The token endpoint did not accept your credentials."
 	case (status == http.StatusUnauthorized || status == http.StatusForbidden) && (method == "" || method == config.AuthNone):
-		return "Sign-in refused", "The server asks you to sign in."
+		return "Sign-in needed", "The server asks you to sign in."
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return "Sign-in refused", "The server did not accept your credentials."
 	case status == http.StatusNotFound || errors.As(err, &syntax) || errors.As(err, &shape) || errors.Is(err, client.ErrNotOpenFGA):

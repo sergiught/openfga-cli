@@ -84,7 +84,7 @@ func TestFailedTestSubtitleFollowsTheResult(t *testing.T) {
 		if !strings.Contains(view, tc.want) || strings.Contains(view, running) {
 			t.Errorf("%s: no %q\n%s", name, tc.want, view)
 		}
-		if strings.Contains(view, "was refused") {
+		if strings.Contains(view, "was refused") || strings.Contains(view, "Sign-in refused") {
 			t.Errorf("%s: nothing was refused\n%s", name, view)
 		}
 	}
