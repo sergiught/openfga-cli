@@ -48,6 +48,9 @@ type Entry struct {
 	Relation  string `json:"relation,omitempty"`
 	Condition string `json:"condition,omitempty"`
 	Detail    string `json:"detail"`
+	// User is what may no longer be assigned, as the DSL spells it. It is set
+	// for DirectTypeRemoved only, for a caller that words the change itself.
+	User string `json:"-"`
 }
 
 // Result groups the differences by severity.
@@ -66,8 +69,16 @@ func (r Result) Empty() bool {
 	return len(r.Breaking) == 0 && len(r.Changed) == 0 && len(r.Added) == 0 && len(r.Cost) == 0
 }
 
-// Diff compares the shapes of old and new.
+// Diff compares the shapes of old and new, and what their relations cost.
 func Diff(oldM, newM *optimize.Model) Result {
+	r := DiffShape(oldM, newM)
+	diffCost(&r, oldM, newM)
+	return r
+}
+
+// DiffShape is Diff without the cost, for a caller that does not show it: the
+// cost needs the weighted graph of both models.
+func DiffShape(oldM, newM *optimize.Model) Result {
 	r := Result{Breaking: []Entry{}, Changed: []Entry{}, Added: []Entry{}, Cost: []CostEntry{}}
 
 	if ov, nv := oldM.Proto.GetSchemaVersion(), newM.Proto.GetSchemaVersion(); ov != nv {
@@ -96,7 +107,6 @@ func Diff(oldM, newM *optimize.Model) Result {
 	sortEntries(r.Breaking)
 	sortEntries(r.Changed)
 	sortEntries(r.Added)
-	diffCost(&r, oldM, newM)
 	return r
 }
 
@@ -125,7 +135,7 @@ func diffRelations(r *Result, oldM, newM *optimize.Model, typ string, oldTD, new
 		for _, k := range sortedKeys(oldKeys) {
 			if !newKeys[k] {
 				r.Breaking = append(r.Breaking, Entry{
-					Kind: DirectTypeRemoved, Type: typ, Relation: rel,
+					Kind: DirectTypeRemoved, Type: typ, Relation: rel, User: k,
 					Detail: fmt.Sprintf("`%s` no longer assignable to `%s#%s`", k, typ, rel),
 				})
 			}
