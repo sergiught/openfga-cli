@@ -289,10 +289,19 @@ func (f *facts) cause(user, object, relation string) string {
 			continue
 		}
 		if f.eval(user, object, k.Relation) == pathYes {
-			return u + " is " + safeText(k.Relation) + " of " + o + ", not " + r + "."
+			return u + " is " + asRelation(safeText(k.Relation)) + " of " + o + ", not " + r + "."
 		}
 	}
 	return ""
+}
+
+// asRelation is a relation as a sentence says someone is it: "an owner". A
+// "can_view" or a "banned" is not a thing to be one of, so it stands bare.
+func asRelation(relation string) string {
+	if strings.HasPrefix(relation, "can_") || strings.HasSuffix(relation, "ed") {
+		return relation
+	}
+	return withArticle(relation)
 }
 
 // conditionedRoute is a way to a tuple that has a condition and that the user
@@ -440,12 +449,12 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 			who = "Every " + typ
 		}
 		if route.needs == "" {
-			return who + " is " + rel + of + " only while " + cond + " holds. The condition is false for this Context.", true
+			return who + " is " + asRelation(rel) + of + " only while " + cond + " holds. The condition is false for this Context.", true
 		}
 		if route.object == object && route.subject == user {
 			of = ""
 		}
-		return who + " is " + rel + of + " only while " + cond + " holds, and it does not. " + route.needs, true
+		return who + " is " + asRelation(rel) + of + " only while " + cond + " holds, and it does not. " + route.needs, true
 	}
 	return taken, len(routes) > 0
 }

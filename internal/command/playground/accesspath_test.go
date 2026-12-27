@@ -569,7 +569,7 @@ func card(m Model) string { return ansi.Strip(shownAnswer(m)) }
 var pathLines = []string{
 	"finding the path…",
 	"Not found within 40 checks",
-	"the path could not be read",
+	"Could not read the way in. ctrl+s tries again.",
 	"no path to draw: the answer depends on context or contextual tuples",
 }
 

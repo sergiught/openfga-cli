@@ -763,7 +763,7 @@ func pathWords(p accessPath, q [3]string) string {
 			if via := c[i].via; via != "" {
 				parent := safeText(c[i-1].ref)
 				add(&whole, parent+" is the "+safeText(via)+" of "+safeText(c[i].ref)+", and "+
-					safeText(who)+" is "+safeText(c[i-1].rels[0])+" of "+parent+".")
+					safeText(who)+" is "+asRelation(safeText(c[i-1].rels[0]))+" of "+parent+".")
 			}
 		}
 	}
@@ -883,7 +883,7 @@ func (m Model) checkCard(w, rows int) string {
 	case p.tooBig:
 		note(notFoundWords())
 	case p.failed:
-		note("the path could not be read")
+		note("Could not read the way in. ctrl+s tries again.")
 	case len(p.nodes) == 0:
 		note("no path to draw: the answer depends on context or contextual tuples")
 	default:

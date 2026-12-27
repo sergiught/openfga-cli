@@ -106,7 +106,7 @@ func TestDeniedNamesTheReason(t *testing.T) {
 		{"nothing mentions the object", anne("reader", "document:7"), []openfga.TupleKey{held("writer")},
 			"No tuple mentions document:7. Check the spelling.", "reader"},
 		{"another relation", anne("writer", "document:1"), []openfga.TupleKey{held("editor")},
-			"user:anne is editor of document:1, not writer.", "writer"},
+			"user:anne is an editor of document:1, not writer.", "writer"},
 		{"the other relation is the blocker", anne("viewer", "document:1"), []openfga.TupleKey{held("banned")},
 			"No path makes user:anne viewer of document:1.", ""},
 		{"nothing known", [3]string{"user:zed", "reader", "document:1"}, []openfga.TupleKey{held("writer")},
@@ -249,7 +249,7 @@ func TestDeniedIsKeptWithTheAnswer(t *testing.T) {
 	m.tuples[0].Key.Relation = "reader" // the same rows, so it is not read again
 	assert.Equal(t, first, sentence(m))
 	m.tuples = []openfga.Tuple{{Key: key3("user:anne", "reader", "document:1")}}
-	assert.Equal(t, "user:anne is reader of document:1, not writer.", sentence(m))
+	assert.Equal(t, "user:anne is a reader of document:1, not writer.", sentence(m))
 	m.graph = fga.Graph{}
 	assert.Equal(t, "The check denies user:anne writer on document:1.", sentence(m))
 }

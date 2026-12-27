@@ -130,7 +130,7 @@ func TestPaletteFindsAnActionByItsOtherWords(t *testing.T) {
 		cases[c.name] = c
 	}
 	for _, c := range []struct{ state, words, want string }{
-		{"assertions", "why", "Why: show the assertion's resolution"},
+		{"assertions", "why", "Why the assertion was answered this way"},
 		{"tests", "coverage", "Show coverage"},
 		{"tuples", "copy", "Copy the tuple"},
 		{"tuples", "compact", "Hide the details"},
@@ -210,7 +210,7 @@ func TestPaletteWhyOpensTheTreeThatWaits(t *testing.T) {
 	m.result, m.hasResult = queryResultMsg{badge: true}, true
 	require.True(t, m.queryWhyReady(), "setup")
 	m.modeKept[0].tree = &fga.ResNode{}
-	m = press(t, searching(t, m, "why: show the resolution"), "enter")
+	m = press(t, searching(t, m, "why it was answered"), "enter")
 	assert.True(t, m.showRes)
 }
 

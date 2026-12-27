@@ -97,7 +97,7 @@ func TestAPublicTupleOnAParentSaysEveryoneHasIt(t *testing.T) {
 		"folder:f#owner":    users("user:*"),
 	}, []string{"user:* owner folder:f", "folder:f parent document:1"})
 	wantSaid(t, m, "Everyone has this: user:* owner folder:f.")
-	wantSaid(t, m, "folder:f is the parent of document:1, and anne is owner of folder:f.")
+	wantSaid(t, m, "folder:f is the parent of document:1, and anne is an owner of folder:f.")
 	wantBoxes(t, m, "user:*", "folder:f", "document:1")
 }
 
@@ -144,7 +144,7 @@ var parentTuples = []string{"user:zed owner folder:f", "folder:f parent document
 
 func TestAPathThroughAParentNamesTheLink(t *testing.T) {
 	m := asked(t, 150, [3]string{"user:zed", "viewer", "document:1"}, parentTrees(), parentTuples)
-	wantSaid(t, m, "folder:f is the parent of document:1, and zed is owner of folder:f.")
+	wantSaid(t, m, "folder:f is the parent of document:1, and zed is an owner of folder:f.")
 	// Over the arrow into the document stands the relation that links the two.
 	lines := strings.Split(card(m), "\n")
 	for i, l := range lines {

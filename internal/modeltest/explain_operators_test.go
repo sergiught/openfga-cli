@@ -27,10 +27,10 @@ func TestNearestMissAndAndButNot(t *testing.T) {
 		relation string
 		want     string
 	}{
-		"and, one side missing":    {[]string{"editor"}, "publish", "a tuple (user:anne, approver, document:1) would grant it"},
+		"and, one side missing":    {[]string{"editor"}, "publish", "This tuple would allow it: user:anne approver document:1"},
 		"and, both sides missing":  {nil, "publish", ""},
 		"but not, banned":          {[]string{"editor", "banned"}, "viewer", ""},
-		"but not, base is missing": {nil, "viewer", "a tuple (user:anne, editor, document:1) would grant it"},
+		"but not, base is missing": {nil, "viewer", "This tuple would allow it: user:anne editor document:1"},
 		// Adding editor looks like the fix until it is checked against the ban.
 		"but not, base missing and banned": {[]string{"banned"}, "viewer", ""},
 	} {
