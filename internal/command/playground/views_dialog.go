@@ -276,7 +276,11 @@ func (m Model) dialogContent() (string, string) {
 		return c.title, body
 	case m.shownReview() != nil:
 		_, room := m.sh.DialogRoom(m.dialogButtons(), "", true)
-		return "Apply this model?", m.review.body(room < 8)
+		title := "Apply this model?"
+		if !m.review.latest {
+			title = "Write an older model as the newest?"
+		}
+		return title, m.review.body(room < 8)
 	case m.wb.newPromptOpen:
 		// The note row: the error, else the path the name will become.
 		dw, _ := m.sh.DialogSize()

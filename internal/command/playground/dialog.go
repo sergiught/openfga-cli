@@ -66,6 +66,8 @@ func (m Model) asks() bool {
 		return true
 	case "confirm":
 		return m.confirm.require == ""
+	case "review":
+		return !m.review.latest // an older version: Cancel has the focus
 	}
 	return false
 }

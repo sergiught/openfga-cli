@@ -670,6 +670,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.toasts.Push(level, said), loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen))
 
+	case newestModelMsg:
+		return m.takeNewest(msg)
+
 	case modelsListedMsg:
 		// A rapid close/reopen of the model switcher can have two list loads in
 		// flight against the same store; only storeID was checked here before,
@@ -2447,6 +2450,9 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	}
 	m.editorErr = ""
 	if m.review = m.reviewApply(); m.review != nil {
+		if !m.review.latest {
+			return m, m.readNewest()
+		}
 		return m, nil
 	}
 	return m.writeModel(nil)
