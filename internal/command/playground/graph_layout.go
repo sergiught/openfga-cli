@@ -112,7 +112,7 @@ func (m *Model) layoutCmd(opts fga.DiagramOptions) tea.Cmd {
 	// What the layout takes from the theme is read here, on the loop.
 	var lay func() *fga.DiagramCache
 	if m.graphView == 1 {
-		lay = m.graph.PrepareWeighted()
+		lay = m.graph.PrepareWeighted(opts.From)
 	} else {
 		lay = m.graph.PrepareDiagram(opts)
 	}
@@ -122,7 +122,7 @@ func (m *Model) layoutCmd(opts fga.DiagramOptions) tea.Cmd {
 func (m *Model) layoutKey(opts fga.DiagramOptions) layoutKey {
 	key := layoutKey{types: &m.graph.Types[0], view: m.graphView, theme: style.Active.Name, light: style.IsLight()}
 	if m.graphView == 1 {
-		// The cost view is the same in any pane.
+		// The cost view is laid out the same in any pane and for any type.
 		return key
 	}
 	key.w, key.h = opts.Width, opts.ViewportHeight
@@ -167,7 +167,13 @@ func (m *Model) graphLaid(msg graphLaidMsg) {
 			m.revealAfterAll()
 			return
 		}
+		// So does an opened card.
+		widened := m.graphWidened == m.graphPlace()
+		m.graphWidened = graphPlace{}
 		m.landGraph()
+		if b, ok := m.cardBounds(m.graphSel); ok && widened {
+			m.revealGraphColumns(b)
+		}
 	}
 }
 

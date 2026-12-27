@@ -27,7 +27,7 @@ func (m *Model) graphOpts() fga.DiagramOptions {
 	w, _ := m.sh.MainSize()
 	return fga.DiagramOptions{
 		Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(),
-		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(),
+		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(), From: m.costFrom,
 		Mark: func(k int, line string) string { return hit.Mark(cardID+strconv.Itoa(k), line) },
 	}
 }
@@ -71,7 +71,7 @@ func (m *Model) renderGraph() string {
 		if opts := m.graphOpts(); m.deferLayout(opts) {
 			return m.pinGraphHeader(m.graphCache.HeldWeighted())
 		}
-		return m.pinGraphHeader(m.graph.RenderWeightedCached(m.graphCache))
+		return m.pinGraphHeader(m.graph.RenderWeightedCached(m.graphCache, m.costFrom))
 	}
 	// The legend goes up first: its height is the layout's to know, and it
 	// does not depend on the layout.
@@ -206,6 +206,10 @@ func (m *Model) pinGraphHeader(out string) string {
 	// pane cannot spare.
 	// A note under the legend is a sentence, wrapped by word.
 	m.graphHeader = fga.WrapLegend(legend, w)
+	if _, h := m.sh.MainSize(); m.graphView == 1 && h < costShortRows && note != "" {
+		// A short pane keeps its rows for the graph.
+		m.graphHeader, note = style.Faint.Render(ansi.Truncate(fga.CostShort, w, "…")), ""
+	}
 	if note != "" {
 		for line := range strings.SplitSeq(ansi.Wordwrap(ansi.Strip(note), w, ""), "\n") {
 			m.graphHeader += "\n" + style.Faint.Render(line)
@@ -215,6 +219,10 @@ func (m *Model) pinGraphHeader(out string) string {
 	m.graphVP.SetHeight(m.graphBodyHeight())
 	return body
 }
+
+// costShortRows is the pane height under which the cost view's legend is one
+// short line.
+const costShortRows = 20
 
 // graphMinRows is the fewest rows the graph is left when the legend is
 // pinned above it; a pane too short for that cuts the legend down instead.
@@ -270,6 +278,8 @@ func graphIsSmall(g fga.Graph) bool {
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
 	m.graphDetailOf, m.graphDetailTop, m.graphHeld, m.graphReveal = "", 0, false, graphPlace{}
+	m.graphWidened = graphPlace{}
+	m.costFrom = ""
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
 	}
@@ -439,7 +449,8 @@ func (m *Model) toggleGraphCard() {
 }
 
 // redrawGraphAnchored renders the diagram again with the selected card's title
-// on the screen row it is on now.
+// on the screen row it is on now, and its whole width on show: an opened card
+// grows to the right.
 func (m *Model) redrawGraphAnchored() {
 	old, _ := m.cardBounds(m.graphSel)
 	// The screen row counts the pinned legend above the viewport.
@@ -455,6 +466,11 @@ func (m *Model) redrawGraphAnchored() {
 	m.graphVP.SetXOffset(m.graphVP.XOffset())
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		m.snapGraphTo(max(0, m.graphHeaderHeight()+b.Y-row))
+		m.revealGraphColumns(b)
+	}
+	if m.graphWant != nil {
+		// Still the old picture: the width is shown when the new one lands.
+		m.graphWidened = m.graphPlace()
 	}
 }
 

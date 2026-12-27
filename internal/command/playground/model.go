@@ -525,6 +525,9 @@ type Model struct {
 	// graphView selects the model pane renderer: 0 = node-link diagram,
 	// 1 = weighted graph. Toggled with `v`.
 	graphView int
+	// costFrom is the type that was selected on the diagram, which the cost
+	// view opens on.
+	costFrom string
 	// graphCache keeps the routed diagram so moving the selection redraws
 	// without re-routing edges. A pointer, so Model copies share it.
 	graphCache *fga.DiagramCache

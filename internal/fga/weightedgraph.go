@@ -1,6 +1,7 @@
 package fga
 
 import (
+	"cmp"
 	"image/color"
 	"maps"
 	"sort"
@@ -49,6 +50,7 @@ type wgNode struct {
 type wgEdge struct {
 	from, to string
 	kind     wgEdgeKind
+	taken    string // "but not …" on the branch an exclusion takes away
 }
 
 // weightedGraph is the expanded, weight-annotated view of an authorization model.
@@ -133,12 +135,38 @@ func (g *weightedGraph) expand(src, typ, rel string, rule openfga.Userset, wc *w
 		opName, children := operatorParts(rule)
 		g.opSeq++
 		opID := "op:" + strconv.Itoa(g.opSeq) + ":" + src
-		g.ensure(opID, opName, wgOperator, wc.weightsOf2(src))
+		// The operator's own cost, which inside another operator can be less
+		// than the relation's.
+		weights := wc.ruleWeights(typ, rel, rule)
+		resolveRecursion(weights)
+		g.ensure(opID, opName, wgOperator, weights)
 		g.edge(src, opID, wgRewrite)
-		for _, child := range children {
+		for i, child := range children {
+			first := len(g.edges)
 			g.expand(opID, typ, rel, child, wc)
+			if rule.Difference == nil || i == 0 {
+				continue
+			}
+			for j := first; j < len(g.edges); j++ {
+				if g.edges[j].from == opID {
+					g.edges[j].taken = takenAway(child)
+				}
+			}
 		}
 	}
+}
+
+// takenAway says what an exclusion takes away, in the model's own words where
+// they are short.
+func takenAway(rule openfga.Userset) string {
+	name := ""
+	if cu := rule.ComputedUserset; cu != nil {
+		name = cu.Relation
+	}
+	if ttu := rule.TupleToUserset; ttu != nil {
+		name = ttu.ComputedUserset.Relation + " from " + ttu.Tupleset.Relation
+	}
+	return strings.TrimSpace("but not " + style.SanitizeTerminal(name))
 }
 
 // linkDirect adds a DirectEdge from src to the terminal type or userset relation
@@ -206,16 +234,6 @@ func (wc *weightCalc) weightsOf(typ, rel string) map[string]int {
 	wc.state[key] = 2
 	wc.memo[key] = m
 	return cloneW(m)
-}
-
-// weightsOf2 fetches an already-computed relation's weights by its "type#rel" id
-// (used for the operator node, which shares its relation's result).
-func (wc *weightCalc) weightsOf2(relID string) map[string]int {
-	typ, rel, ok := strings.Cut(relID, "#")
-	if !ok {
-		return nil
-	}
-	return wc.weightsOf(typ, rel)
 }
 
 // directListWeights is the weight of a relation's [...] direct list alone.
@@ -350,22 +368,19 @@ func operatorParts(rule openfga.Userset) (name string, children []openfga.Userse
 // names per node kind and lays out and routes its own edges.
 
 func (g weightedGraph) render() string {
-	out, _ := g.renderFirst()
+	out, _ := g.prepare()()("")
 	return out
 }
 
-// renderFirst is render, also saying where the leftmost, topmost card sits: the
-// one the view opens on, framed in the selection's colour.
-func (g weightedGraph) renderFirst() (string, CardBounds) {
-	return g.prepare()()
-}
-
 // prepare reads from the theme all that the drawing takes, and returns the rest
-// of the work, which may run off the main loop while the theme changes.
-func (g weightedGraph) prepare() func() (string, CardBounds) {
+// of the work, which may run off the main loop while the theme changes: the
+// layout, which hands back the drawing marked for a type.
+func (g weightedGraph) prepare() func() costMark {
 	if len(g.nodes) == 0 {
 		empty := style.Faint.Render("no authorization model in this store")
-		return func() (string, CardBounds) { return empty, CardBounds{} }
+		return func() costMark {
+			return func(string) (string, CardBounds) { return empty, CardBounds{} }
+		}
 	}
 	boxes, styles, edges := g.toBoxes()
 	header := g.header()
@@ -373,43 +388,85 @@ func (g weightedGraph) prepare() func() (string, CardBounds) {
 	for _, kind := range []wgEdgeKind{wgDirect, wgRewrite, wgTTU, wgLogical} {
 		colors[kind.routeKind()] = wgEdgeColor(kind.routeKind())
 	}
-	subtle, primary, mono := style.Subtle, style.Primary, style.Active.Name == "mono"
-	return func() (string, CardBounds) {
-		return drawCost(boxes, styles, edges, colors, header, subtle, primary, mono)
+	look := costLook{subtle: style.Subtle, primary: style.Primary, mono: style.Active.Name == "mono"}
+	// The surfaces of the model's cards; without colour there is none.
+	if !look.mono {
+		look.fill, look.marked = style.BgPanel, style.Blend(style.BgBase, style.Primary, 0.1)
 	}
+	return func() costMark { return drawCost(boxes, styles, edges, colors, header, look) }
+}
+
+// costMark is a laid-out cost view marked for the type from, with where the card
+// it opens on sits: see opensOn. It is cheap beside the layout.
+type costMark func(from string) (string, CardBounds)
+
+// costLook is what the cards take from the theme.
+type costLook struct {
+	subtle, primary, fill, marked color.Color
+	mono                          bool
+}
+
+// opensOn is the card the view opens on: the first relation by name of the type
+// from, the type's own card when it has none, else the leftmost, topmost card.
+func opensOn(boxes []*nodeBox, from string) *nodeBox {
+	var rel, typ, first *nodeBox
+	for _, b := range boxes {
+		// A direct group's and an operator's ids hold a ":", a relation's none.
+		if strings.HasPrefix(b.typ, from+"#") && !strings.Contains(b.typ, ":") && (rel == nil || b.typ < rel.typ) {
+			rel = b
+		}
+		if b.typ == from {
+			typ = b
+		}
+		if first == nil || b.x < first.x || b.x == first.x && b.y < first.y {
+			first = b
+		}
+	}
+	return cmp.Or(rel, typ, first)
 }
 
 func drawCost(boxes []*nodeBox, styles map[string]wgBoxStyle, edges []DiagramEdge, colors map[string]color.Color,
-	header string, subtle, primary color.Color, mono bool) (string, CardBounds) {
+	header string, look costLook) costMark {
 	lay := newLayered(boxes, edges)
 	lay.order()
 	w, h := lay.position()
 	c := newCanvas(w, h)
 	marks := lay.route(c, func(kind string) color.Color { return colors[kind] })
 	for _, b := range boxes {
-		drawWeightedBox(c, b, styles[b.typ], subtle, mono)
+		drawWeightedBox(c, b, styles[b.typ], look.subtle, look.mono)
 	}
-	var first *nodeBox
-	for _, b := range boxes {
-		if first == nil || b.x < first.x || b.x == first.x && b.y < first.y {
-			first = b
-		}
-	}
-	for y := first.y; y < first.y+first.h; y++ {
-		for x := first.x; x < first.x+first.w; x++ {
-			if cell := &c.cells[y][x]; cell.fg == subtle {
-				cell.fg = primary
+	// What follows depends on the type, so it goes on a copy.
+	return func(from string) (string, CardBounds) {
+		c := c.clone()
+		first := opensOn(boxes, from)
+		for y := first.y; y < first.y+first.h; y++ {
+			for x := first.x; x < first.x+first.w; x++ {
+				if cell := &c.cells[y][x]; cell.fg == look.subtle {
+					cell.fg = look.primary
+				}
 			}
 		}
+		if look.mono {
+			thickenFrame(c, first)
+		}
+		// Ports and arrowheads sit on box borders, so stamp them after the boxes.
+		for _, mk := range marks {
+			c.set(mk.x, mk.y, scell{r: mk.r, fg: mk.col})
+		}
+		// Last, as the ports stamped on the borders are part of the surface too.
+		for _, b := range boxes {
+			fill := look.fill
+			if b == first && !look.mono {
+				fill = look.marked
+			}
+			for y := b.y; y < b.y+b.h; y++ {
+				for x := b.x; x < b.x+b.w; x++ {
+					c.cells[y][x].bg = fill
+				}
+			}
+		}
+		return header + "\n\n" + c.String(), CardBounds{Type: first.typ, X: first.x, Y: first.y, W: first.w, H: first.h}
 	}
-	if mono {
-		thickenFrame(c, first)
-	}
-	// Ports and arrowheads sit on box borders, so stamp them after the boxes.
-	for _, mk := range marks {
-		c.set(mk.x, mk.y, scell{r: mk.r, fg: mk.col})
-	}
-	return header + "\n\n" + c.String(), CardBounds{Type: first.typ, X: first.x, Y: first.y, W: first.w, H: first.h}
 }
 
 // costNote says what the numbers in the cost view count.
@@ -422,6 +479,9 @@ var wgLine = map[string][2]rune{
 	"ttu":     {'━', '┃'},
 	"logical": {'═', '║'},
 }
+
+// CostShort stands for the legend and its note in a short pane.
+const CostShort = "cost view · lookups deep · ∞ grows with your data"
 
 // header is the legend, and under it the note on the numbers.
 func (g weightedGraph) header() string {
@@ -439,7 +499,6 @@ func (g weightedGraph) header() string {
 			item('●', style.Primary, "relation"),
 			item('●', style.Violet, "direct group"),
 			item('●', style.Green, "type"),
-			item('▢', style.Muted, "operator"),
 		}, "  "))
 	}
 	parts = append(parts, strings.Join([]string{
@@ -448,7 +507,8 @@ func (g weightedGraph) header() string {
 		line(wgLine["ttu"][0], "ttu", "inherited"),
 		line(wgLine["logical"][0], "logical", "part of a rule"),
 	}, "  "))
-	return strings.Join(parts, "   ") + "\n" + style.Faint.Render(costNote)
+	// Two spaces throughout: with them the line fits a pane of 100 columns.
+	return strings.Join(parts, "  ") + "\n" + style.Faint.Render(costNote)
 }
 
 // wgBoxStyle is how a node kind colors its card's name; the border is the same
@@ -491,6 +551,12 @@ func wgEdgeTint(kind string) color.Color {
 func (g weightedGraph) toBoxes() ([]*nodeBox, map[string]wgBoxStyle, []DiagramEdge) {
 	boxes := make([]*nodeBox, 0, len(g.nodes))
 	styles := make(map[string]wgBoxStyle, len(g.nodes))
+	taken := map[string]string{}
+	for _, e := range g.edges {
+		if e.taken != "" {
+			taken[e.from] = e.taken
+		}
+	}
 	for _, n := range g.nodes {
 		b := &nodeBox{typ: n.id}
 		b.title = styledRunes(n.display, nil) // colored by drawWeightedBox
@@ -505,12 +571,17 @@ func (g weightedGraph) toBoxes() ([]*nodeBox, map[string]wgBoxStyle, []DiagramEd
 		}
 		b.w = b.innerW + 4
 		b.h = 3 // a card with no weights keeps one empty row for its ports
+		// The branch taken away leaves from a row of its own, which names it.
+		if b.taken = taken[n.id]; b.taken != "" {
+			b.innerW = max(b.innerW, len([]rune(b.taken))+1)
+			b.w, b.h = b.innerW+4, 5
+		}
 		boxes = append(boxes, b)
 		styles[n.id] = styleFor(n.kind)
 	}
 	edges := make([]DiagramEdge, 0, len(g.edges))
 	for _, e := range g.edges {
-		edges = append(edges, DiagramEdge{From: e.from, To: e.to, Kind: e.kind.routeKind()})
+		edges = append(edges, DiagramEdge{From: e.from, To: e.to, Kind: e.kind.routeKind(), Via: e.taken})
 	}
 	return boxes, styles, edges
 }
@@ -568,6 +639,7 @@ type lnode struct {
 type eroute struct {
 	nodes []*lnode // real source, virtual nodes…, real target
 	kind  string
+	taken string // the "but not" of the line's row, "" for any other line
 }
 
 type layered struct {
@@ -611,6 +683,25 @@ func newLayered(boxes []*nodeBox, edges []DiagramEdge) *layered {
 		}
 	}
 
+	// The roots, cards nothing leads to, all stand in the first column, so that
+	// no other tree's line runs past them. The rest keep to the right of it.
+	led := map[string]bool{}
+	for _, e := range edges {
+		led[e.To] = true
+	}
+	shift := 0
+	for _, b := range boxes {
+		if led[b.typ] && depthOf(b.typ, map[string]bool{}) == maxDepth {
+			shift = 1
+		}
+	}
+	column := func(t string) int {
+		if !led[t] {
+			return 0
+		}
+		return maxDepth - depthOf(t, map[string]bool{}) + shift
+	}
+
 	l := &layered{real: map[string]*lnode{}, byCol: map[int][]*lnode{}}
 	add := func(n *lnode) {
 		n.order = len(l.byCol[n.col])
@@ -620,7 +711,7 @@ func newLayered(boxes []*nodeBox, edges []DiagramEdge) *layered {
 		}
 	}
 	for _, b := range boxes {
-		n := &lnode{id: b.typ, box: b, col: maxDepth - depthOf(b.typ, map[string]bool{}), w: b.w, h: b.h}
+		n := &lnode{id: b.typ, box: b, col: column(b.typ), w: b.w, h: b.h}
 		l.real[b.typ] = n
 		add(n)
 	}
@@ -629,12 +720,13 @@ func newLayered(boxes []*nodeBox, edges []DiagramEdge) *layered {
 		if a == nil || b == nil {
 			continue
 		}
-		r := eroute{kind: e.Kind, nodes: []*lnode{a}}
+		r := eroute{kind: e.Kind, taken: e.Via, nodes: []*lnode{a}}
 		if a.col > b.col {
 			// A line going back leaves where this card's lines arrive and
 			// arrives where they leave, so both ends need a second row.
-			a.h, a.box.h = 4, 4
-			b.h, b.box.h = 4, 4
+			a.h = max(a.h, 4)
+			b.h = max(b.h, 4)
+			a.box.h, b.box.h = a.h, b.h
 		}
 		if a.col != b.col {
 			step := 1
@@ -772,9 +864,21 @@ func (l *layered) route(c *canvas, colorOf func(kind string) color.Color) []port
 		col := colorOf(r.kind)
 		src, dst := r.nodes[0], last(*r)
 		entryRow, exitRow := dst.y+1, src.y+src.h-2
+		// The other branches of an exclusion leave above the one taken away.
+		if src.box.taken != "" && r.taken == "" {
+			exitRow--
+		}
 
 		pts := l.polyline(r, exitRow, entryRow)
 		paintPolyline(c, pts, col, r.kind)
+
+		for i, ch := range []rune(r.taken) {
+			x := src.x + src.w - 2 - len([]rune(r.taken)) + i
+			if dst.col < src.col {
+				x = src.x + 2 + i
+			}
+			marks = append(marks, portMark{x, exitRow, ch, col})
+		}
 
 		if dst.col >= src.col { // rightward: exit right, enter left
 			marks = append(marks, portMark{src.x + src.w - 1, exitRow, '├', col})

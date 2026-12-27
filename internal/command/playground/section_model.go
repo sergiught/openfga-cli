@@ -292,7 +292,9 @@ func modelActions() []action {
 		{key: "enter", label: "expand", name: "Expand the type", words: "card open", quiet: true, help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
 			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "expand"
 		}},
-		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
+		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
+			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "collapse"
+		}},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
 		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && !m.cli.Config.DefinitionShown() }},
@@ -531,8 +533,17 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			}))
 		}
 		m.stopOptimizer()
+		// The type selected on the diagram goes to the cost view and back.
+		from := m.graphSel
+		if m.graphView == 1 {
+			from = m.costFrom
+		}
 		m.graphView = 1 - m.graphView
 		m.staleGraph()
+		m.costFrom = from
+		if m.graphView == 0 && from != "" {
+			m.graphSel = from
+		}
 		lay := m.showGraph()
 		return handled(m, lay)
 	case "tab", "shift+tab":
@@ -552,6 +563,10 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "enter":
 		if m.graphView != 0 || m.opt.view != optNone || m.graphSel == "" {
 			return handled(m, nil)
+		}
+		if !m.hasRelations(m.graphSel) {
+			m.status = safeText(m.graphSel) + " has no relations."
+			return handled(m, m.toasts.PushKeyed(toast.Named, toast.Info, m.status))
 		}
 		m.toggleGraphCard()
 		return handled(m, nil)

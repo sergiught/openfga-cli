@@ -113,6 +113,9 @@ type storeState struct {
 	// shown when that lands.
 	graphReveal  graphPlace
 	graphAwaited bool
+	// graphWidened is the same for an opened card, whose whole width is shown
+	// when its layout lands.
+	graphWidened graphPlace
 	// graphFocusEdges draws only the selected card's edges; large models
 	// start with it on, `a` toggles it.
 	graphFocusEdges bool
