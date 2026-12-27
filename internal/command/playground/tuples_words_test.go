@@ -85,7 +85,8 @@ func TestATupleThatExcludesSaysWhatItTakesAway(t *testing.T) {
 		m := tuplesModel(t, &objectStub{}, w, 45, banned)
 		m.graph = *g
 		said := strings.Join(strings.Fields(detailText(m)), " ")
-		assert.Contains(t, said, "banned here takes away viewer and public_viewer.", "width %d", w)
+		assert.Contains(t, said, "banned here takes away public_viewer.", "width %d", w)
+		assert.Contains(t, said, "banned here can take away viewer.", "width %d", w)
 
 		banned.Key.Relation = "editor"
 		m = tuplesModel(t, &objectStub{}, w, 45, banned)

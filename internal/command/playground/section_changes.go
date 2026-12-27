@@ -55,6 +55,9 @@ const (
 	tableMinWidth = 58 // a narrower list has two-line rows
 	tableRowPad   = 3  // the selection bar, its space and the scrollbar
 	narrowRowPad  = 5  // as tableRowPad, and the margin a two-line row keeps
+	tableGap      = 2  // the blank cells between two columns of a table
+	rowEdges      = 2  // the row's bar and the scrollbar's blank
+	listRowPad    = 2  // the padding the list keeps after a table's last column
 )
 
 // tupleColumns is a table of a tuple between a first column and a last one.
@@ -63,8 +66,8 @@ const (
 func tupleColumns(users, relations, objects, width int, first, last uilist.Column) (cols []uilist.Column, short bool) {
 	names := nameColumns([3]int{users, relations, objects})
 	cols = append(append([]uilist.Column{first}, names...), last)
-	// Two cells between columns, and the row's own bar and scrollbar.
-	need := tableRowPad + 2*(len(cols)-1)
+	// The gaps between columns, and the row's own bar and scrollbar.
+	need := tableRowPad + tableGap*(len(cols)-1)
 	for _, c := range cols {
 		need += c.Min
 	}
@@ -150,11 +153,13 @@ func (m *Model) populateChanges() {
 	}
 	// Where the age cannot stay, it goes here rather than in the list, which
 	// else keeps no free cell after Object: beside the panel it would run into it.
-	names := cols[0].Min + cols[1].Min + cols[2].Min + cols[3].Min + 6
-	if names+2+cols[4].Min > lw-2 {
-		room := lw - 2 // the row's bar and the scrollbar's blank
+	names := cols[0].Min + cols[1].Min + cols[2].Min + cols[3].Min + 3*tableGap
+	if names+tableGap+cols[4].Min > lw-rowEdges {
+		room := lw - rowEdges
+		// Beside the panel the names give up the list's padding too: the list
+		// keeps those extra cells only when the names fit with them.
 		if m.panelShown() && !m.splitNarrow() {
-			room -= 2
+			room -= listRowPad
 		}
 		cols = cols[:4]
 		shareCut(&cols[1], &cols[3], names-room)

@@ -3,6 +3,8 @@ package fga
 import (
 	"slices"
 	"strings"
+
+	"github.com/sergiught/go-openfga/openfga"
 )
 
 // This file turns an OpenFGA Expand response — the userset tree that grants a
@@ -73,6 +75,13 @@ type GrantResolver struct {
 	// Missed counts the questions Check and Link have so far left unjudged. Nil
 	// says every question gets its answer.
 	Missed func() int
+	// Tuples are those on hand, loaded or contextual. Under a "but not" they
+	// say that a direct box grants: the Check of the whole relation cannot.
+	// Nil, as when none are read, keeps the server's answer.
+	Tuples []openfga.TupleKey
+
+	// butNot says the relation being marked has a "but not" in its rule.
+	butNot bool
 }
 
 // MarkGranted annotates each node with whether it grants `user`. Direct-user
@@ -80,6 +89,7 @@ type GrantResolver struct {
 // and tuple-to-userset leaves Check the computed relation on each parent. It
 // returns the root's grant status.
 func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
+	r.butNot = hasButNot(root)
 	granted := markGranted(root, user, r, false)
 	// The tree itself may list a group within a group, when the outer one's own
 	// rule was expanded elsewhere on the way.
@@ -91,6 +101,26 @@ func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 	})
 	addSteps(root, below, nil)
 	return granted
+}
+
+// hasButNot reports whether the rule of n's own relation has a "but not". What
+// a leaf expands into belongs to other relations.
+func hasButNot(n *ResNode) bool {
+	return n != nil && n.Op != ResLeaf && (n.Op == ResExclusion || slices.ContainsFunc(n.Children, hasButNot))
+}
+
+// Names reports whether entry, the user of a tuple, stands for user: the user
+// itself, or the public wildcard of its type.
+func Names(entry, user string) bool {
+	return entry == user || entry != "" && entry == publicWildcard(user)
+}
+
+// given reports whether a tuple without a condition gives user relation on
+// object in so many words.
+func (r GrantResolver) given(user, relation, object string) bool {
+	return slices.ContainsFunc(r.Tuples, func(k openfga.TupleKey) bool {
+		return k.Condition == nil && k.Relation == relation && k.Object == object && Names(k.User, user)
+	})
 }
 
 // AddChain adds the usersets that lie between a granting userset and the queried
@@ -170,8 +200,10 @@ func markGranted(root *ResNode, user string, r GrantResolver, part bool) bool {
 			root.Granted = false
 			for _, c := range root.Children {
 				// An expanded subtree resolves another relation, so part
-				// starts again.
-				if !markGranted(c, user, r, false) {
+				// and butNot start again.
+				other := r
+				other.butNot = hasButNot(c)
+				if !markGranted(c, user, other, false) {
 					continue
 				}
 				if obj, _, ok := splitUserset(c.Name); ok && root.TTUFrom != "" && !linkHolds(r, obj, root.TTUFrom, false) {
@@ -409,6 +441,11 @@ func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 			entry = publicWildcard(user)
 		}
 		if slices.Contains(n.Users, entry) {
+			obj, rel, named := splitUserset(n.Name)
+			if r.butNot && named && r.given(user, rel, obj) {
+				n.Via = entry
+				return true
+			}
 			// The user is directly assigned here — either listed literally or
 			// admitted by the typed public wildcard for its type (e.g. "user:*"
 			// admits "user:anne"), mirroring the engine's direct-membership
@@ -423,7 +460,7 @@ func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 			// membership from the Expand tree and skips the extra Check, keeping
 			// the cheap, context-free behavior.
 			if r.CheckDirectLeaves && r.Check != nil {
-				if obj, rel, ok := splitUserset(n.Name); ok && !r.Check(user, rel, obj) {
+				if named && !r.Check(user, rel, obj) {
 					return false
 				}
 			}
