@@ -180,7 +180,8 @@ func TestWizardSaysAServerHasNoStores(t *testing.T) {
 		t.Fatalf("no note:\n%s", drawn(m))
 	}
 	m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
-	if view := drawn(m); !strings.Contains(view, "no stores yet") || !strings.Contains(view, "Continue without a store") {
+	if view := drawn(m); !strings.Contains(view, "no stores yet") || !strings.Contains(view, "Continue without a store") ||
+		!strings.Contains(view, "ofga stores create") {
 		t.Fatalf("at 44x16:\n%s", view)
 	}
 }

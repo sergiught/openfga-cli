@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 // testResult is what the connection test found out, as far as it knows.
@@ -106,7 +107,7 @@ func causeOf(err error, method string) (head, sentence string) {
 		if token {
 			return "Unknown address", "The token endpoint's host name could not be found."
 		}
-		return "Unknown address", "The host name could not be found."
+		return "Unknown address", noSuchHost(dns)
 	case errors.Is(err, syscall.ECONNREFUSED):
 		if token {
 			return "Connection refused", "Nothing accepted the connection at the token endpoint."
@@ -114,6 +115,11 @@ func causeOf(err error, method string) (head, sentence string) {
 		return "Connection refused", "Nothing accepted the connection at the server's address."
 	}
 	return "Couldn't connect", ""
+}
+
+// noSuchHost names the server's host name that could not be looked up.
+func noSuchHost(dns *net.DNSError) string {
+	return "No server is known as " + style.SanitizeTerminal(dns.Name) + ". Check the address."
 }
 
 // The SDK's own token exchange reports the status only in its message.

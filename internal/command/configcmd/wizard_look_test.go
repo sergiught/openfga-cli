@@ -226,7 +226,7 @@ func TestWizardFitsUnderTheLogo(t *testing.T) {
 		steps[s.name] = s
 	}
 	for _, name := range []string{
-		"welcome", "welcome overwrite", "auth method", "review", "review warning",
+		"welcome", "welcome overwrite", "auth method", "oauth", "review", "review warning",
 		"probe failed", "existing review", "existing review new URL", "existing sign-in",
 	} {
 		t.Run(name, func(t *testing.T) {

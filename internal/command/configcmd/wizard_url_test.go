@@ -109,12 +109,10 @@ func TestWizardURLSaysHowToWriteOneAddress(t *testing.T) {
 func TestWizardTokenURLErrorQuotesItsOwnExample(t *testing.T) {
 	for _, method := range []string{config.AuthClientCredentials, config.AuthPrivateKeyJWT} {
 		f := buildAuthForm(method, "")
-		for i := range f.Values() {
-			values := f.Values()
+		values := make([]string, len(f.Values()))
+		for i := range values {
 			values[i] = "x"
-			f.SetValues(values)
 		}
-		values := f.Values()
 		at := 1
 		if method == config.AuthClientCredentials {
 			at = 2

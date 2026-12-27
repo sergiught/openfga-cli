@@ -3,6 +3,7 @@ package configcmd
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"reflect"
 	"slices"
@@ -296,21 +297,30 @@ func lastWords(wizard *wizardModel) string {
 	case wizard != nil && wizard.testResult() == testPassed:
 		return "Ready. Run ofga to open it, ofga playground to practise, or ofga mappings to turn events into tuples."
 	case wizard != nil && wizard.testResult() == testNoAnswer:
+		// Starting a server does not help with a name nobody knows.
+		var dns *net.DNSError
+		if errors.As(wizard.connErr, &dns) && !dns.IsTimeout {
+			return noSuchHost(dns) + " Run " + initAgain(wizard) + " again."
+		}
 		url := style.SanitizeTerminal(cli.RedactedURL(wizard.values.apiURL))
 		return "The server at " + url + " did not answer. Start it, then run ofga.\n" +
 			"No server yet? Run ofga playground."
 	case wizard != nil && wizard.probed:
-		again := "ofga init"
-		if name := wizard.seed.profile; name != "" && name != "default" {
-			again += " " + cli.ShellWord(name)
-		}
 		said := "The connection test failed."
 		if result := wizard.testResult(); result == testRefused || result == testNoSignIn {
 			said = testSubtitle[result]
 		}
-		return said + " Run " + again + " again."
+		return said + " Run " + initAgain(wizard) + " again."
 	}
 	return "next: run `ofga stores list` to check the connection"
+}
+
+// initAgain is the command that opens the profile wizard was making.
+func initAgain(wizard *wizardModel) string {
+	if name := wizard.seed.profile; name != "" && name != "default" {
+		return "ofga init " + cli.ShellWord(name)
+	}
+	return "ofga init"
 }
 
 // savedError is a failure met after the profile was written.
