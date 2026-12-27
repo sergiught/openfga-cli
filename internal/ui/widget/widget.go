@@ -119,6 +119,15 @@ func Tab(name string, on bool) string {
 	return lipgloss.NewStyle().Foreground(style.Muted).Background(style.BgRaised).Padding(0, 2).Render(name)
 }
 
+// TightTab is a Tab with one cell either side of its name, for a strip that
+// would not fit otherwise.
+func TightTab(name string, on bool) string {
+	if on {
+		return style.Badge(name, style.Primary)
+	}
+	return lipgloss.NewStyle().Foreground(style.Muted).Background(style.BgRaised).Padding(0, 1).Render(name)
+}
+
 // ButtonRow puts buttons side by side, gap cells apart, on as many rows of w
 // cells as they need.
 func ButtonRow(bs []Button, w, gap int) string {

@@ -71,7 +71,7 @@ func TestLatencySparkMedian(t *testing.T) {
 	}{
 		{[]float64{48, 3, 12}, "median 12ms  max 48ms"},
 		{[]float64{2, 3, 48, 1}, "median 2.5ms  max 48ms"},
-		{[]float64{3, 3}, "median 3ms  max 3ms"},
+		{[]float64{3, 3}, "median 3.0ms  max 3.0ms"},
 	} {
 		if got := ansi.Strip(latencySpark(calls(tc.ms...), 60)); !strings.HasSuffix(got, tc.want) {
 			t.Errorf("%v: %q, want %q", tc.ms, got, tc.want)
