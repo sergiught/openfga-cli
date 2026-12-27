@@ -1426,6 +1426,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.wb.running = false
 		if msg.err != nil {
 			m.forgetSelect()
+			m.wb.selectFailed = false // a later run keeps the selection
 			m.status = "Could not run the tests: " + errStr(msg.err)
 			// The previous run's coverage is now stale; force the view off and
 			// reset its scroll so a failure doesn't keep rendering an old report.

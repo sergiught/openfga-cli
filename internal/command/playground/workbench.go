@@ -540,10 +540,13 @@ func wbTestsDir(ws *modeltest.Workspace) string {
 
 // openWorkbenchNewPrompt opens the filename prompt for creating a new test
 // file, resolving the target directory from the workspace manifest. No-op
-// (with a status hint) when there is no workspace to create a file in.
+// (with the next step to take) when there is no workspace to create a file in.
 func (m Model) openWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	if m.wb.workspace == nil {
-		return m, m.wbStatus(toast.Info, "no workspace to create a test file in")
+		if folderTestsOffered(m) {
+			return m, m.wbStatus(toast.Info, "Open this folder's tests first (press ↵).")
+		}
+		return m, m.wbStatus(toast.Info, "There is no test folder yet. ofga model test init makes one.")
 	}
 	m.wb.newPromptOpen = true
 	m.wb.newPromptInput, m.wb.newPromptErr = "", ""

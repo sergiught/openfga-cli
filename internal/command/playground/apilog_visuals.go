@@ -67,6 +67,3 @@ func millis(v float64) string {
 
 // maxColorJSON is the largest body that is coloured.
 const maxColorJSON = 256 << 10
-
-// colorJSON colours the tokens of s and changes nothing else.
-func colorJSON(s string) string { return viz.JSON(s) }

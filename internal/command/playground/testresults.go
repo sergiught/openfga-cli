@@ -274,6 +274,10 @@ func (m Model) testsEmptyIcon() string {
 // noTestsBody says what a test file is and how to get one. A test needs nothing
 // from the store, so a store without a model changes nothing here.
 func (m Model) noTestsBody() string {
+	// An open folder needs no commands, only its first file.
+	if m.wb.workspace != nil {
+		return m.emptyState(m.testsEmptyIcon(), "This folder has no test files yet.", "a adds one.")
+	}
 	w, _ := m.contentSize()
 	rows := [][2]string{{"ofga model test init", "makes a starter folder"}, {"ofga model test --playground", "opens it here"}}
 	var cmdW, wordW int

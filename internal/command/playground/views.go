@@ -66,7 +66,8 @@ func (m Model) viewString() string {
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
 	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
-		if m.section != secModel || m.modelCount() == "" {
+		// The Tests subtitle speaks of a workspace, so it waits for an open one.
+		if (m.section != secModel || m.modelCount() == "") && (m.section != secTestResults || m.wb.workspace != nil) {
 			sub := sectionSubtitles[m.section]
 			if m.section == secAssertions && m.mutationStatus == "" {
 				sub = assertionsSubtitle(len(m.assertions), sub)

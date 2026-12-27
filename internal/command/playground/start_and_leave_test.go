@@ -62,12 +62,13 @@ func TestAnUnansweredWriteIsNotSaidToHaveFailed(t *testing.T) {
 	assert.NotContains(t, toastText(m), "Could not apply")
 }
 
-// e still works while the write is on its way and loads the old model. What
-// comes back after the refusal is the text that was sent.
+// e still works while the write is on its way and opens the text that was sent,
+// which is what comes back after the refusal too.
 func TestOpeningTheEditorDuringTheWriteKeepsTheSentText(t *testing.T) {
 	for name, meanwhile := range map[string]func(t *testing.T, m Model) Model{
 		"looked and closed": func(t *testing.T, m Model) Model {
-			return keyed(t, m, "e", "esc", "esc")
+			// The text is not in the store yet, so leaving it asks again.
+			return keyed(t, m, "e", "esc", "y")
 		},
 		"typed and discarded": func(t *testing.T, m Model) Model {
 			m = typeKeys(keyed(t, m, "e"), "Go# other").(Model)
