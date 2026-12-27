@@ -538,8 +538,6 @@ type Model struct {
 	// graphWaits counts the waits for a layout, so that only the current one
 	// can put up its note. It outlives a store: a late timer must not match.
 	graphWaits int
-	// definition keeps the drawn definition between frames.
-	definition *definitionCache
 
 	// graph viewport spring scrolling: the clock's "graph" spring holds the
 	// animated (fractional) scroll offset and eases toward graphTarget.
@@ -794,7 +792,6 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		profile:       profile,
 		apiURL:        apiURL,
 		graphCache:    &fga.DiagramCache{},
-		definition:    &definitionCache{},
 		loading:       true,
 		pendingLoads:  initialPendingLoads(storeID),
 		// Generations start at 1, not 0: 0 is reserved as the "untagged"

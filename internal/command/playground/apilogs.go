@@ -256,7 +256,7 @@ func apiLogsPanel(m Model, w, h int) *shell.Panel {
 	}
 	return &shell.Panel{
 		Title: method + " " + short,
-		Head:  style.WrapID(apiLogDetailHeader(e, m.apiLogTab, w, h), w),
+		Head:  strings.TrimRight(style.WrapID(apiLogDetailHeader(e, m.apiLogTab, w, h), w), "\n") + "\n",
 		Body:  body,
 	}
 }

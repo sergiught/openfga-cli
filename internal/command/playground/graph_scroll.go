@@ -12,7 +12,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
-	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 const (
@@ -64,7 +63,7 @@ func (m *Model) graphAnimating() bool {
 // diagram (default) or the weighted graph (toggled with `v`). The diagram path
 // records card bounds for selection.
 func (m *Model) renderGraph() string {
-	m.graphDetailRows, m.graphWant = 0, nil
+	m.graphWant = nil
 	if m.graphStale {
 		m.graphBounds = nil
 		header := ""
@@ -88,7 +87,6 @@ func (m *Model) renderGraph() string {
 	out, bounds := m.graph.RenderDiagramCached(m.graphCache, opts)
 	m.graphBounds = bounds
 	body := m.pinGraphHeader(out)
-	m.fitGraphDetail()
 	pad := m.graphLead()
 	for i := range m.graphBounds {
 		m.graphBounds[i].Y += pad
@@ -115,71 +113,6 @@ func (m *Model) graphLead() int {
 		return min(max(0, m.graphTop-m.graphHeaderHeight()), room)
 	}
 	return room / 2
-}
-
-// fitGraphDetail takes rows off the bottom of the diagram for the selected
-// type's definition. The layout still uses the whole body height, so cards keep
-// their place as the selection moves.
-func (m *Model) fitGraphDetail() {
-	if m.graphDetailOf != m.graphSel {
-		m.graphDetailOf, m.graphDetailTop = m.graphSel, 0
-	}
-	if m.definitionShown() {
-		m.graphDetailRows = m.definitionHeight()
-	}
-	if m.graphDetailRows > 0 {
-		card, _ := m.cardBounds(m.graphSel)
-		avail, diagram := m.graphBodyHeight(), m.graphCache.Rows()
-		// One row stays blank between the diagram and the panel, and one under
-		// the panel: unless that row is what makes the diagram scroll, or what
-		// cuts the selected card.
-		blank := 1
-		left := avail - m.graphDetailRows - 1
-		if diagram < left || diagram > left && left > max(card.H, graphDetailMinGraph) {
-			blank = 2
-		}
-		m.graphVP.SetHeight(avail - m.graphDetailRows - blank)
-	}
-}
-
-// definitionShown is whether the selected type's definition is wanted under the
-// diagram. An open relation takes its place, so there is one panel at a time.
-func (m Model) definitionShown() bool { return m.cli.Config.DefinitionShown() && !m.rel.open }
-
-// definitionHeight is the rows the selected type's definition has under the
-// diagram, 0 with no room for it.
-func (m *Model) definitionHeight() int {
-	w, _ := m.sh.MainSize()
-	// The settled height: a frame of the card rise leaves cards out or a row
-	// low, and the panel must not move while it plays.
-	card, _ := m.cardBounds(m.graphSel)
-	lines, avail, diagram := len(m.graphDetail(w)), m.graphBodyHeight(), m.graphCache.Rows()
-	// Room for the longest definition keeps the panel's height, and so the
-	// cards, from moving with the selection.
-	if lines > 0 {
-		if longest := m.longestDefinition(w); avail-diagram-1 >= longest+definitionRows {
-			lines = max(lines, longest)
-		}
-	}
-	return graphDetailRows(lines, avail, diagram, card.H)
-}
-
-// toggleDefinition shows or hides the selected type's definition and remembers
-// the choice.
-func (m Model) toggleDefinition() (tea.Model, tea.Cmd) {
-	word := "closed"
-	if !m.definitionShown() {
-		if word = "open"; m.definitionHeight() == 0 {
-			return m, m.toasts.Push(toast.Info, "no room for the definition")
-		}
-	}
-	m.cli.Config.Definition = word
-	m.graphVP.SetContent(m.renderGraph())
-	m.uncoverGraphCard()
-	if err := m.saveConfig(); err != nil {
-		return m, m.configSaveErrCmd(err)
-	}
-	return m, nil
 }
 
 // uncoverGraphCard scrolls up just enough for the whole selected card to show,
@@ -293,7 +226,7 @@ func graphIsSmall(g fga.Graph) bool {
 // first with relations, and the weighted view carries no diagram state.
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
-	m.graphDetailOf, m.graphDetailTop, m.graphHeld, m.graphReveal = "", 0, false, graphPlace{}
+	m.graphHeld, m.graphReveal = false, graphPlace{}
 	m.costFrom = ""
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
@@ -353,7 +286,6 @@ func (m *Model) selectGraphCard(delta int) fga.CardBounds {
 		idx = n - 1
 	}
 	m.graphSel = m.graphBounds[idx].Type
-	m.rel.rel = "" // the other card's
 	m.graphVP.SetContent(m.renderGraph())
 	b, _ := m.cardBounds(m.graphSel)
 	m.revealGraphColumns(b)

@@ -325,9 +325,6 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	case h.ID == "scrollbar:tests":
 		m.dragTree(h.Y)
 		m.drag = &dragState{to: (*Model).dragTree, section: m.section, y: y - h.Y}
-	case h.ID == "scrollbar:definition":
-		m.dragDefinition(h.Y)
-		m.drag = &dragState{to: (*Model).dragDefinition, section: m.section, y: y - h.Y}
 	case h.ID == "scrollbar:editor":
 		m.dragEditor(h.Y)
 		m.drag = &dragState{to: func(m *Model, dy int) {

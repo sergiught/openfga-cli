@@ -100,15 +100,10 @@ type storeState struct {
 	// graphHeader is the active view's legend, split off the render and
 	// pinned above the graph viewport so scrolling never hides it.
 	graphHeader string
-	// graphDetailRows is the height of the definition under the diagram, 0
-	// with none; graphDetailTop is its first line in view, and graphDetailOf
-	// the type that was scrolled.
-	graphDetailRows, graphDetailTop int
 	// graphTop is the pane row the diagram starts on while graphHeld, which is
 	// from a new layout of a large model until the next model or window size.
-	graphTop      int
-	graphHeld     bool
-	graphDetailOf string
+	graphTop  int
+	graphHeld bool
 	// graphStale says the model on hand is not laid out yet: that waits for the
 	// Model section to show it. graphLaying is the layout under way off the
 	// loop, zero for none.

@@ -71,26 +71,6 @@ func TestTheNextTypeIsInThePaletteWhileOneIsSelected(t *testing.T) {
 	assert.NotEqual(t, was, nm.(Model).graphSel)
 }
 
-func TestScrollingTheDefinitionIsHintedOnlyWhenItScrolls(t *testing.T) {
-	m := openWithDefinition(t, "github", 150, 42).(Model)
-	hinted := func(m Model) bool { return strings.Contains(strings.Join(m.actionHints(), "|"), "J/K") }
-	assert.False(t, hinted(m), "no type is selected")
-
-	long := false
-	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}} {
-		m = sized(t, m, size[0], size[1])
-		for range len(m.graph.Types) {
-			m = press(t, m, "tab")
-			m.View()
-			w, _ := m.sh.MainSize()
-			scrolls := m.graphDetailRows > 0 && len(m.graphDetail(w)) > m.graphDetailRows-2
-			assert.Equal(t, scrolls, hinted(m), "%s at %v", m.graphSel, size)
-			long = long || scrolls
-		}
-	}
-	require.True(t, long, "no sample definition is long enough to scroll")
-}
-
 func TestTheEditorHasApplyAndClose(t *testing.T) {
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
 		m := editorOn(t, numberedModel(8), size[0], size[1])
@@ -203,11 +183,9 @@ func TestADragThatPicksNoCardSelectsNothing(t *testing.T) {
 }
 
 func TestTheDefinitionIsDrawnAgainAfterAThemeChange(t *testing.T) {
-	m := press(t, openSampleWithDSL(t, "github", 150, 42).(Model), "tab")
-	w, _ := m.sh.MainSize()
-	before := strings.Join(m.graphDetail(w), "\n")
-	require.NotEmpty(t, before)
+	m := definitionOpen(t, 150, 42)
+	before := m.sidePanel().Body
 	useTheme(t, "dracula")
 	m.redraw()
-	assert.NotEqual(t, before, strings.Join(m.graphDetail(w), "\n"))
+	assert.NotEqual(t, before, m.sidePanel().Body)
 }

@@ -260,8 +260,10 @@ var onOnePage = map[string]struct {
 	"API Logs":       {[2]int{150, 42}, []string{`"wheel" (scroll list or body)`}},
 	// The model graph opens at its right end here: pan is listed, for the way
 	// back, and there is nothing further right.
-	"Model":          {[2]int{40, 12}, []string{`"right" (pan)`, `"l" (pan)`}},
-	"benchmark idle": {[2]int{40, 12}, []string{`"right" (pan)`, `"l" (pan)`}},
+	"Model": {[2]int{40, 12}, []string{`"right" (pan)`, `"l" (pan)`}},
+	// It opens the question with the keys in its fields, which counts as typing.
+	"definition open": {[2]int{40, 12}, []string{`"c" (check the open relation)`}},
+	"benchmark idle":  {[2]int{40, 12}, []string{`"right" (pan)`, `"l" (pan)`}},
 }
 
 // stillDead are the dead keys of a state, without the movement keys of a page.

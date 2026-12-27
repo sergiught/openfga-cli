@@ -162,21 +162,12 @@ func TestTheOtherKeysStillWorkOnceItIsClosed(t *testing.T) {
 	m := pressAll(t, githubOpen(t, 141, 38), "enter", "esc")
 	assert.NotEqual(t, m.graphVP.View(), press(t, m, "E").graphVP.View())
 	assert.NotEqual(t, m.graphFocusEdges, press(t, m, "a").graphFocusEdges)
-	assert.Contains(t, seen(press(t, m, "d")), "▾ hide")
+	assert.Contains(t, seen(press(t, m, "d")), "Explanation")
 	assert.Equal(t, 1, press(t, m, "v").graphView)
 	assert.True(t, press(t, m, "m").modelPicking)
 	mm := m
 	mm.storeID, mm.modelDSL = "s", "model\n  schema 1.1\ntype user\n"
 	assert.NotEqual(t, seen(m), seen(press(t, mm, "o")))
-}
-
-func TestTheDefinitionTakesThePanelsPlace(t *testing.T) {
-	m := pressAll(t, githubOpen(t, 141, 38), "enter", "down", "d")
-	assert.Contains(t, seen(m), "▾ hide")
-	assert.NotContains(t, seen(m), "╱╱╱ ×")
-	m = press(t, m, "enter")
-	assert.Contains(t, seen(m), "repo#admin ╱")
-	assert.NotContains(t, seen(m), "▾ hide")
 }
 
 func TestTheCostViewClosesThePanel(t *testing.T) {

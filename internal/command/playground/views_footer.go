@@ -314,7 +314,7 @@ func (m Model) restKeys() []string {
 		if len(m.leads()) > 0 {
 			keys = append(keys, "→ look inside")
 		}
-		keys = append(append(keys, back...), "tab next type", m.hintOf("/"))
+		keys = append(append(keys, back...), "tab next type", m.hintOf("d"), m.hintOf("/"))
 		keys = append(keys, m.panelHints()...)
 		return append(keys, "esc close")
 	case m.detailShown():

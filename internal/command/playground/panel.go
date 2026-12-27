@@ -4,7 +4,9 @@ package playground
 // list in a wide window, over it in a narrow one.
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -153,6 +155,25 @@ func textPanel(title, card string, w int) *shell.Panel {
 	return &shell.Panel{Title: title, Body: style.WrapID(card, w)}
 }
 
+// followPanelItem puts a panel that is about something else now at its top.
+func (m *Model) followPanelItem() {
+	item := m.panelItem()
+	if item == m.panelFor {
+		return
+	}
+	was := m.panelFor
+	m.panelFor = item
+	if !m.relationOpen() || !m.cli.Config.DefinitionShown() {
+		m.panelOff = 0
+		return
+	}
+	// The definition of a type stays where it is while its relations are walked.
+	if !strings.HasPrefix(was, m.definitionItem()) {
+		m.panelOff = 0
+	}
+	m.revealDefinition()
+}
+
 // panelItem names what the panel is about, so another item starts at its top
 // and a refresh of the same one stays put.
 func (m Model) panelItem() string {
@@ -172,6 +193,10 @@ func (m Model) panelItem() string {
 		item = strconv.Itoa(m.opt.cursor)
 		if m.relationOpen() {
 			item = m.graphSel + "#" + m.rel.rel
+			if m.cli.Config.DefinitionShown() {
+				w, h := m.panelSize()
+				item = fmt.Sprintf("%s%s %dx%d", m.definitionItem(), m.rel.rel, w, h)
+			}
 		}
 	case secTuples:
 		if k, ok := m.selectedTuple(); ok {

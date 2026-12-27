@@ -822,7 +822,7 @@ func cardOf(t *testing.T, m Model, typ string) string {
 }
 
 func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
-	m := openWithDefinition(t, "github", 150, 42).(Model)
+	m := openSampleWithDSL(t, "github", 150, 42).(Model)
 	org := cardOf(t, m, "organization")
 	require.Contains(t, regionIDs(m), org)
 
@@ -841,7 +841,6 @@ func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
 	m = pressAt(t, m, x, y)
 	assert.Equal(t, "organization", m.graphSel)
 	assert.Equal(t, compact, m.graphExpanded["organization"])
-	assert.Contains(t, belowDiagram(m), "type organization")
 
 	// A drag from the selected card pans and leaves it as it is.
 	m = feed(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})

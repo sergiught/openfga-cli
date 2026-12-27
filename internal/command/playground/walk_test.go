@@ -125,7 +125,7 @@ func walkStates(t *testing.T) map[string]walkState {
 	}
 	more := map[string]walkState{
 		// Model
-		"definition open": on(walkData, secModel, keys("tab", "d")),
+		"definition open": on(walkData, secModel, keys("d")),
 
 		// Changes
 		"changes entry open": on(walkData, secChanges, keys("enter")),

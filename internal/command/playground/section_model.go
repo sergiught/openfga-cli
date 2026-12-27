@@ -55,9 +55,6 @@ func modelBody(m Model, w, h int) (body string) {
 		if m.graphHeader != "" {
 			body = m.graphHeader + "\n\n" + body
 		}
-		if m.graphDetailRows > 0 {
-			body += "\n\n" + m.definitionPanel(w)
-		}
 	}
 	return body
 }
@@ -188,12 +185,10 @@ func modelWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 		}
 	case m.opt.view != optNone && (h.ID == "scroll:opt" || h.ID == "scrollbar:opt"):
 		m.scrollOpt(rows)
-	case kind == "list" || kind == "scrollbar" && h.ID != "scrollbar:definition":
+	case kind == "list" || kind == "scrollbar":
 		return m, nil, false
 	case h.ID == "scroll:graph":
 		return handled(m.scrollGraph(rows))
-	case h.ID == "scroll:definition" || h.ID == "scrollbar:definition":
-		m.scrollDefinition(rows)
 	default:
 		return m, nil, false
 	}
@@ -295,7 +290,7 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 		switch {
 		case typ == m.graphSel:
 		case !m.rel.open:
-			m.graphSel, m.rel.rel = typ, ""
+			m.graphSel = typ
 			m.graphVP.SetContent(m.renderGraph())
 			m.uncoverGraphCard()
 			if m.hasRelations(typ) {
@@ -336,7 +331,7 @@ func modelActions() []action {
 		{key: "enter", label: "open", name: "Open a relation", words: "card relation panel", help: [2]string{"↵", "open a relation"}, when: func(m Model) bool {
 			return typeSelected(m) && m.hasRelations(m.graphSel) && !m.rel.open
 		}},
-		{help: [2]string{"→ / ←", "look inside the open relation / back to its card"}, when: Model.relationOpen},
+		{help: [2]string{"→ / ←", "look inside the open relation / back to its card"}, when: func(m Model) bool { return m.relationOpen() && !m.cli.Config.DefinitionShown() }},
 		{help: [2]string{"↵", "go where the chosen row leads"}, when: func(m Model) bool { return m.relationOpen() && m.rel.inside }},
 		{help: [2]string{"⌫", "back to the relation followed from"}, when: func(m Model) bool { return m.relationOpen() && len(m.rel.back) > 0 }},
 		{key: "c", label: "check", title: "Check", name: "Check the open relation", words: "query allowed", quiet: true, at: inPanel, main: true, help: [2]string{"c", "check the open relation"}, when: Model.relationOpen},
@@ -345,10 +340,9 @@ func modelActions() []action {
 		{key: "tab", label: "next type", name: "Select the next type", words: "card move", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: typeSelected},
 		{key: "/", label: "find", name: "Find a type or relation", words: "search go to card", help: [2]string{"/", "find a type or relation"}, panelKey: true, when: func(m Model) bool { return viewShown(m, 0) }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && !m.rel.open }},
-		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
-		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && !m.definitionShown() }},
-		{key: "d", label: "hide definition", name: "Hide the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && m.definitionShown() }},
-		{shown: "J/K", label: "scroll definition", help: [2]string{"J/K", "scroll the definition"}, panelKey: true, when: definitionScrolls},
+		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: func(m Model) bool { return typeSelected(m) && !m.graphCovered() }},
+		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show the type's definition"}, panelKey: true, when: definitionOffered},
+		{key: "d", label: "explanation", name: "Explain the relation", words: "definition panel", help: [2]string{"d", "explain the relation"}, panelKey: true, when: func(m Model) bool { return m.relationOpen() && m.cli.Config.DefinitionShown() }},
 		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
 		{key: "e", label: "edit", quiet: true, name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL; :help in it lists its keys"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded && !noModelYet(m) }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded && !noModelYet(m) }},
 		{key: "e", label: "write a model", title: "Write a model", name: "Write a model", words: "edit dsl new first", help: [2]string{"e", "write a model; :help in the editor lists its keys"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && noModelYet(m) }, anywhere: func(m Model) bool { return hasStore(m) && noModelYet(m) }},
@@ -441,17 +435,13 @@ func viewShown(m Model, view int) bool {
 	return modelScreen(m) && m.graphView == view && len(m.graph.Types) > 0
 }
 
-// definitionFits is whether there is a definition to show and room for it.
-func definitionFits(m Model) bool { return typeSelected(m) && m.definitionHeight() > 0 }
-
-// definitionScrolls is whether the panel under the diagram holds less than all
-// of the definition.
-func definitionScrolls(m Model) bool {
-	if !diagram(m) || m.graphDetailRows == 0 {
-		return false
+// definitionOffered is whether d leads to a type's definition. In the cost view
+// it goes back to the diagram for it.
+func definitionOffered(m Model) bool {
+	if viewShown(m, 1) {
+		return true
 	}
-	w, _ := m.sh.MainSize()
-	return len(m.graphDetail(w)) > m.graphDetailRows-2
+	return typeSelected(m) && m.hasRelations(m.graphSel) && (!m.relationOpen() || !m.cli.Config.DefinitionShown())
 }
 
 // dropTyped ends a command half typed in the editor, so that pressing a button
@@ -490,7 +480,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// what is hidden. (space is review's accept key, handled above; in bench
 		// it reaches here.)
 		switch key {
-		case "e", "m", "r", "y", "d", "J", "K", "left", "right", "h", "l", "b", "f", "space",
+		case "e", "m", "r", "y", "d", "left", "right", "h", "l", "b", "f", "space",
 			"shift+left", "shift+right", "shift+up", "shift+down":
 			return handled(m, nil)
 		}
@@ -552,17 +542,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				return handled(m.writeOnRelation())
 			}
 		case "d":
-			// The definition takes the panel's place, and ↵ comes back to this relation.
-			if m.definitionHeight() > 0 {
-				rel := m.rel.rel
-				cmd = m.closeRelation()
-				m.rel.rel = rel
-				if m.definitionShown() {
-					return handled(m, cmd)
-				}
-			}
-			nm, toggle := m.toggleDefinition()
-			return handled(nm, tea.Batch(cmd, toggle))
+			cmd = m.showDefinition(!m.cli.Config.DefinitionShown())
 		default:
 			return graphKeys(m, msg)
 		}
@@ -722,21 +702,19 @@ func graphKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.toggleGraphAll()
 		return handled(m, nil)
 	case "d":
-		if m.graphView != 0 || m.graphSel == "" {
+		if len(m.graph.Types) == 0 {
 			return handled(m, nil)
 		}
-		return handled(m.toggleDefinition())
-	case "J", "K":
-		// The definition under the diagram, for a keyboard without a wheel.
-		if m.graphView != 0 || m.graphDetailRows == 0 {
-			return handled(m, nil)
+		if m.graphView == 1 { // the panel stands beside the diagram
+			nm, back, _ := graphKeys(m, tea.KeyPressMsg{Code: 'v', Text: "v"})
+			m = nm.(Model)
+			if m.graphView == 1 { // asked about unwritten changes first
+				return handled(m, back)
+			}
+			return handled(m, tea.Batch(back, m.openDefinition()))
 		}
-		step := wheelRows
-		if key == "K" {
-			step = -step
-		}
-		m.scrollDefinition(step)
-		return handled(m, nil)
+		cmd := m.openDefinition()
+		return handled(m, cmd)
 	case "up", "k", "shift+up":
 		return handled(m.scrollGraph(-graphLineStep))
 	case "down", "j", "shift+down":

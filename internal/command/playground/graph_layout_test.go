@@ -192,7 +192,7 @@ func TestGraphIsLaidOutNoMoreThanItMust(t *testing.T) {
 }
 
 func TestCostViewShowsWhatIsAroundItsFirstCard(t *testing.T) {
-	m := openWithDefinition(t, "github", 150, 24).(Model)
+	m := openSampleWithDSL(t, "github", 150, 24).(Model)
 	m = feed(t, m, key("v"))
 	require.Equal(t, 1, m.graphView)
 	b, h := m.graphCache.CostFirst(), m.graphVP.Height()
@@ -207,7 +207,7 @@ func TestCostViewShowsWhatIsAroundItsFirstCard(t *testing.T) {
 // opens or shuts the card itself.
 func TestAPressOnACardNeverShutsIt(t *testing.T) {
 	for _, open := range []bool{false, true} {
-		m := openWithDefinition(t, "github", 150, 42).(Model)
+		m := openSampleWithDSL(t, "github", 150, 42).(Model)
 		m.graphExpanded["organization"] = open
 		m.graphVP.SetContent(m.renderGraph())
 		require.NotEqual(t, "organization", m.graphSel)

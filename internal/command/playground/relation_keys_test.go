@@ -9,25 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestADefinitionKeptOnShowComesBackWhenTheRelationCloses(t *testing.T) {
-	m := openWithDefinition(t, "github", 160, 45).(Model)
-	require.Positive(t, m.graphDetailRows)
-
-	m = press(t, m, "enter")
-	require.True(t, m.relationOpen())
-	assert.Zero(t, m.graphDetailRows, "one panel at a time")
-	assert.Equal(t, "open", m.cli.Config.Definition, "opening a relation changed the setting")
-
-	closed := press(t, m, "esc")
-	assert.False(t, closed.rel.open)
-	assert.Positive(t, closed.graphDetailRows)
-
-	m = press(t, m, "d")
-	assert.False(t, m.rel.open, "d swaps the relation for the definition")
-	assert.Positive(t, m.graphDetailRows)
-	assert.Equal(t, "open", m.cli.Config.Definition)
-}
-
 // An arrow with nowhere to go is no new way in: ⌫ still goes back.
 func TestStandingStillKeepsTheWayBack(t *testing.T) {
 	m := pressAll(t, readerOpen(t, 141, 38), "right", "enter", "left")

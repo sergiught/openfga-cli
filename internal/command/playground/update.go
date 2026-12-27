@@ -100,9 +100,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m2.section != before.section {
 		m2.drag = nil
 	}
-	if item := m2.panelItem(); item != m2.panelFor {
-		m2.panelFor, m2.panelOff = item, 0
-	}
+	m2.followPanelItem()
 	tc := m2.playTransitions(before)
 	lay := m2.showGraph()
 	return m2, tea.Batch(cmd, tc, lay, resume, m2.syncAmbient(before.dialogOpen, wasEnabled))

@@ -155,9 +155,11 @@ A `DENIED` check says why in a sentence, worked out from the model and the loade
 
 <span id="model-panel"></span>
 
-**Model.** A small model opens with its relations when they fit across the window; otherwise the diagram opens with names only. `d` shows the selected type's definition under the diagram when there is room, and `J`/`K` scroll a long one. `d` again, or a click on `▾ hide`, puts it away. Your choice is saved (the [`definition`](../configuration/#tui-model-definition) key). The title row has the **Edit** button. The status row has the keys to switch, optimize and show the cost of the model, and the command palette has everything else, such as the benchmark.
+**Model.** A small model opens with its relations when they fit across the window; otherwise the diagram opens with names only. The title row has the **Edit** button. The status row has the keys to switch, optimize and show the cost of the model, and the command palette has everything else, such as the benchmark.
 
-`enter`, or a second click on a card, opens a panel beside the diagram (over it in a narrow window) that explains one relation: what a check of it costs, what a tuple can give it to, which other relations bring it, what takes it away, and what uses it. The lines that lead to it light up in the diagram. `↑` `↓` walk through the relations and `tab` goes to the next type. `→` steps into the panel, where `enter` goes to the relation under the cursor and `⌫` comes back. `c` asks a check about the relation, and `w` writes a tuple on it when a tuple can name it. `esc` closes the panel, and `d` shows the type's definition in its place.
+`enter`, or a second click on a card, opens a panel beside the diagram (over it in a narrow window) that explains one relation: what a check of it costs, what a tuple can give it to, which other relations bring it, what takes it away, and what uses it. The lines that lead to it light up in the diagram. `↑` `↓` walk through the relations and `tab` goes to the next type. `→` steps into the panel, where `enter` goes to the relation under the cursor and `⌫` comes back. `c` asks a check about the relation, and `w` writes a tuple on it when a tuple can name it. `esc` closes the panel.
+
+The panel has two tabs. **Explanation** is the one above, and **Definition** shows the whole definition of the type with the open relation marked. `d`, or a click on a tab, switches between them, and `d` with the panel closed opens it on **Definition**. The tab stays while you walk through the relations, and the app remembers it for next time (the [`definition`](../configuration/#tui-model-definition) key).
 
 `/` in the diagram finds a type or a relation by name: type a few letters and press `enter`. From any other section, `ctrl+k` finds them too.
 
@@ -230,11 +232,10 @@ The details have **Check**, **Copy** and **Delete** buttons. In them, the select
 | `pgup`/`pgdn`, `b`/`f`, `space` | Model → relation panel | Scroll the panel |
 | `c` | Model → relation panel | Check the relation in Tuple Queries |
 | `w` | Model → relation panel | Write a tuple on the relation, when a tuple can name it |
-| `d` | Model → relation panel | Show the type's definition in its place |
+| `d` | Model → relation panel | Switch between the explanation and the type's definition |
 | `esc` | Model → relation panel | Close the panel |
 | `y` | Model | Copy the model's ID (with the switcher open, the highlighted one) |
-| `d` | Model | Show or hide the type's definition |
-| `J` `K` | Model | Scroll the type's definition |
+| `d` | Model | Open the panel on the type's definition |
 | `a` | Model | Show every edge, or only the selected card's (large models start with only the selected card's) |
 | `B` | Model | Benchmark the model on made-up data |
 | `o` | Model | Review the optimizer's safe rewrites |
@@ -351,7 +352,7 @@ The details have **Check**, **Copy** and **Delete** buttons. In them, the select
 | click the command bar | Global | Open the command palette |
 | click `«` / `»` | Sidebar | Close or open the sidebar |
 | click `×` | Details, relation panel | Put them away |
-| click `▾ hide` | Model | Hide the type's definition |
+| click a tab | Model → relation panel | Show the explanation or the type's definition |
 | drag a scrollbar | Lists, details | Scroll |
 | drag | Model | Move around the diagram |
 | click a query mode chip, or `‹` `›` | Tuple Queries | Switch query mode; `‹` goes back and `›` on |

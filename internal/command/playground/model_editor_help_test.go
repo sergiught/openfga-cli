@@ -128,15 +128,14 @@ func TestTheFooterSaysHowToGetBackInNormalMode(t *testing.T) {
 	assert.NotContains(t, foot(m), "esc close")
 }
 
-// The rule a card cuts is read in full in the panel under the diagram.
+// The rule a card cuts is read in full in the panel's Definition tab.
 func TestALongRuleWrapsInThePanel(t *testing.T) {
-	m := openWithDefinition(t, "github", 80, 24).(Model)
-	for m.graphSel != "repo" {
-		m = press(t, m, "tab")
-	}
-	lines := m.graphDetail(60)
-	for _, l := range lines {
-		assert.LessOrEqual(t, ansi.StringWidth(l), 60, "%q", ansi.Strip(l))
+	m := definitionOpen(t, 80, 24)
+	_, rows := m.relationSheetAt(60)
+	var lines []string
+	for _, r := range rows {
+		assert.LessOrEqual(t, ansi.StringWidth(r.text), 60, "%q", ansi.Strip(r.text))
+		lines = append(lines, r.text)
 	}
 	assert.Contains(t, words(strings.Join(lines, "\n")),
 		"define reader: [user, team#member] or triager or repo_reader from owner")

@@ -13,7 +13,9 @@ import (
 	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -77,8 +79,80 @@ func (m Model) relationSheetAt(w int) (*shell.Panel, []panelRow) {
 	if m.rel.inside {
 		at = m.rel.at
 	}
-	p := &shell.Panel{Title: safeText(e.Type) + "#" + safeText(e.Relation), Foot: m.panelButtons()}
+	p := &shell.Panel{Title: safeText(e.Type) + "#" + safeText(e.Relation), Head: m.relationTabs(), Foot: m.panelButtons()}
+	if m.cli.Config.DefinitionShown() {
+		lines, _, _ := m.definitionRows(w)
+		rows := make([]panelRow, len(lines))
+		for i, l := range lines {
+			rows[i].text = l
+		}
+		return p, rows
+	}
 	return p, relationRows(e, w, m.sh.PanelRows(p), at)
+}
+
+// relationTabs is the names of the panel's two tabs with a line under the open
+// one. A press on the other is its key.
+func (m Model) relationTabs() string {
+	const explanation, definition, gap = "Explanation", "Definition", "   "
+	rule := "─"
+	if icons.Current() == icons.ModeOff {
+		rule = "-"
+	}
+	line := func(name string) string { return paint(style.Primary, strings.Repeat(rule, len(name))) }
+	other := func(name string) string { return hit.Mark("key:d", style.Subtitle.Render(name)) }
+	if m.cli.Config.DefinitionShown() {
+		return other(explanation) + gap + style.Title.Render(definition) + "\n" +
+			strings.Repeat(" ", len(explanation+gap)) + line(definition)
+	}
+	return style.Title.Render(explanation) + gap + other(definition) + "\n" + line(explanation)
+}
+
+// showDefinition turns the panel to its Definition tab, or back to the
+// explanation, and remembers which.
+func (m *Model) showDefinition(on bool) tea.Cmd {
+	if m.cli.Config.DefinitionShown() == on {
+		return nil
+	}
+	m.cli.Config.Definition = "closed"
+	if on {
+		m.cli.Config.Definition = "open"
+		m.rel.inside = false // it has no rows to choose from
+	}
+	if err := m.saveConfig(); err != nil {
+		return m.configSaveErrCmd(err)
+	}
+	return nil
+}
+
+// openDefinition opens the selected card's panel on its Definition tab.
+func (m *Model) openDefinition() tea.Cmd {
+	cmd := m.openCard(m.graphSel)
+	if !m.rel.open {
+		return cmd
+	}
+	return tea.Batch(cmd, m.showDefinition(true))
+}
+
+// definitionItem begins the panelItem of the open type's definition. No name in
+// a model has a space.
+func (m Model) definitionItem() string { return m.graphSel + " definition " }
+
+// revealDefinition scrolls the panel so that the open relation's define line
+// shows, and with the first of them the head of the type.
+func (m *Model) revealDefinition() {
+	p := m.sidePanel()
+	if p == nil {
+		return
+	}
+	w, _ := m.panelSize()
+	_, first, end := m.definitionRows(w)
+	top := first
+	if first <= 2 {
+		top = 0
+	}
+	off := max(min(p.Scroll, top), end-m.sh.PanelRows(p))
+	m.panelOff = max(0, min(off, first))
 }
 
 // relationPage is relationSheetAt at the width the panel has.
@@ -124,9 +198,7 @@ func (m *Model) chooseLead(delta int) {
 func (m *Model) revealLead() {
 	// The panel is another relation's until Update has seen it: without this it
 	// would go back to its top.
-	if item := m.panelItem(); item != m.panelFor {
-		m.panelFor, m.panelOff = item, 0
-	}
+	m.followPanelItem()
 	p := m.sidePanel()
 	if p == nil || !m.rel.inside {
 		return
@@ -222,8 +294,7 @@ func factAt(facts []fga.Fact, rel string) int {
 	return slices.IndexFunc(facts, func(f fga.Fact) bool { return f.Name == rel })
 }
 
-// openCard is ↵ or a click on a card: the panel on its first relation, or, on the
-// selected card, on the one that the definition took the place of. A type
+// openCard is ↵ or a click on a card: the panel on its first relation. A type
 // without relations says so.
 func (m *Model) openCard(typ string) tea.Cmd {
 	// The card of the open relation: there is nothing to open, and nowhere the
@@ -236,11 +307,7 @@ func (m *Model) openCard(typ string) tea.Cmd {
 		m.status = safeText(typ) + " has no relations."
 		return m.toasts.PushKeyed(toast.Named, toast.Info, m.status)
 	}
-	i := 0
-	if typ == m.graphSel {
-		i = max(0, factAt(facts, m.rel.rel))
-	}
-	return m.openRelation(typ, facts[i].Name)
+	return m.openRelation(typ, facts[0].Name)
 }
 
 // openRelation selects typ's card and explains rel beside the graph. The one

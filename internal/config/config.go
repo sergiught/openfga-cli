@@ -283,8 +283,8 @@ func (c *Config) SidebarMode() string {
 	return ""
 }
 
-// DefinitionShown is whether the playground shows the selected type's definition
-// under the model's diagram.
+// DefinitionShown is whether the playground's relation panel shows the type's
+// definition, not the explanation of the relation.
 func (c *Config) DefinitionShown() bool { return c.Definition == "open" }
 
 // resolvePath computes the config file path: an explicit OPENFGA_CONFIG wins,

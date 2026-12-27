@@ -128,14 +128,13 @@ func (s *Shell) panelFoot(p *Panel) []string {
 	return rows[:min(len(rows), h-len(s.panelHead(p))-1)]
 }
 
-// panelHead is the rows of p that stay, with a blank under them, cut so that one
-// row of content is left.
+// panelHead is the rows of p that stay, cut so that one row of content is left.
 func (s *Shell) panelHead(p *Panel) []string {
 	if p == nil || p.Head == "" {
 		return nil
 	}
 	_, h := s.PanelSize()
-	rows := strings.Split(strings.TrimRight(p.Head, "\n")+"\n", "\n")
+	rows := strings.Split(p.Head, "\n")
 	return rows[:min(len(rows), h-1)]
 }
 
