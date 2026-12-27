@@ -824,10 +824,10 @@ func TestHiddenTitleBarGivesItsRowToTheItems(t *testing.T) {
 }
 
 // A filter that matches nothing says so on the first row.
-func TestHiddenTitleBarSaysNoItemsOnTheFirstRow(t *testing.T) {
+func TestHiddenTitleBarSaysNoMatchOnTheFirstRow(t *testing.T) {
 	l := headless(40, 10, 3)
 	typeInto(l, "/zzz")
-	if row := strings.Split(ansi.Strip(l.View()), "\n")[0]; !strings.Contains(row, "No items.") {
+	if row := strings.Split(ansi.Strip(l.View()), "\n")[0]; !strings.Contains(row, "Nothing matches") {
 		t.Errorf("first row = %q", row)
 	}
 }

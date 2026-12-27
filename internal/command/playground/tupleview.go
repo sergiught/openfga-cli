@@ -195,7 +195,8 @@ func (m Model) stampLines(head string, t time.Time, indent, w int) []string {
 // edge which relation.
 func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 	faint := func(s string) string { return viz.Fg(style.Faintc, s) }
-	out := []string{ansi.Truncate(faint(objectHeading+" ")+viz.Fg(style.TupleObject, safeText(key.Object)), w, "…")}
+	object := style.CutMiddle(safeText(key.Object), max(w-lipgloss.Width(objectHeading)-1, 1))
+	out := []string{ansi.Truncate(faint(objectHeading+" ")+viz.Fg(style.TupleObject, object), w, "…")}
 	res := m.objects[key.Object]
 	switch {
 	case res == nil:
@@ -212,8 +213,8 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 	}
 	for _, t := range others {
 		// Users give way before relations, down to half of the row.
-		rel := ansi.Truncate(safeText(t.Key.Relation), w/2, "…")
-		user := ansi.Truncate(safeText(t.Key.User), max(w-lipgloss.Width(rel)-2, 1), "…")
+		rel := style.CutMiddle(safeText(t.Key.Relation), w/2)
+		user := style.CutMiddle(safeText(t.Key.User), max(w-lipgloss.Width(rel)-2, 1))
 		gap := strings.Repeat(" ", max(w-lipgloss.Width(user)-lipgloss.Width(rel), 1))
 		out = append(out, m.tupleLink(t.Key, viz.Fg(style.TupleUser, user)+gap+viz.Fg(style.TupleRelation, rel)))
 	}

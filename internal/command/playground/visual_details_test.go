@@ -256,7 +256,7 @@ func TestEmptyModelPickerSaysNoMatch(t *testing.T) {
 		}
 	}
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "No items.") {
+	if !strings.Contains(view, `Nothing matches "zzzz".`) {
 		t.Fatalf("empty picker is blank:\n%s", view)
 	}
 }

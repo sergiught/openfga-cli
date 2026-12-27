@@ -171,7 +171,7 @@ func TestTupleNamesItsPartsCentred(t *testing.T) {
 // A relation too long for the pane is cut.
 func TestTupleCutsALongRelation(t *testing.T) {
 	out := ansi.Strip(Tuple(TupleRef{User: "u:a", Relation: strings.Repeat("r", 60), Object: "d:1"}, 24))
-	if !strings.Contains(out, "\n"+strings.Repeat("r", 23)+"…\n") {
+	if !strings.Contains(out, "\n"+strings.Repeat("r", 12)+"…"+strings.Repeat("r", 11)+"\n") {
 		t.Errorf("long relation:\n%s", out)
 	}
 }

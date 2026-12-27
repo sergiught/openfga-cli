@@ -379,15 +379,6 @@ func (m Model) emptyState(icon, title, hint string) string {
 	return shell.EmptyState(icon, title, hint, w, h)
 }
 
-// findHidesAllHint explains an empty pane that holds rows: the "/" filter is
-// hiding them. The section's heading names the applied term, but this
-// branch replaces the list entirely, so the pane would otherwise be blank.
-func findHidesAllHint(rows int) string {
-	// Lead with the remedy: at 80 columns the other order clipped exactly the
-	// half that says what to do, which is what shortened the sibling hint above.
-	return "esc clear filter (hiding " + plural(rows, "row") + ")"
-}
-
 // topBar is where the playground is, the profile, the store and the model, and
 // its connection.
 func (m Model) topBar() shell.TopBar {

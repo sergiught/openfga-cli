@@ -51,7 +51,7 @@ func Tuple(t TupleRef, w int) string {
 		// Both cards are as wide as the widest part.
 		full := min(max(li+4, ri+4, relW, sideFrom), max(w, 5))
 		out := append([]string{centred(name(userName), full)}, card(t.User, style.TupleUser, full-4)...)
-		for _, row := range []string{Fg(style.Green, bar()), ansi.Truncate(rel, full, "…"), Fg(style.Green, head("▼", "v"))} {
+		for _, row := range []string{Fg(style.Green, bar()), style.CutMiddle(rel, full), Fg(style.Green, head("▼", "v"))} {
 			out = append(out, centred(row, full))
 		}
 		out = append(out, card(t.Object, style.TupleObject, full-4)...)
@@ -112,12 +112,13 @@ func bar() string { return head("│", "|") }
 // centred pads s on both sides to w cells.
 func centred(s string, w int) string { return lipgloss.PlaceHorizontal(w, lipgloss.Center, s) }
 
-// card boxes an id, centred in inner cells and cut when it is longer.
+// card boxes an id, centred in inner cells and cut in its middle when it is
+// longer.
 func card(id string, c color.Color, inner int) []string {
 	edge := Fg(c, "│")
 	return []string{
 		Fg(c, "╭"+strings.Repeat("─", inner+2)+"╮"),
-		edge + " " + centred(Bold(c, ansi.Truncate(id, inner, "…")), inner) + " " + edge,
+		edge + " " + centred(Bold(c, style.CutMiddle(id, inner)), inner) + " " + edge,
 		Fg(c, "╰"+strings.Repeat("─", inner+2)+"╯"),
 	}
 }

@@ -60,8 +60,6 @@ func tuplesBody(m Model, w, _ int) (body string) {
 			keys = "enter, then f"
 		}
 		body = style.Faint.Render(ansi.Wordwrap("Not in the first "+itoa(len(m.tuples))+": "+keys+" asks the server", w, ""))
-	case len(m.tuplesList.Model.VisibleItems()) == 0 && !m.tuplesList.SettingFilter():
-		body = style.Faint.Render(findHidesAllHint(len(m.tuples)))
 	default:
 		body = m.tuplesList.View()
 	}

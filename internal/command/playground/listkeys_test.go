@@ -82,12 +82,6 @@ func TestEscClearsAppliedFilterBeforeLeavingPanel(t *testing.T) {
 	}
 }
 
-func TestFindHidesAllHintNamesEsc(t *testing.T) {
-	if got := findHidesAllHint(3); got != "esc clear filter (hiding 3 rows)" {
-		t.Fatalf("hint = %q", got)
-	}
-}
-
 // K-M12: Tests and API Logs lists page and jump.
 func TestTestsTreePagesAndJumps(t *testing.T) {
 	configtest.Isolate(t)
