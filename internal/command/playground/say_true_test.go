@@ -116,6 +116,10 @@ func TestHelpGroupsShareColumns(t *testing.T) {
 			// A wide window has room for a second column, a narrow one has none
 			// in GLOBAL.
 			columns := 1
+			// The view's keys keep their second one all the same.
+			if size[0] == 80 && (sec == secStores || sec == secTuples) {
+				assert.Len(t, startsOf(front), 2, "section %v at %v\n%s", sec, size, body)
+			}
 			if size[0] == 141 {
 				columns = 2
 				if sec != secQuery { // its front group is one column
