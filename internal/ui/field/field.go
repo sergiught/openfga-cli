@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
 
 type fieldKind int
@@ -825,6 +826,9 @@ type Form struct {
 	heldW     int // the size held was chosen at; at any other the window follows the focus
 	heldH     int
 	dirty     bool // see MarkDirty
+	short     bool // see SetShort
+	counts    bool // see CountHidden
+	spreads   bool // see SpreadPaste
 }
 
 // NewForm builds a form; the first field takes focus on Init.
@@ -897,6 +901,47 @@ func (f *Form) inRow(i int) bool {
 	}
 	return true
 }
+
+// SpreadPaste makes a paste of a whole tuple, "user relation object", into the
+// first field fill the first three.
+func (f *Form) SpreadPaste() { f.spreads = true }
+
+// spread shares a tuple pasted into the first field out between the first three,
+// and goes on to the first field still empty, else the third. It returns nil when
+// there was no tuple to share out.
+func (f *Form) spread() tea.Cmd {
+	if !f.spreads || f.focus != 0 {
+		return nil
+	}
+	parts := strings.Fields(f.fields[0].value())
+	// A first word without a ":" names no user, so it is not a tuple.
+	if len(parts) != 3 || !strings.Contains(parts[0], ":") {
+		return nil
+	}
+	for i, p := range parts {
+		f.fields[i].setValue(p)
+	}
+	next := 2
+	for i := 3; i < len(f.fields); i++ {
+		if f.Visible(i) && f.fields[i].value() == "" {
+			next = i
+			break
+		}
+	}
+	return f.FocusIndex(next)
+}
+
+// SetShort drops the blank row under each input, for a window with no rows to
+// spare. A row with an error or the matches on it stays.
+func (f *Form) SetShort(short bool) { f.short = short }
+
+// CountHidden makes a form too tall for its height say how many fields are
+// above and below what it shows.
+func (f *Form) CountHidden() { f.counts = true }
+
+// marked reports whether rows of a form h rows high go to counting the hidden
+// fields: not where that would leave too little for a label and its input.
+func (f *Form) marked(h int) bool { return f.counts && h >= 4 }
 
 // SetHeight clamps the rendered form to a scrolling window. The window follows
 // the focused field, including its inline validation error when possible.
@@ -974,7 +1019,14 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 	typed := fl.in.Value()
 	cmd := fl.update(msg)
 	if fl.kind == kindText {
-		fl.replaceTaken(typed, msg)
+		dropped := fl.replaceTaken(typed, msg)
+		// A paste is what changes a value without being a key press: the
+		// terminal's, or what the input read from the clipboard itself.
+		if _, key := msg.(tea.KeyPressMsg); !key && fl.value() != before && (typed == "" || dropped) {
+			if next := f.spread(); next != nil {
+				return next
+			}
+		}
 	}
 	if fl.err != "" && fl.value() != before {
 		fl.err = "" // an error shows after leaving a field or on submit, never while typing
@@ -1472,7 +1524,8 @@ func (f *Form) FullHeight() int { return len(f.stack().lines) }
 // height does.
 func (f *Form) FitHeight(h int) int {
 	s := f.stack()
-	if len(s.lines) <= h {
+	// The count of hidden fields takes whatever row a field would leave blank.
+	if len(s.lines) <= h || f.marked(h) {
 		return h
 	}
 	for n := h; n >= 3; n-- {
@@ -1581,7 +1634,9 @@ func (f *Form) cell(i, w int) cell {
 			}
 		}
 		c.note = note != ""
-		c.lines = append(c.lines, strings.Split(note, "\n")...)
+		if c.note || !f.short {
+			c.lines = append(c.lines, strings.Split(note, "\n")...)
+		}
 	}
 	return c
 }
@@ -1662,6 +1717,66 @@ func (f *Form) join(cells []cell, labels int, beside bool) (block []string, owne
 // the matches. The focused field's label is bold and primary; the others are
 // muted, so only the active field is emphasized.
 func (f *Form) View() string {
+	if !f.marked(f.height) || f.FullHeight() <= f.height {
+		return f.view()
+	}
+	return f.countedView()
+}
+
+// countedView is view with a "more" line for the fields above and below the
+// window, which gives up the rows those lines take.
+func (f *Form) countedView() string {
+	height, held := f.height, f.heldH
+	defer func() { f.height, f.heldH = height, held }()
+	var rows []string
+	var above, below int
+	// One line is usually enough; fields hidden both ways need two.
+	for marks := 1; marks <= 2; marks++ {
+		f.height = height - marks
+		if held == height {
+			f.heldH = f.height // the window stays where it was held
+		}
+		rows = strings.Split(f.view(), "\n")
+		s := f.stack()
+		above, below = 0, 0
+		for i := range s.blocks {
+			fields := 1
+			if i == 0 && f.inRow(0) {
+				fields = len(f.shares)
+			}
+			switch input := s.starts[i] + s.labelRows[i]; {
+			case s.blocks[i] == nil:
+			case input < f.start:
+				above += fields
+			case input >= f.start+f.height:
+				below += fields
+			}
+		}
+		if min(above, 1)+min(below, 1) <= marks {
+			break
+		}
+	}
+	drawn := f.drawn
+	// The count follows the last field shown, not the padding under it.
+	for len(rows) > 0 && drawn[len(rows)-1] < 0 { // an empty input is a field's
+		rows, drawn = rows[:len(rows)-1], drawn[:len(rows)-1]
+	}
+	drawn = slices.Clone(drawn)
+	if above > 0 {
+		rows, drawn = append([]string{picker.MoreMark("↑", above)}, rows...), append([]int{-1}, drawn...)
+	}
+	if below > 0 {
+		rows, drawn = append(rows, picker.MoreMark("↓", below)), append(drawn, -1)
+	}
+	for len(rows) < height {
+		rows, drawn = append(rows, ""), append(drawn, -1)
+	}
+	f.drawn = drawn
+	return strings.Join(rows, "\n")
+}
+
+// view is View without the count of hidden fields.
+func (f *Form) view() string {
 	s := f.stack()
 	blocks, starts, labelRows, lines, owners := s.blocks, s.starts, s.labelRows, s.lines, s.owners
 	f.drawn = owners

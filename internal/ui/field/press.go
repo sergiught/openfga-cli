@@ -136,26 +136,29 @@ func (f *Field) tookType(s string) {
 
 // replaceTaken drops a type that was put in when a type of its own is typed or
 // pasted after it: "organization:user:beth" names nothing. before is what the
-// input held ahead of this change, and msg is what made it.
-func (f *Field) replaceTaken(before string, msg tea.Msg) {
+// input held ahead of this change, and msg is what made it. It reports whether
+// it dropped one.
+func (f *Field) replaceTaken(before string, msg tea.Msg) (dropped bool) {
 	v := f.in.Value()
 	// Completed by key: a key that types nothing brought the rest of a candidate.
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.Text == "" && len(v) > len(before) && slices.Contains(f.suggest, v) {
 		f.tookType(v)
-		return
+		return false
 	}
 	// Only what is typed right behind the type counts. A change anywhere else
 	// makes the value the user's own.
 	rest, ok := strings.CutPrefix(v, f.taken)
 	if f.taken == "" || !ok || !strings.HasPrefix(before, f.taken) || !strings.HasPrefix(v, before) {
 		f.taken = ""
-		return
+		return false
 	}
 	if typ, _, found := strings.Cut(rest, ":"); found && typ != "" && !strings.ContainsAny(typ, "# ") {
 		f.taken = ""
 		f.in.SetValue(rest)
 		f.in.CursorEnd()
+		return true
 	}
+	return false
 }
 
 // ghostAt reports whether cell col of the focused input is on the completion
@@ -238,7 +241,11 @@ func (f *Form) Wheel(rows int) {
 	if f.height <= 0 {
 		return
 	}
-	if last := f.FullHeight() - f.height; last > 0 {
+	last := f.FullHeight() - f.height
+	if last > 0 && f.marked(f.height) {
+		last++ // the line counting the fields above takes a row at the end
+	}
+	if last > 0 {
 		f.start = min(max(f.start+rows, 0), last)
 		f.pin(f.start)
 	}

@@ -57,7 +57,7 @@ func TestClippedDialogShowsFieldPosition(t *testing.T) {
 			w, h    int
 			clipped map[string]bool
 		}{
-			{80, 20, map[string]bool{"add profile": true, "edit profile": false, "add assertion with context": true, "add tuple": false}},
+			{80, 16, map[string]bool{"add profile": true, "edit profile": false, "add assertion with context": true, "add tuple": false}},
 			{100, 30, map[string]bool{"add profile": false, "edit profile": false, "add assertion with context": false, "add tuple": false}},
 		} {
 			t.Run(d.name+"/"+itoa(sz.w)+"x"+itoa(sz.h), func(t *testing.T) {
