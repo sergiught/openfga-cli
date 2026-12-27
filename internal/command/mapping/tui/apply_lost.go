@@ -36,9 +36,13 @@ func serverFailure(err error) (f lostServer, ok bool) {
 		// An error of its own leaves open whether it wrote before failing.
 		f.did, f.later = "had an error", "had an error"
 		f.cause = "it answered: " + answer.Message
+		// The SDK reads only JSON, so a load balancer's error page leaves none.
+		if answer.Message == "" {
+			f.cause = "it answered with an error and no reason"
+		}
 		return f, answer.StatusCode() >= http.StatusInternalServerError
 	}
-	if errors.Is(err, context.Canceled) || clierr.IsTokenExchangeRejection(err) || !clierr.IsConnErr(err) {
+	if errors.Is(err, context.Canceled) || clierr.IsTokenExchangeRejection(err) {
 		return f, false
 	}
 	f.did, f.later = "did not answer", "stopped answering"
@@ -52,6 +56,9 @@ func serverFailure(err error) (f lostServer, ok bool) {
 				where = u.Host
 			}
 		}
+	}
+	if !lostOnTheWay(why) {
+		return f, false
 	}
 	signIn := clierr.ConnToTokenEndpoint(err)
 	if signIn {
@@ -70,12 +77,33 @@ func serverFailure(err error) (f lostServer, ok bool) {
 		f.cause = where + " took too long to answer"
 	case f.unsent:
 		f.cause = "could not connect to " + where
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET):
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET),
+		errors.Is(err, syscall.EPIPE):
 		f.cause = "the connection to " + where + " was cut"
 	default:
 		f.cause = why.Error()
 	}
 	return f, true
+}
+
+// lostOnTheWay is whether why, the error inside the client's url.Error, is the
+// network failing. That wrapper is a net.Error whatever it holds, so a bad
+// certificate or a refused redirect would count if it were asked.
+func lostOnTheWay(why error) bool {
+	var op *net.OpError
+	if errors.As(why, &op) {
+		// A TLS alert is one too, with an Op of its own.
+		return op.Op == "dial" || op.Op == "read" || op.Op == "write"
+	}
+	var name *net.DNSError
+	var slow net.Error
+	return errors.As(why, &name) || errors.As(why, &slow) && slow.Timeout() ||
+		errors.Is(why, io.EOF) || errors.Is(why, io.ErrUnexpectedEOF) || errors.Is(why, syscall.ECONNRESET)
+}
+
+// mayBeApplied is the doubt about an event whose request was not heard of.
+func mayBeApplied(event int) string {
+	return fmt.Sprintf("Event %d may or may not have been applied.", event)
 }
 
 // setLost reports an apply of p that lost the server at p.Events[applied]:
@@ -95,7 +123,7 @@ func (c *applyView) setLost(f lostServer, p *mapping.Plan, applied int) {
 			done = "Events 1 and 2 are applied."
 		}
 		said = fmt.Sprintf("%s %s at event %d of %d. %s", f.server, f.later, failed, last, done)
-	case f.unsent && ep.Atomic:
+	case f.unsent && ep.Atomic && c.unsure == 0:
 		said += " No events applied."
 	}
 	report := []string{icons.I().Cross + " " + said}
@@ -104,8 +132,11 @@ func (c *applyView) setLost(f lostServer, p *mapping.Plan, applied int) {
 	switch {
 	case !ep.Atomic:
 		doubt = fmt.Sprintf("Event %d may be partly applied.", failed)
-	case !f.unsent:
-		doubt = fmt.Sprintf("Event %d may or may not have been applied.", failed)
+	case !f.unsent || c.unsure == failed:
+		doubt = mayBeApplied(failed)
+	}
+	if !f.unsent {
+		c.unsure = failed
 	}
 	next := "r resumes."
 	switch {

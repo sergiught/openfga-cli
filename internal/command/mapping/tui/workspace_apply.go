@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -448,6 +449,7 @@ func (w *workspace) selectionChanged(why string) tea.Cmd {
 		return nil
 	}
 	w.apply.clearResume()
+	w.apply.unsure = 0
 	return w.dropPlan(why)
 }
 
@@ -548,6 +550,9 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	c.applying = false
 	c.idle()
 	c.setPlan(nil)
+	if slices.ContainsFunc(p.plan.Events[:msg.applied], func(ep mapping.EventPlan) bool { return ep.Index == c.unsure }) {
+		c.unsure = 0
+	}
 	// An older record of the store holds until something is written to it.
 	if wrote(p.plan, msg.applied, msg.err) {
 		c.forgetRuns(w.opts.Apply.StoreID)
@@ -614,6 +619,13 @@ func (w *workspace) applyReport(p *mapping.Plan, applied int, err error) (report
 		if a.Hints != nil {
 			report = append(report, a.Hints(err)...)
 		}
+	}
+	// An earlier try may have got through, whatever stopped this one.
+	if w.apply.unsure != 0 {
+		report[0] = strings.TrimPrefix(report[0], "no events applied; ")
+	}
+	if w.apply.unsure == failed {
+		report = append(report, mayBeApplied(failed))
 	}
 	file := w.apply.eventsFile()
 	how = []string{a.Resume(w.path, file, failed)}
