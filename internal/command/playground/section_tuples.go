@@ -27,22 +27,26 @@ func tuplesUI() sectionUI {
 }
 
 func tupleActions() []action {
+	// "A" is in the list twice: the status row names it only right after a
+	// write, ? and the palette for as long as there is a last one.
+	again := action{key: "A", name: "Write another tuple", words: "add again next", help: [2]string{"A", "write another like the last"}, run: Model.writeAnother}
+	offered, later := again, again
+	offered.label, offered.when = "another like it", offeringAnother
+	later.when = func(m Model) bool { return !m.offerAgain && canWriteAnother(m) }
 	return slices.Concat([]action{
 		// First, so a narrow status row still names it when only a part is loaded.
 		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: capped, anywhere: capped},
 		listRows("↑↓", "move"),
 	}, detailRow(), []action{
 		{key: "a", label: "add", name: "Add tuple", words: "new create write", help: [2]string{"a", "add"}, at: inTitle, main: true, when: hasStore, anywhere: hasStore},
-		// Named in the status row only right after a write; ? and the palette
-		// have it for as long as there is a last one.
-		{key: "A", label: "another like it", name: "Write another tuple", words: "add again next", help: [2]string{"A", "write another like the last"}, when: offeringAnother, run: Model.writeAnother},
+		offered,
 		{key: "d", label: "delete", name: "Delete the tuple", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: hasStore},
 		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore},
 		{key: "C", name: "Who can access this object", words: "list users query", help: [2]string{"C", "who can access the selected tuple's object"}, on: onSelected, panelKey: true, when: hasStore},
 		filterRows("filter the loaded rows"),
 		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
 		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
-		{key: "A", name: "Write another tuple", words: "add again next", help: [2]string{"A", "write another like the last"}, when: func(m Model) bool { return !m.offerAgain && canWriteAnother(m) }, run: Model.writeAnother},
+		later,
 		{key: "F", name: "Clear the server filter", words: "show all reset", help: [2]string{"F", "clear the server filter"}, when: filtered, run: Model.clearTupleFilter},
 	}, compactToggle(func(m Model) bool { return hasStore(m) && !m.splitNarrow() }), []action{
 		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secTuples)(m) }},
@@ -63,7 +67,10 @@ func tuplesBody(m Model, w, _ int) (body string) {
 		if m.tuplesList.SettingFilter() {
 			keys = "enter, then f"
 		}
-		body = style.Faint.Render(ansi.Wordwrap("Not in the first "+itoa(len(m.tuples))+": "+keys+" opens the server filter", w, ""))
+		// In the column the rows' text starts in, past the selection bar.
+		const lead = "  "
+		text := ansi.Wordwrap("Not in the first "+itoa(len(m.tuples))+": "+keys+" opens the server filter", max(w-len(lead), 1), "")
+		body = lead + style.Faint.Render(strings.ReplaceAll(text, "\n", "\n"+lead))
 	default:
 		body = m.tuplesList.View()
 	}

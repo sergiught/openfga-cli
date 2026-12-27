@@ -506,6 +506,28 @@ func ago(now, t time.Time) string {
 	}
 }
 
+// ageHolds is how long after now ago(now, t) keeps its words.
+func ageHolds(now, t time.Time) time.Duration {
+	const day, month, year = 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour
+	switch d := now.Sub(t); {
+	case d < time.Minute:
+		return time.Minute - d
+	case d < time.Hour:
+		return time.Minute - d%time.Minute
+	case d < day:
+		return time.Hour - d%time.Hour
+	case d < month:
+		return day - d%day
+	case d < 11*month:
+		return month - d%month
+	case d < year:
+		// "11mo ago" stands until the year is out.
+		return year - d
+	default:
+		return year - d%year
+	}
+}
+
 // changeOp is how a change's operation is marked, worded and coloured.
 func changeOp(op string) (mark, word string, c color.Color) {
 	mark, word, c = "＋", "written", style.Green

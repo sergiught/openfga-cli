@@ -147,7 +147,9 @@ func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
 	follows, partly := m.graph.BuiltOn(typ, t.Key.Relation)
 	notes = append(notes, m.relationNote(t.Key, "also means", follows, false, w)...)
 	notes = append(notes, m.relationNote(t.Key, "is only part of", partly, false, w)...)
-	notes = append(notes, m.relationNote(t.Key, "here takes away", m.graph.TakesAway(typ, t.Key.Relation), true, w)...)
+	whole, some := m.graph.TakesAway(typ, t.Key.Relation)
+	notes = append(notes, m.relationNote(t.Key, "here takes away", whole, true, w)...)
+	notes = append(notes, m.relationNote(t.Key, "here can take away", some, true, w)...)
 	for _, n := range notes {
 		out = append(out, viz.Fg(style.Faintc, n))
 	}
@@ -293,25 +295,6 @@ type changeAgesDueMsg struct{ at time.Time }
 
 // dated reports whether a store's row spells out an age.
 func dated(s openfga.Store) bool { return !s.CreatedAt.IsZero() }
-
-// ageHolds is how long after now ago(now, t) keeps its words.
-func ageHolds(now, t time.Time) time.Duration {
-	const day, month, year = 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour
-	switch d := now.Sub(t); {
-	case d < time.Minute:
-		return time.Minute - d
-	case d < time.Hour:
-		return time.Minute - d%time.Minute
-	case d < day:
-		return time.Hour - d%time.Hour
-	case d < month:
-		return day - d%day
-	case d < year:
-		return min(month-d%month, year-d)
-	default:
-		return year - d%year
-	}
-}
 
 // firstAgeChange is when the first of the ages drawn at drawn reads differently.
 func firstAgeChange(drawn time.Time, stamps []time.Time) time.Time {
