@@ -66,10 +66,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg, tea.MouseMsg, tea.WindowSizeMsg:
 		resume = m.noteInput()
 	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg:
+		m.landing = false
+	}
 	nm, cmd := m.update(msg)
 	m2, ok := nm.(Model)
 	if !ok {
 		return nm, cmd
+	}
+	// The server answered, with the model or with there being none.
+	if _, answer := msg.(modelLoadedMsg); answer && m2.landing && m2.modelLoaded {
+		m2.landing = false
+		to, entered := m2.gotoSection(secModel)
+		m2, cmd = to.(Model), tea.Batch(cmd, entered)
+	}
+	if m2.quitWarned && !m2.writeOnItsWay() {
+		m2.quitWarned = false
+		m2.toasts.Drop(quitToast)
 	}
 	cmd = tea.Batch(m2.toastHeld(cmd), m2.firstRunNotice(msg))
 	// A sidebar over the content closes once something is chosen.
@@ -628,7 +642,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.editorOpen {
 				return m, nil
 			}
-			return m, m.toasts.Push(toast.Error, "Could not apply the model: "+m.editorErr)
+			return m, m.toasts.Push(toast.Error, m.keepUnapplied())
 		}
 		m.heard(nil)
 		// Known now, whether or not the reload below gets through.
@@ -1664,9 +1678,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// arrives as a key press, not a signal), so the user is never trapped.
 	// It asks first only where quit does, about edits and a model write on its
 	// way, since ctrl+c is also how vim leaves insert mode; pressed again over a
-	// question, it quits.
+	// question, it quits. A write on its way is said first, question or not.
 	if msg.String() == "ctrl+c" {
-		if m.confirm == nil {
+		if m.confirm == nil || m.writeOnItsWay() && !m.quitWarned {
 			return m.quit()
 		}
 		return m, tea.Quit
@@ -2517,6 +2531,24 @@ func (m Model) editsDetail(leaving string) string {
 	}
 	return editsNotApplied
 }
+
+// keepUnapplied holds on to text whose write failed with the editor closed, so
+// that e opens it with the reason under it, and says so.
+func (m *Model) keepUnapplied() string {
+	m.editorKept = m.editorFor()
+	e := "e"
+	if m.section != secModel {
+		e = "3, then e"
+	}
+	// A write nobody answered is not said to have failed.
+	if strings.Contains(m.editorErr, writeUnsure) {
+		return m.editorErr + " " + e + " opens your text again."
+	}
+	return "Could not apply the model. " + e + " opens it again."
+}
+
+// editorFor names the store and version the editor's text belongs to.
+func (m Model) editorFor() string { return m.storeID + " " + m.modelID }
 
 // closeEditor closes the editor. Unless force is set it confirms first when
 // the buffer differs from what was loaded, so a stray key never discards edits.

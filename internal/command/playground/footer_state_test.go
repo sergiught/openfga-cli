@@ -55,7 +55,7 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		{"tests", panel(secTestResults, wbSeedDocuments),
 			[]string{"↵ collapse", "d delete"}, nil, []string{"v"}, nil},
 		{"profiles", panel(secProfiles, nil), []string{"/ filter"}, nil, nil, nil},
-		{"stores", panel(secStores, nil), []string{"↵ open"}, []string{"↵ select"}, nil, nil},
+		{"stores", panel(secStores, nil), []string{"↵ see model"}, []string{"↵ select"}, nil, nil}, // on the store in use
 		{"model sidebar", func() Model {
 			m := panel(secModel, nil)
 			m.focus = shell.FocusSidebar
@@ -118,7 +118,7 @@ func TestStatusKeysUseOneVerbPerAction(t *testing.T) {
 		want string
 		omit string
 	}{
-		{secStores, "↵ open", "↵ select"},
+		{secStores, "↵ see model", "↵ select"}, // the store in use is highlighted
 		{secProfiles, "/ filter", ""},
 		{secAPILogs, "tab section", "tab detail"},
 	} {

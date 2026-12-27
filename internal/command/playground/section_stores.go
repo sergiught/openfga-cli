@@ -23,13 +23,21 @@ func storeActions() []action {
 	return append([]action{
 		detailTab,
 		listRows("↑↓", "move"),
-		{key: "enter", label: "open", name: "Open the store", words: "use select", help: [2]string{"↵", "open store"}, on: onSelected, at: inPanel, main: true},
+		{key: "enter", label: "open", name: "Open the store", words: "use select", help: [2]string{"↵", "open store"}, on: onSelected, at: inPanel, main: true, when: func(m Model) bool { return !onStoreInUse(m) }},
+		// The store in use is open already: what enter does there is show its model.
+		{key: "enter", label: "see model", name: "See the store's model", words: "open use", help: [2]string{"↵", "see the store's model"}, on: onSelected, at: inPanel, main: true, when: onStoreInUse},
 		{key: "a", label: "add", name: "Create store", words: "new add", help: [2]string{"a / n", "add"}, at: inTitle, main: true, anywhere: func(Model) bool { return true }},
 		filterRows("filter"),
 		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: idle(secStores)},
 		{key: "y", label: "copy", quiet: true, title: "Copy ID", name: "Copy the store ID", words: "clipboard yank", help: [2]string{"y", "copy the store ID"}, on: onSelected, at: inPanel},
 		{key: "d", label: "delete", name: "Delete the store", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true},
 	}, compactToggle(wide)...)
+}
+
+// onStoreInUse is whether the highlighted store is the one in use.
+func onStoreInUse(m Model) bool {
+	it, ok := m.storesList.Selected()
+	return ok && it.ID == m.storeID
 }
 
 // setStoreColumns sizes the table to the names.
@@ -116,7 +124,12 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			// Hoisted: selectStore mutates m through a pointer (renewing
 			// reqCtx among other state), and Go leaves the plain read of m
 			// unordered against that call — see TUI-F8.
-			cmd := m.selectStore(m.stores[it.Index])
+			// The store in use is only looked at: opening it again would drop
+			// what was read and asked.
+			var cmd tea.Cmd
+			if !onStoreInUse(m) {
+				cmd = m.selectStore(m.stores[it.Index])
+			}
 			// Land in the store's model diagram, focused, since that is
 			// where exploring a freshly picked store starts.
 			nm, navCmd := m.gotoSection(secModel)

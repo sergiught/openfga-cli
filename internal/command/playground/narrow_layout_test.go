@@ -376,7 +376,7 @@ func TestNarrowDetailFooterListsRowActions(t *testing.T) {
 	configtest.Isolate(t)
 	for sec, want := range map[section][]string{
 		secProfiles: {"↑↓ move", "↵ switch", "a add", "e edit", "d delete", "esc list"},
-		secStores:   {"↑↓ move", "↵ open", "a add", "d delete", "esc list"},
+		secStores:   {"↑↓ move", "↵ see model", "a add", "d delete", "esc list"},
 	} {
 		tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 70, Height: 30})
 		m := tm.(Model)

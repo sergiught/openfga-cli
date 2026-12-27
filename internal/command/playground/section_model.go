@@ -467,14 +467,19 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, cmd)
 		}
 		m.editorOpen = true
-		m.editorErr = ""
-		if m.modelDSL != "" {
+		kept := m.editorKept == m.editorFor()
+		m.editorKept = ""
+		switch {
+		case kept: // the text that was not applied, and why
+			m.reflowEditorScroll()
+		case m.modelDSL != "":
+			m.editorErr, m.editorTop = "", 0
 			m.editor.SetValue(m.modelDSL)
-		} else {
+		default:
+			m.editorErr, m.editorTop = "", 0
 			m.editor.SetValue(modelTemplate)
 		}
 		m.refreshEditorDiagnostics()
-		m.editorTop = 0
 		cmd := m.readAssertions()
 		return handled(m, cmd)
 	case "m":

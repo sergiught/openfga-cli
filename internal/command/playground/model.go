@@ -306,6 +306,14 @@ type Model struct {
 	// connected-dot "breathe" loop, and the graph scroll ("graph" spring). A pointer, so Model copies share it.
 	clock *motion.Clock
 
+	// editorKept is editorFor of text that was not applied and waits in the
+	// closed editor, or "".
+	editorKept string
+
+	// landing is set from a start on a profile with a store until the model
+	// arrives, which moves to it, or until the person acts.
+	landing bool
+
 	// lastInput is when the user last pressed a key, used the mouse or resized
 	// the window; ambientPaused is set once ambientIdle passes without input
 	// (see pauseAmbient/noteInput).
@@ -411,6 +419,7 @@ type Model struct {
 
 	storeCreating    bool
 	storeDeleting    bool
+	quitWarned       bool // told once that a write is on its way
 	storeCreateGen   int
 	storeDeleteGen   int
 	modelApplyGen    int
@@ -840,6 +849,13 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	return m
 }
 
+// bareModel is the model of a plain `ofga playground`, on the profile's store.
+func bareModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, modelID string) Model {
+	m := newModel(ctx, cli, cl, storeID, modelID)
+	m.landing = storeID != ""
+	return m
+}
+
 // initialPendingLoads returns how many concurrent background loads Init()
 // dispatches for a freshly constructed model: the stores list always, plus —
 // when a store is already selected (e.g. restored from config) — the model,
@@ -973,7 +989,7 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 			cli.Logger.Warn("failed to write initial config", "error", err)
 		}
 	}
-	m := newModel(ctx, cli, cl, r.StoreID, r.ModelID)
+	m := bareModel(ctx, cli, cl, r.StoreID, r.ModelID)
 	m.bootNotice = bootNotice
 	m.firstRun = firstRun
 	return launch(ctx, cli, m, rec)

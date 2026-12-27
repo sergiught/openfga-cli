@@ -191,7 +191,9 @@ func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
 					row, ok := paletteRow(byRow, a.name)
 					require.True(t, ok, "no palette row %q", a.name)
 					nm, _ = row.run(byRow)
-					assert.Equal(t, want, seen(nm.(Model)), "the row %q", a.name)
+					ran := nm.(Model)
+					ran.showGraph() // as Update does after a row is run
+					assert.Equal(t, want, seen(ran), "the row %q", a.name)
 					rows.Add(1)
 
 					id := a.button().ID
