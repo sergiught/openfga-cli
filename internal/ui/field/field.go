@@ -907,6 +907,7 @@ func (f *Form) spread() tea.Cmd {
 	}
 	for i, p := range parts {
 		f.fields[i].setValue(p)
+		f.fields[i].err = "" // what it said was about the old value
 	}
 	next := 2
 	for i := 3; i < len(f.fields); i++ {
