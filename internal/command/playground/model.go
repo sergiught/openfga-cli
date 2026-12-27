@@ -626,6 +626,8 @@ type Model struct {
 	editor         vimedit.Editor
 	editorCells    *editorCellCache // highlighted lines, recomputed once per buffer revision
 	editorTop      int              // first visible logical line, managed by reflowEditorScroll
+	editorPanned   bool             // the text stands at editorLeft instead of following the cursor
+	editorLeft     int              // first column in view while editorPanned
 	editorErr      string
 	editorDiags    []dsl.Diagnostic
 	editorErrRev   uint64 // the revision editorErr is about

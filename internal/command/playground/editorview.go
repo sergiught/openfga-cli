@@ -128,6 +128,9 @@ func (m Model) editorCols(width int) (gutterW, textW, xoff int) {
 	gutterW = len(strconv.Itoa(m.editor.LineCount()))
 	// gutter marker(1) + number(gutterW) + separator(1).
 	textW = max(1, width-gutterW-2)
+	if m.editorPanned {
+		return gutterW, textW, m.editorLeft
+	}
 	// Scroll sideways just far enough that the cursor's cell is on screen.
 	cur := m.editor.Cursor()
 	line := m.editor.Line(cur.Row)

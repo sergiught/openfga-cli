@@ -86,6 +86,7 @@ func (m Model) apiLogOriginLabel(e apilog.Entry) string {
 type apiLogFrame struct {
 	first int
 	ids   []uint64
+	pathW int // cells for the URL
 }
 
 // apiLogListed is the list as last worked out, and what it was made from.
@@ -414,6 +415,9 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 	if withHeader {
 		b.WriteString(apiLogRowNormal.Render(apiLogHeader(cw)))
 		b.WriteByte('\n')
+	}
+	if d := m.apiLogDrawn; d != nil {
+		_, _, d.pathW = apiLogColumns(cw)
 	}
 	for i := start; i < end; i++ {
 		// Only the selected row scrolls horizontally, so other rows stay

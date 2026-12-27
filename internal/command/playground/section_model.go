@@ -207,6 +207,34 @@ func (m *Model) wheelEditor(rows int) {
 	m.editorTop = m.editor.Top()
 }
 
+// panEditor shifts the text of the DSL editor by cols, as far as the longest
+// line in view goes. The cursor stays where it is, so the next key may bring
+// the text back to it.
+func (m *Model) panEditor(cols int) {
+	rows := m.editorViewportRows()
+	_, textW, left := m.editorCols(m.editorPaneWidth(rows))
+	longest := 0
+	for i := m.editorTop; i < min(m.editorTop+rows, m.editor.LineCount()); i++ {
+		longest = max(longest, len(m.editor.Line(i)))
+	}
+	if cols > 0 {
+		cols = min(cols, max(longest-textW-left, 0))
+	}
+	m.editorLeft, m.editorPanned = max(left+cols, 0), true
+}
+
+// editorCursorShown is whether the cursor is among the columns in view.
+func (m Model) editorCursorShown() bool {
+	_, textW, left := m.editorCols(m.editorPaneWidth(m.editorViewportRows()))
+	cur := m.editor.Cursor()
+	line := m.editor.Line(cur.Row)
+	used := 1
+	for i := left; i < min(cur.Col, len(line)); i++ {
+		used += vimedit.CellWidth(line[i])
+	}
+	return cur.Col >= left && used <= textW
+}
+
 // dragEditor scrolls to what row y of the editor's scrollbar stands for.
 func (m *Model) dragEditor(y int) {
 	m.wheelEditor(widget.ScrollAt(y, m.editorViewportRows(), m.editor.LineCount()) - m.editorTop)
@@ -580,7 +608,7 @@ func graphKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			cmd := m.wbStatus(toast.Info, why)
 			return handled(m, cmd)
 		}
-		m.editorOpen = true
+		m.editorOpen, m.editorPanned = true, false
 		kept, waits := m.editorKept[m.storeID]
 		// An optimizer write sends none of the editor's text.
 		writing := m.modelApplying && m.editorApplyRev != 0

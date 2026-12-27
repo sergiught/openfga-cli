@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -201,6 +202,24 @@ func apiLogsWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 	return handled(m, nil)
 }
 
+// scrollAPILogURL shifts the selected row's URL by cols, within its length.
+func (m *Model) scrollAPILogURL(cols int) {
+	if to := m.apiLogHScroll + cols; to <= m.selectedAPILogPathLen(m.apiLogEntries()) {
+		m.apiLogHScroll = max(to, 0)
+	}
+}
+
+// apiLogURLCut is whether the selected row's URL goes on past the end of its
+// column, as the last frame drew it.
+func (m Model) apiLogURLCut() bool {
+	e, ok := m.selectedAPILogEntry()
+	if !ok || m.apiLogDrawn == nil {
+		return false
+	}
+	path := []rune(elideULIDs(safeText(urlPath(e.URL))))
+	return lipgloss.Width(string(path[min(m.apiLogHScroll, len(path)):])) > max(m.apiLogDrawn.pathW, apiLogMinPathW)
+}
+
 // apiLogPage is how many rows of the body are in view.
 func (m Model) apiLogPage() int {
 	if p := m.sidePanel(); p != nil {
@@ -255,12 +274,10 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.apiLogTab, m.panelOff = (m.apiLogTab+len(apiLogTabs)-1)%len(apiLogTabs), 0
 	case "left":
 		// Scroll the selected row's URL left so the start comes back.
-		m.apiLogHScroll = max(m.apiLogHScroll-apiLogHStep, 0)
+		m.scrollAPILogURL(-apiLogHStep)
 	case "right":
 		// Scroll the selected row's URL right to read a long path in full.
-		if pathLen := m.selectedAPILogPathLen(entries); m.apiLogHScroll+apiLogHStep <= pathLen {
-			m.apiLogHScroll += apiLogHStep
-		}
+		m.scrollAPILogURL(apiLogHStep)
 	case "v":
 		m.apiLogPretty, m.panelOff = !m.apiLogPretty, 0
 	case "/":

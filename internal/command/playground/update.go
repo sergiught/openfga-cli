@@ -2671,8 +2671,10 @@ func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
 }
 
 // reflowEditorScroll adjusts editorTop so the cursor's logical line stays
-// within the visible window.
+// within the visible window. Text panned aside stays there while the cursor
+// shows in it.
 func (m *Model) reflowEditorScroll() {
+	m.editorPanned = m.editorPanned && m.editorCursorShown()
 	h := m.editorViewportRows()
 	if h < 1 {
 		h = 1
