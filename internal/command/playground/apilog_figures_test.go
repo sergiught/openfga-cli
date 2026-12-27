@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // The header's figures speak for every call listed, not for the few drawn.
@@ -40,7 +42,7 @@ func TestTimesHaveOneForm(t *testing.T) {
 	e.Elapsed, e.ServerQueryDuration = time.Millisecond, "3"
 	m := logged(t, 150, 42, e)
 	assert.Contains(t, seen(m), "200         1.0ms")
-	assert.Contains(t, seen(m), "1.0ms  server 3.0ms")
+	assert.Contains(t, seen(m), "1.0ms  server 3ms")
 }
 
 // The request's details keep their four tabs on one row, down to the narrowest
@@ -59,12 +61,12 @@ func TestRequestTabsStayOnOneRow(t *testing.T) {
 		m := logged(t, w, 38, request("GET", "/stores", 200))
 		var row string
 		for _, l := range strings.Split(seen(m), "\n") {
-			if strings.Contains(l, "Req h") || strings.Contains(l, "Req H") {
+			if strings.Contains(l, "Req h") || strings.Contains(l, "Sent head") {
 				row = l
 			}
 		}
 		require.NotEmpty(t, row, "at %d columns", w)
-		assert.Regexp(t, "Res(p)? h", row, "at %d columns:\n%s", w, seen(m))
+		assert.Regexp(t, "Resp h|Got head", row, "at %d columns:\n%s", w, seen(m))
 	}
 }
 
@@ -106,7 +108,7 @@ func wholeAt(words []string, piece string) bool {
 
 func TestWrappedJSONLeavesNoCommaAlone(t *testing.T) {
 	for n := 1; n <= 120; n++ {
-		body := colorJSON("  \"continuation_token\": \"" + strings.Repeat("x", n) + "\",")
+		body := viz.JSON("  \"continuation_token\": \"" + strings.Repeat("x", n) + "\",")
 		for _, w := range []int{20, 21, 36} {
 			rows := strings.Split(ansi.Strip(wrapKeepIndent(body, w)), "\n")
 			for _, row := range rows {

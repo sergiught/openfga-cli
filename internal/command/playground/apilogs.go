@@ -327,7 +327,7 @@ func (m Model) apiLogContent(e apilog.Entry, w int) string {
 	if c == nil || e.Err != "" || e.Pending || !m.apiLogTabIsBody() {
 		return wrap()
 	}
-	theme := colorJSON(`{"a":"",1}`) // changes with the colours
+	theme := viz.JSON(`{"a":"",1}`) // changes with the colours
 	if c.out == "" || c.pretty != m.apiLogPretty || c.w != w || c.theme != theme || !bytes.Equal(c.raw, raw) {
 		*c = apiLogRendered{raw: raw, pretty: m.apiLogPretty, w: w, theme: theme, out: wrap()}
 	}
@@ -630,11 +630,10 @@ const apiLogTabRespBody = 3
 var apiLogShortTabs = []string{"Req head", "Req body", "Resp head", "Resp body"}
 
 // apiLogTightTabs are shorter again, for a panel a few cells under those.
-var apiLogTightTabs = []string{"Req hdr", "Req body", "Res hdr", "Res body"}
+var apiLogTightTabs = []string{"Req hdr", "Req body", "Resp hdr", "Resp body"}
 
-// apiLogPairTabs are for the narrowest panel: a body is the one of the head
-// before it.
-var apiLogPairTabs = []string{"Req head", "Body", "Resp head", "Body"}
+// apiLogNarrowTabs are for the narrowest panel: what was sent and what was got.
+var apiLogNarrowTabs = []string{"Sent head", "Sent", "Got head", "Got"}
 
 // apiLogTabReqBody is the request body's tab.
 const apiLogTabReqBody = 1
@@ -653,9 +652,15 @@ func apiLogStatusLine(e apilog.Entry) string {
 	}
 	timing := millis(float64(e.Elapsed.Microseconds()) / 1000)
 	if e.ServerQueryDuration != "" {
+		// The server counts whole milliseconds: no decimal is added to them.
 		server := safeText(e.ServerQueryDuration) + "ms"
 		if v, err := strconv.ParseFloat(e.ServerQueryDuration, 64); err == nil {
-			server = millis(v)
+			switch {
+			case v == 0:
+				server = "<1ms"
+			case v >= 1000:
+				server = millis(v)
+			}
 		}
 		timing += "  server " + server
 	}
@@ -691,7 +696,7 @@ func apiLogTabLayout(width int) (names []string, tab func(string, bool) string, 
 		{apiLogShortTabs, widget.Tab},
 		{apiLogShortTabs, widget.TightTab},
 		{apiLogTightTabs, widget.TightTab},
-		{apiLogPairTabs, widget.TightTab},
+		{apiLogNarrowTabs, widget.TightTab},
 	} {
 		if names, tab = try.names, try.tab; size(0, 1, 2, 3) <= width {
 			return names, tab, [][]int{{0, 1, 2, 3}}
@@ -798,7 +803,7 @@ func colorBody(s string) string {
 	if len(s) > maxColorJSON || !strings.HasPrefix(s, "{") {
 		return s
 	}
-	return colorJSON(s)
+	return viz.JSON(s)
 }
 
 // wrapKeepIndent wraps each line of s to w columns, starting every continuation

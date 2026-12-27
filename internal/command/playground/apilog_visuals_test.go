@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 func useTheme(t *testing.T, name string) {
@@ -104,18 +105,18 @@ func TestColorJSONOnlyAddsColour(t *testing.T) {
 		`<html>"x"</html>`,
 		"",
 	} {
-		got := colorJSON(in)
+		got := viz.JSON(in)
 		if ansi.Strip(got) != in {
-			t.Errorf("colorJSON(%q) changed the text: %q", in, ansi.Strip(got))
+			t.Errorf("viz.JSON(%q) changed the text: %q", in, ansi.Strip(got))
 		}
 		// No colour is left open at the end of a line.
 		for _, line := range strings.Split(got, "\n") {
 			if strings.Count(line, "\x1b[m") != strings.Count(line, "\x1b[38;") {
-				t.Errorf("colorJSON(%q) leaves colour open: %q", in, line)
+				t.Errorf("viz.JSON(%q) leaves colour open: %q", in, line)
 			}
 		}
 	}
-	got := colorJSON(`{"k": "s", "n": 1}`)
+	got := viz.JSON(`{"k": "s", "n": 1}`)
 	for _, want := range []string{
 		fgRun(style.Keyword, `"k"`), fgRun(style.Secondary, `"s"`), fgRun(style.Orange, "1"), fgRun(style.Faintc, "{"), fgRun(style.Faintc, ":"),
 	} {
@@ -124,8 +125,8 @@ func TestColorJSONOnlyAddsColour(t *testing.T) {
 		}
 	}
 	useTheme(t, "mono")
-	if in := `{"a":1}`; colorJSON(in) != in {
-		t.Errorf("mono emits colour: %q", colorJSON(in))
+	if in := `{"a":1}`; viz.JSON(in) != in {
+		t.Errorf("mono emits colour: %q", viz.JSON(in))
 	}
 }
 
@@ -158,7 +159,7 @@ func TestWrappedJSONKeepsItsColourPerRow(t *testing.T) {
 	value := strings.Repeat("abcdefgh", 12)
 	pre, _, _ := strings.Cut(fgRun(style.Secondary, "x"), "x")
 	for _, indent := range []string{"  ", strings.Repeat(" ", 20)} { // shallow, and deeper than half the pane
-		rows := strings.Split(wrapKeepIndent(indent+colorJSON(`"`+value+`"`), 30), "\n")
+		rows := strings.Split(wrapKeepIndent(indent+viz.JSON(`"`+value+`"`), 30), "\n")
 		if len(rows) < 3 {
 			t.Fatalf("value did not wrap: %q", rows)
 		}

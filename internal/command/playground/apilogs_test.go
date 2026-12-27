@@ -29,7 +29,7 @@ import (
 )
 
 func TestAPILogTabsAnswerToAPress(t *testing.T) {
-	// The narrower window wraps the strip onto a second row.
+	// The names fit one row down to the narrowest window there is.
 	for _, size := range [][2]int{{150, 42}, {44, 30}, {40, 30}} {
 		m := playground(t, size[0], size[1])
 		m.recorder = apilog.NewRecorder(apiLogHistory)
@@ -43,7 +43,7 @@ func TestAPILogTabsAnswerToAPress(t *testing.T) {
 			view := strings.Split(seen(m), "\n")
 			r, ok := m.sh.Regions().Find(id)
 			require.True(t, ok, "no %s at %v\n%s", id, size, seen(m))
-			assert.Contains(t, []string{apiLogTabs[i], apiLogShortTabs[i], apiLogTightTabs[i], apiLogPairTabs[i]}, strings.TrimSpace(ansi.Cut(view[r.Y], r.X, r.X+r.W)))
+			assert.Contains(t, []string{apiLogTabs[i], apiLogShortTabs[i], apiLogTightTabs[i], apiLogNarrowTabs[i]}, strings.TrimSpace(ansi.Cut(view[r.Y], r.X, r.X+r.W)))
 			m = clickID(t, m, id)
 			assert.Equal(t, i, m.apiLogTab)
 		}
@@ -51,9 +51,7 @@ func TestAPILogTabsAnswerToAPress(t *testing.T) {
 		view := seen(m)
 		first, _ := m.sh.Regions().Find("do:tab:0")
 		last, _ := m.sh.Regions().Find("do:tab:" + strconv.Itoa(len(apiLogTabs)-1))
-		if size[0] == 40 {
-			require.Greater(t, last.Y, first.Y, "setup: the strip wraps\n%s", view)
-		}
+		require.Equal(t, first.Y, last.Y, "the strip is one row at %v\n%s", size, view)
 		// Above the strip, over the list beside it and below it are no tabs.
 		m.apiLogTab = 2
 		for _, off := range [][2]int{{first.X, first.Y - 1}, {2, first.Y}, {first.X, last.Y + 1}} {
