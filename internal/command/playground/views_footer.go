@@ -27,6 +27,18 @@ func (m Model) statusKeys() []string {
 		return []string{"↵ " + strings.ToLower(m.confirm.verb()), "esc cancel"}
 	case m.confirm != nil:
 		return []string{"y " + strings.ToLower(m.confirm.verb()), "esc cancel"}
+	case m.shownReview() != nil && !m.review.latest:
+		var keys []string
+		if m.review.unread {
+			keys = append(keys, "r try again")
+		}
+		if !m.review.reading {
+			keys = append(keys, "y apply")
+		}
+		if m.review.fit > 0 {
+			keys = append(keys, "c toggle copy")
+		}
+		return append(keys, "esc cancel")
 	case m.shownReview() != nil && m.review.fit > 0:
 		return []string{"↵ apply", "c toggle copy", "esc back"}
 	case m.shownReview() != nil:
@@ -88,7 +100,11 @@ func (m Model) statusKeys() []string {
 		// whole playground rather than just the in-flight suite.
 		return []string{"running…", "esc back", "ctrl+c quit"}
 	case m.section == secModel && m.modelPicking:
-		keys := []string{"↑↓ choose", "/ filter", "↵ load"}
+		enter := "↵ load"
+		if m.pickedOpenVersion() {
+			enter = "↵ close"
+		}
+		keys := []string{"↑↓ choose", "/ filter", enter}
 		if text, _ := m.copyText(); text != "" {
 			keys = append(keys, "y copy")
 		}

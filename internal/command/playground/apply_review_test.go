@@ -179,7 +179,8 @@ func TestOpeningTheEditorReadsUnreadAssertions(t *testing.T) {
 
 	m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-0"})
 	m, _ = save(t, m, reviewOld+"    define editor: [user]\n")
-	assert.True(t, m.modelApplying, "a harmless edit with a known, empty set was held up")
+	require.NotNil(t, m.review, "an older version is always shown first")
+	assert.True(t, m.review.assertionsRead)
 }
 
 func TestAModelArrivingUnderTheEditorHasItsAssertionsRead(t *testing.T) {
@@ -261,8 +262,7 @@ func TestRestoringAnOlderVersionSaysWhatItWasComparedWith(t *testing.T) {
 	require.NotNil(t, m.review)
 	view := seen(m)
 	assert.Contains(t, view, "Changes from the older version you opened")
-	assert.Contains(t, view, "None. Newer versions are not compared.")
-	assert.NotContains(t, view, "No type or relation changes.")
+	assert.Contains(t, view, "No type or relation changes.")
 }
 
 func TestASmallWindowStartsWithTheCounts(t *testing.T) {

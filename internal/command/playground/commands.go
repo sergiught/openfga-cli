@@ -71,6 +71,8 @@ type modelsListedMsg struct {
 	models []openfga.AuthorizationModel
 	err    error
 	capped bool // the store holds older ones than these
+	// before is the version under the last one of a capped list.
+	before *openfga.AuthorizationModel
 }
 
 type tuplesLoadedMsg struct {
@@ -371,17 +373,18 @@ func loadModelsCmd(ctx context.Context, cl *openfga.Client, storeID string, gen 
 	return func() tea.Msg {
 		var models []openfga.AuthorizationModel
 		capped := false
+		var before *openfga.AuthorizationModel
 		for m, err := range cl.AuthorizationModels.All(ctx, nil, openfga.WithStore(storeID)) {
 			if err != nil {
 				return modelsListedMsg{storeID: storeID, gen: gen, err: err}
 			}
 			if len(models) == modelsDisplayCap {
-				capped = true
+				capped, before = true, &m
 				break
 			}
 			models = append(models, m)
 		}
-		return modelsListedMsg{storeID: storeID, gen: gen, models: models, capped: capped}
+		return modelsListedMsg{storeID: storeID, gen: gen, models: models, capped: capped, before: before}
 	}
 }
 

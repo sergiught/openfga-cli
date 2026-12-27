@@ -324,6 +324,7 @@ func TestTheSwitcherHintDoesNotWrapForCopy(t *testing.T) {
 	for _, w := range []int{60, 100, 110, 130, 160} {
 		m := sizedModel(t, w, 30)
 		m.section, m.modelPicking = secModel, true
+		m.modelID = "model-0" // on the open version there is nothing to load
 		lines := strings.Split(plainView(m), "\n")
 		row := lines[len(lines)-1]
 		for _, hint := range []string{"↑↓ choose", "/ filter", "↵ load", "y copy", "esc cancel"} {

@@ -66,6 +66,8 @@ func (m Model) asks() bool {
 		return true
 	case "confirm":
 		return m.confirm.require == ""
+	case "review":
+		return !m.review.latest // an older version: Cancel has the focus
 	}
 	return false
 }
@@ -140,6 +142,11 @@ func (m Model) dialogButtons() []widget.Button {
 		bs = pair(label, "ctrl+s")
 	case "models":
 		bs = pair("Load", "enter")
+		if m.pickedOpenVersion() {
+			b := button("Close", "enter")
+			b.Main = true
+			bs = []widget.Button{b}
+		}
 	case "history":
 		bs = pair("Rerun", "enter")
 	default:

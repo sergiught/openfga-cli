@@ -688,6 +688,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.toasts.Push(level, said), loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen))
 
+	case newestModelMsg:
+		return m.takeNewest(msg)
+
 	case modelsListedMsg:
 		// A rapid close/reopen of the model switcher can have two list loads in
 		// flight against the same store; only storeID was checked here before,
@@ -701,7 +704,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastLoad("models", msg.err)
 		}
 		m.heard(nil)
-		m.models, m.modelsCapped = msg.models, msg.capped
+		m.models, m.modelsCapped, m.modelBefore = msg.models, msg.capped, msg.before
+		m.versionDiffs = map[string]versionDiff{}
 		// A model written since the list was asked for is not in it.
 		if i := slices.IndexFunc(m.models, func(a openfga.AuthorizationModel) bool { return a.ID == m.modelID }); i >= 0 {
 			m.modelIsLatest = i == 0
@@ -2260,6 +2264,10 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
+		if m.pickedOpenVersion() {
+			m.modelPicking = false
+			return m, nil
+		}
 		if it, ok := m.modelsList.Selected(); ok && it.Index < len(m.models) {
 			// The write's reply loads the version it made, over a pick made
 			// meanwhile.
@@ -2489,6 +2497,9 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	}
 	m.editorErr = ""
 	if m.review = m.reviewApply(); m.review != nil {
+		if !m.review.latest {
+			return m, m.readNewest()
+		}
 		return m, nil
 	}
 	return m.writeModel(nil)

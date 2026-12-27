@@ -310,7 +310,11 @@ func (m Model) dialogContent() (string, string) {
 		return c.title, body
 	case m.shownReview() != nil:
 		_, room := m.sh.DialogRoom(m.dialogButtons(), "", true)
-		return "Apply this model?", m.review.body(room < 8)
+		title := "Apply this model?"
+		if !m.review.latest {
+			title = "Write an older model as the newest?"
+		}
+		return title, m.review.body(room < 8)
 	case m.wb.newPromptOpen:
 		// The note row: the error, else the path the name will become.
 		dw, _ := m.sh.DialogSize()
@@ -409,7 +413,12 @@ func (m Model) dialogContent() (string, string) {
 		if m.modelsCapped && len(m.models) > 0 {
 			title += " · the newest " + itoa(modelsDisplayCap)
 		}
-		return title, m.pickerBody(inner)
+		body := m.pickerBody(inner)
+		if room := m.versionNoteRoom(); room > 0 && len(m.models) > 0 {
+			// The last version's own blank row goes, so that one is left.
+			body = clipRows(body, min(room, 3*len(m.modelsList.Model.Items()))) + "\n\n" + m.versionNote()
+		}
+		return title, body
 	case m.section == secQuery && m.historyPicking:
 		return "Recent queries", m.pickerBody(m.historyList.View())
 	}

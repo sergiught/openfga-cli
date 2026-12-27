@@ -155,12 +155,14 @@ func TestReloadFollowsTheLatest(t *testing.T) {
 // The list on hand was read before the newer version was written, so it must
 // not outvote what the load of the picked one was told.
 func TestPickingSaysAVersionIsNoLongerLatest(t *testing.T) {
-	s := &versionStore{ids: []string{oldModelID}}
+	const olderID = "01HG0000000000000000000000"
+	s := &versionStore{ids: []string{oldModelID, olderID}}
 	m := openPicker(t, modelChoice(t, s, oldModelID))
-	s.set("", newModelID, oldModelID)
+	s.set("", newModelID, oldModelID, olderID)
+	m, _ = m.Update(key("down"))
 	was := m.(Model).modelGen
 	m = pumpUntil(t, m, "the pick", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) }, key("enter"))
-	if got := plainView(m.(Model)); !strings.Contains(got, oldModelID+" (not latest)") {
+	if got := plainView(m.(Model)); !strings.Contains(got, olderID+" (not latest)") {
 		t.Errorf("the top bar should say a newer version exists:\n%s", got)
 	}
 }
@@ -277,7 +279,7 @@ func TestModelPickerShowsWhenEachWasWritten(t *testing.T) {
 		if size[0] < 100 {
 			continue
 		}
-		for _, want := range []string{"latest · " + localStamp(written(1)) + " · schema 1.1", "open · " + localStamp(written(0)) + " · schema 1.1"} {
+		for _, want := range []string{"latest · " + localStamp(written(1)) + " · schema 1.1", "open now · " + localStamp(written(0)) + " · schema 1.1"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("want %q:\n%s", want, got)
 			}
@@ -297,7 +299,7 @@ func TestModelPickerShowsWhenEachWasWritten(t *testing.T) {
 
 func TestModelPickerKeepsTheMarksWhenNarrow(t *testing.T) {
 	s := &versionStore{ids: []string{newModelID, oldModelID}}
-	for _, open := range []struct{ id, marks string }{{newModelID, "latest · open · "}, {oldModelID, "open · "}} {
+	for _, open := range []struct{ id, marks string }{{newModelID, "latest · open now · "}, {oldModelID, "open now · "}} {
 		m, _ := modelChoice(t, s, open.id).Update(tea.WindowSizeMsg{Width: 40, Height: 10})
 		m = openPicker(t, m)
 		if open.id == oldModelID {

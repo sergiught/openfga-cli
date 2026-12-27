@@ -191,6 +191,7 @@ func TestPickerNamesItsKeysInTheStatusRow(t *testing.T) {
 	for _, sz := range [][2]int{{100, 30}, {80, 24}, {40, 10}} {
 		m := sizedModel(t, sz[0], sz[1])
 		m.section, m.modelPicking = secModel, true
+		m.modelID = "model-0" // on the open version there is nothing to load
 		got := ansi.Strip(m.viewString())
 		want := []string{"↑↓ choose", "esc cancel"}
 		if sz[1] != 10 {

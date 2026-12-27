@@ -76,6 +76,10 @@ type storeState struct {
 	models       []openfga.AuthorizationModel
 	modelPicking bool
 	modelsCapped bool // the picker lists only the newest modelsDisplayCap
+	// modelBefore is the version under the last listed one of a capped list.
+	modelBefore *openfga.AuthorizationModel
+	// versionDiffs is what each listed version changed, once asked.
+	versionDiffs map[string]versionDiff
 	graph        fga.Graph
 	// graphSel is the selected diagram card's type ("" when nothing is
 	// selected, i.e. a small model with no relations); graphExpanded lists the

@@ -629,7 +629,9 @@ type Model struct {
 	// review is shown before a write, nil with none. It stays with the text
 	// when the store is found gone, so it is not part of storeState.
 	review *applyReview
-	opt    optimizer
+	// newestGen numbers the reads of the newest model a review asks for.
+	newestGen int
+	opt       optimizer
 
 	// API Logs.
 	apiLogTop     int             // the newest-first place of the list's first row
@@ -1281,7 +1283,11 @@ func (m *Model) resize() {
 	if dh > 12 {
 		dh = 12
 	}
-	m.modelsList.SetSize(dw, dh)
+	mh := dh
+	if room := m.versionNoteRoom(); room > 0 {
+		mh = min(dh, room)
+	}
+	m.modelsList.SetSize(dw, mh)
 	m.historyList.SetSize(dw, dh)
 	if m.form != nil {
 		m.fitForm()
@@ -1598,7 +1604,7 @@ func (m *Model) populateModels() {
 			parts = append(parts, "latest")
 		}
 		if md.ID == m.modelID {
-			parts = append(parts, "open")
+			parts = append(parts, "open now")
 		}
 		// A version's ID is a ULID, so it holds the time it was written.
 		if u, err := ulid.ParseStrict(md.ID); err == nil {

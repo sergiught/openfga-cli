@@ -1,8 +1,9 @@
 package playground
 
 // Writing a model is quiet unless it leaves something behind: loaded tuples
-// that stop fitting, types or relations that go, or assertions, which belong to
-// the version they were written on. Then it is shown first.
+// stop fitting, types or relations that go, or assertions, which belong to
+// the version they were written on. Then it is shown first. An older version
+// written as the newest is always shown, beside the newest one.
 
 import (
 	"context"
@@ -11,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/openfga/openfga/pkg/typesystem"
 	"github.com/sergiught/go-openfga/openfga"
@@ -32,7 +34,13 @@ type applyReview struct {
 	connGen          int
 	storeID, modelID string // what was compared with
 	latest           bool   // modelID was the store's newest
-	older            bool   // the store had a newer one
+
+	// With an older version open the newest one is read, and only it.
+	gen     int // of that read
+	reading bool
+	unread  bool
+	gone    []string                      // what the newest has and next does not
+	written *openfgav1.AuthorizationModel // next, to set beside the newest
 
 	compared bool // the open version could be read
 	changes  []modeldiff.Entry
@@ -56,7 +64,7 @@ func (r applyReview) needed() bool {
 		return e.Kind == modeldiff.TypeRemoved || e.Kind == modeldiff.RelationRemoved
 	})
 	// Unread ones may be there.
-	return removed || len(r.misfits) > 0 || !r.assertionsRead || len(r.assertions) > 0
+	return !r.latest || removed || len(r.misfits) > 0 || !r.assertionsRead || len(r.assertions) > 0
 }
 
 // reviewApply compares the editor's model with the open one, using only what is
@@ -70,7 +78,7 @@ func (m Model) reviewApply() *applyReview {
 		return nil // the write says why
 	}
 	r := &applyReview{
-		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest, older: m.modelIsOlder,
+		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest, written: next.Proto,
 		tuplesRead: m.tuplesLoaded, partial: m.tuplesCapped || m.tupleFilters.applied.Active(),
 		next: next.SDK, waited: !m.assertionsKnown(),
 	}
@@ -117,6 +125,87 @@ func (m Model) reviewApply() *applyReview {
 		return nil
 	}
 	return r
+}
+
+// newestModelMsg is the store's newest model, read for the review.
+type newestModelMsg struct {
+	gen     int
+	id, dsl string
+	err     error
+}
+
+// readNewest asks for the store's newest model for the open review. One this
+// program has in memory may have been passed since.
+func (m *Model) readNewest() tea.Cmd {
+	m.newestGen++
+	r := *m.review
+	r.gen, r.reading, r.unread = m.newestGen, true, false
+	m.review = &r
+	m.beginLoad()
+	ctx, cl, storeID, gen := m.ctx, m.client, m.storeID, m.newestGen
+	return func() tea.Msg {
+		newest, err := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(storeID))
+		if err != nil {
+			return newestModelMsg{gen: gen, err: err}
+		}
+		return newestModelMsg{gen: gen, id: newest.ID, dsl: modelToDSL(newest)}
+	}
+}
+
+// takeNewest puts the newest model into the review that asked for it.
+func (m Model) takeNewest(msg newestModelMsg) (tea.Model, tea.Cmd) {
+	m.endLoad()
+	if m.review == nil || m.review.gen != msg.gen {
+		return m, nil
+	}
+	m.heard(msg.err)
+	r := *m.review
+	r.reading = false
+	// It was not older after all: whether it was the newest was never learned.
+	if msg.err == nil && msg.id == r.modelID {
+		m.modelIsLatest, m.modelIsOlder, m.modelFollows = true, false, true
+		m.review = nil
+		return m.applyEditor()
+	}
+	was, err := transformer.TransformDSLToProto(msg.dsl)
+	if r.unread = msg.err != nil || err != nil; !r.unread {
+		r.gone = goneWords(modeldiff.Diff(&optimize.Model{Proto: was}, &optimize.Model{Proto: r.written}))
+	}
+	m.keepFocus(func() { m.review = &r })
+	return m, nil
+}
+
+// goneWords names what the old side of res has and the new one does not. A
+// definition that differs is one of them: the newest one goes.
+func goneWords(res modeldiff.Result) []string {
+	var out []string
+	for _, e := range slices.Concat(res.Breaking, res.Changed) {
+		var s string
+		switch e.Kind {
+		case modeldiff.TypeRemoved:
+			s = "type " + e.Type
+		case modeldiff.RelationRemoved:
+			s = "relation " + e.Type + "#" + e.Relation
+		case modeldiff.DirectTypeRemoved:
+			// The user type is the first thing the detail quotes.
+			_, rest, _ := strings.Cut(e.Detail, "`")
+			user, _, _ := strings.Cut(rest, "`")
+			s = user + " as a user of " + e.Type + "#" + e.Relation
+		case modeldiff.RewriteChanged:
+			s = "how " + e.Type + "#" + e.Relation + " is defined"
+		case modeldiff.ConditionRemoved:
+			s = "condition " + e.Condition
+		case modeldiff.ConditionParamRemoved, modeldiff.ConditionParamTypeChanged,
+			modeldiff.ConditionParamAdded, modeldiff.ConditionExpressionChanged:
+			s = "how condition " + e.Condition + " is defined"
+		default:
+			continue
+		}
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // assertionsKnown reports whether the open version's assertions are read.
@@ -229,12 +318,18 @@ func (m Model) handleReviewApplyKey(key string) (tea.Model, tea.Cmd) {
 			r.copy = !r.copy
 		}
 	case "enter", "ctrl+s":
-		m.review = nil
-		// Something landed under it: look again.
-		if r.connGen != m.connGen || r.storeID != m.storeID || r.modelID != m.modelID {
-			return m.applyEditor()
+		// An older version takes "y": neither ↵ nor a second ctrl+s writes it.
+		if r.latest {
+			return m.writeReviewed(r)
 		}
-		return m.writeModel(r)
+	case "y":
+		if !r.latest && !r.reading {
+			return m.writeReviewed(r)
+		}
+	case "r":
+		if r.unread {
+			return m, m.readNewest()
+		}
 	case "j":
 		m.scrollMessageDialog("down")
 	case "k":
@@ -249,9 +344,23 @@ func (m Model) handleReviewApplyKey(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// writeReviewed is the write the review was about.
+func (m Model) writeReviewed(r *applyReview) (tea.Model, tea.Cmd) {
+	m.review = nil
+	// Something landed under it: look again.
+	if r.connGen != m.connGen || r.storeID != m.storeID || r.modelID != m.modelID {
+		return m.applyEditor()
+	}
+	return m.writeModel(r)
+}
+
 // buttons are the review's, the way out last.
 func (r applyReview) buttons() []widget.Button {
-	return append(r.copyButtons(), widget.Button{ID: "type:enter", Label: "Apply", Main: true}, widget.Button{ID: "type:esc", Label: "Back"})
+	apply, out := widget.Button{ID: "type:enter", Label: "Apply", Main: true}, widget.Button{ID: "type:esc", Label: "Back"}
+	if !r.latest {
+		apply.ID, apply.Disabled, out.Label = "type:y", r.reading, "Cancel"
+	}
+	return append(r.copyButtons(), apply, out)
 }
 
 // counts is the review in one line, for a window that shows little more.
@@ -263,7 +372,9 @@ func (r applyReview) counts() string {
 			removed++
 		}
 	}
-	if removed > 0 {
+	if n := len(r.gone); n > 0 {
+		parts = append(parts, itoa(n)+" of the newest gone")
+	} else if removed > 0 && r.latest {
 		parts = append(parts, itoa(removed)+" removed")
 	}
 	switch n := len(r.misfits); {
@@ -311,18 +422,31 @@ func (r applyReview) body(small bool) string {
 			out = append(out, viz.Fg(style.Amber, c))
 		}
 	}
-	plain("Apply writes a new version. The old one stays.")
-
-	if r.older {
-		head("Changes from the older version you opened")
-	} else {
+	if r.latest {
+		plain("Apply writes a new version. The old one stays.")
 		head("Changes")
+	} else {
+		opened := "You opened version " + midElide(safeText(r.modelID)) + "."
+		switch {
+		case r.reading:
+			plain(opened)
+			faint("Reading the newest version…")
+		case r.unread:
+			plain(opened)
+			out = append(out, viz.Fg(style.Amber, "The newest version could not be read, so what will be gone is not known. r tries again."))
+		case len(r.gone) == 0:
+			plain(opened + " Nothing of the newest version will be gone.")
+		default:
+			plain(opened + " The newest version has these, and they will be gone:")
+			for _, line := range r.gone {
+				out = append(out, viz.Fg(style.Red, safeText(line)))
+			}
+		}
+		head("Changes from the older version you opened")
 	}
 	switch {
 	case !r.compared:
 		faint("The open version can't be read, so they are not listed.")
-	case len(r.changes) == 0 && r.older:
-		faint("None. Newer versions are not compared.")
 	case len(r.changes) == 0:
 		faint("No type or relation changes.")
 	}
