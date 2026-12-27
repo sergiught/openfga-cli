@@ -63,9 +63,9 @@ func fillRows(b *nodeBox, t TypeNode, facts []Fact, opts DiagramOptions, look ca
 // nameCells is a relation's name, white when a tuple can name the relation.
 func nameCells(f Fact) []scell {
 	if f.Assigned {
-		return styledRunes(f.Name, style.Fg)
+		return asName(styledRunes(f.Name, style.Fg))
 	}
-	return styledRunes(f.Name, style.Muted)
+	return asName(styledRunes(f.Name, style.Muted))
 }
 
 // cut shortens cells to n, the last of them "…".

@@ -29,6 +29,9 @@ type DiagramOptions struct {
 	FocusEdges bool
 	Width      int  // cells the diagram should fit; 0 = no limit
 	Plain      bool // the panel is open: rows show the name, and the cost icon where the cards still fit
+	// Walked is the relation of the selected card that the panel explains, ""
+	// without. It is painted and ends lines, and never moves a card.
+	Walked string
 	// Anim draws one frame of the model graph's motion; nil is the static
 	// diagram. It is render-time only: the cached layout and routing ignore it.
 	Anim *DiagramAnim
@@ -123,13 +126,18 @@ func (g Graph) Holds(dc *DiagramCache, cost bool, opts DiagramOptions) bool {
 	return dc.matches(g, opts)
 }
 
-// routedDiagram is a laid-out diagram with its edges drawn but no cards yet.
+// routedDiagram is a laid-out diagram with its lines routed but nothing drawn.
 type routedDiagram struct {
 	boxes  []*nodeBox
-	edges  *canvas
+	w, h   int
+	lines  []routedLine
 	header string
 	bounds []CardBounds
 	rows   int // canvas rows the settled diagram draws on
+	walk   struct {
+		typ, relation string
+		lines         []routedLine // the lines as last walked
+	}
 }
 
 // RenderDiagramCached is RenderDiagramLayout reusing cache's layout when only
@@ -150,7 +158,14 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 		}
 	}
 
-	c := r.edges.clone()
+	walk := g.walkOf(opts)
+	lines := r.lines
+	if walk != nil {
+		lines = r.walkedLines(walk.typ, walk.relation)
+	}
+
+	c := newCanvas(r.w, r.h)
+	paintLines(c, lines, lineLooks(opts.Selected, walk))
 	anim := opts.Anim
 	if anim != nil {
 		if _, _, ok := style.GradientEnds(); ok && anim.Reveal < 1 {
@@ -176,7 +191,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 			cp.y++
 			bb = &cp
 		}
-		drawCard(c, bb, b.typ == opts.Selected)
+		drawCard(c, bb, b.typ == opts.Selected, walk)
 		cards = append(cards, cardSpan{k: index[b.typ], x: bb.x, y: bb.y, w: bb.w, h: bb.h})
 		if _, _, ok := style.GradientEnds(); ok && prog < 1 {
 			fadeRect(c, bb.x, bb.y, bb.w, bb.h, prog)
@@ -229,41 +244,97 @@ func focusOf(opts DiagramOptions) string {
 	return ""
 }
 
+// walk is the relation open on the selected card, and what leads to it.
+type walk struct {
+	typ, relation string
+	path          map[string]bool
+}
+
+// walkOf is nil when no relation of the selected card is open.
+func (g Graph) walkOf(opts DiagramOptions) *walk {
+	if opts.Selected == "" || opts.Walked == "" {
+		return nil
+	}
+	path := g.Path(opts.Selected, opts.Walked)
+	if len(path) == 0 {
+		return nil
+	}
+	return &walk{typ: opts.Selected, relation: opts.Walked, path: path}
+}
+
+// onPath reports whether something leads to the open relation through l.
+func (w *walk) onPath(l line) bool {
+	from := l.from
+	if l.fromRel != "" {
+		from += "#" + l.fromRel
+	}
+	return w.path[from] && slices.ContainsFunc(l.rels, func(rel string) bool { return w.path[l.to+"#"+rel] })
+}
+
+func (l line) touches(typ string) bool { return l.from == typ || l.to == typ }
+
+// lineLooks says how each line is painted. At rest the selected card's are
+// bright. With a relation open the lines straight into it are bright, the
+// others on its path dimmer, and the rest dimmer still.
+func lineLooks(selected string, w *walk) func(line) lineLook {
+	mono := style.Active.Name == "mono"
+	bright := lineLook{level: 2, fg: lineColor(style.Green), bold: mono}
+	dim := lineLook{level: 1, fg: edgeColor()}
+	rest := lineLook{fg: dim.fg}
+	if w != nil && !mono {
+		rest.fg = style.Blend(style.BgBase, style.Green, 0.25)
+	}
+	return func(l line) lineLook {
+		switch {
+		case w == nil:
+			if selected != "" && l.touches(selected) {
+				return bright
+			}
+			return dim
+		case l.to == w.typ && slices.Contains(l.rels, w.relation):
+			return bright
+		case w.onPath(l):
+			return dim
+		}
+		return rest
+	}
+}
+
 // PrepareDiagram does here all of a layout that reads the theme, and returns
 // the rest of it, to be called once. The rest reads nothing the program writes
 // to, so it may run off the main loop while the theme changes.
 //
-// The layout does not depend on the selection, beyond which edges FocusEdges
+// The layout does not depend on the selection, beyond which lines FocusEdges
 // keeps.
 func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
-	// Layout always sees every edge, so cards keep their place as the
-	// focused selection moves.
-	edges := g.diagramEdges()
-	boxes, w, h := g.placeBoxes(opts, edges)
-
-	shown := edges
-	if focus := focusOf(opts); focus != "" {
-		shown = nil
-		for _, e := range edges {
-			if e.From == focus || e.To == focus {
-				shown = append(shown, e)
-			}
-		}
+	// Layout always sees every line, so cards keep their place as the focused
+	// selection moves.
+	boxes, w, h := g.placeBoxes(opts)
+	lines := g.lines()
+	focus := focusOf(opts)
+	if focus != "" {
+		lines = slices.DeleteFunc(lines, func(l line) bool { return !l.touches(focus) })
 	}
 
 	header := g.DiagramHeader(opts)
-	col := edgeColor()
-	made := &DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, plain: opts.Plain, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight()}
+	made := &DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, plain: opts.Plain, focus: focus, theme: style.Active.Name, light: style.IsLight()}
 
 	return func() *DiagramCache {
-		c := newCanvas(w, h)
-		routeEdges(c, boxes, shown, col)
-		mirror(c, boxes)
+		mirror(boxes, w)
+		routed, w, h := routeDiagram(boxes, w, h, lines)
 
 		headerLines := strings.Count(header, "\n") + 2
 		bounds := make([]CardBounds, 0, len(boxes))
+		// The lowest drawn row is a line's or a card's bottom border.
+		rows := 0
 		for _, b := range boxes {
 			bounds = append(bounds, CardBounds{Type: b.typ, X: b.x, Y: b.y + headerLines, W: b.w, H: b.h})
+			rows = max(rows, b.y+b.h)
+		}
+		for _, l := range routed {
+			for _, p := range l.path {
+				rows = max(rows, p[1]+1)
+			}
 		}
 		sort.Slice(bounds, func(i, j int) bool {
 			if bounds[i].X != bounds[j].X {
@@ -271,15 +342,7 @@ func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
 			}
 			return bounds[i].Y < bounds[j].Y
 		})
-		// The lowest drawn row is an edge's or a card's bottom border.
-		rows := c.h
-		for rows > 0 && !slices.ContainsFunc(c.cells[rows-1], func(s scell) bool { return s.r != ' ' }) {
-			rows--
-		}
-		for _, b := range boxes {
-			rows = max(rows, b.y+b.h)
-		}
-		made.routed = &routedDiagram{boxes: boxes, edges: c, header: header, bounds: bounds, rows: rows}
+		made.routed = &routedDiagram{boxes: boxes, w: w, h: h, lines: routed, header: header, bounds: bounds, rows: rows}
 		return made
 	}
 }
@@ -299,8 +362,8 @@ func (g Graph) CardOrder(opts DiagramOptions) []string {
 	if len(g.Types) == 0 {
 		return nil
 	}
-	boxes, w, h := g.placeBoxes(opts, g.diagramEdges())
-	mirror(newCanvas(w, h), boxes)
+	boxes, w, _ := g.placeBoxes(opts)
+	mirror(boxes, w)
 	slices.SortFunc(boxes, func(a, b *nodeBox) int { return cmp.Or(cmp.Compare(a.x, b.x), cmp.Compare(a.y, b.y)) })
 	order := make([]string, len(boxes))
 	for i, b := range boxes {
@@ -377,14 +440,14 @@ func (g Graph) DiagramHeader(opts DiagramOptions) string {
 //
 // Everything up to mirror works right to left: the types nothing depends on
 // come first and the users last, which is the order the edges run in.
-func (g Graph) placeBoxes(opts DiagramOptions, edges []DiagramEdge) (boxes []*nodeBox, w, h int) {
+func (g Graph) placeBoxes(opts DiagramOptions) (boxes []*nodeBox, w, h int) {
 	facts := make(map[string][]Fact, len(g.Types))
 	for _, t := range g.Types {
 		facts[t.Name] = g.Facts(t.Name)
 	}
 	place := func(look cardLook) {
 		boxes, w, h = g.buildBoxes(opts, facts, look), 0, 0
-		side := layoutBoxes(boxes, edges, opts.Width, opts.ViewportHeight)
+		side := layoutBoxes(boxes, g.Edges, opts.Width, opts.ViewportHeight)
 		for _, b := range boxes {
 			w = max(w, b.x+b.w+side)
 			h = max(h, b.y+b.h+margin)
@@ -411,6 +474,9 @@ type scell struct {
 	bg   color.Color
 	bold bool
 	ul   bool // underline: the mono card title's stand-in for the accent colour
+	// faint is mono's stand-in for a dimmed colour.
+	faint bool
+	name  bool // a relation's name, which the open one paints in the accent
 }
 
 type nodeBox struct {
@@ -421,11 +487,10 @@ type nodeBox struct {
 	rels   []string    // relation names, parallel to rows
 	cols   [][][]scell // rows arranged into interior columns
 	colW   []int
-	rowY   map[string]int // relation name -> absolute canvas row; title keyed by ""
+	rowY   map[string]int // relation name -> absolute canvas row
 	innerW int
 	w, h   int
 	x, y   int
-	lane   int // columns between the card and the lane its edges share
 	col    int
 	order  int // position within its column
 }
@@ -515,11 +580,10 @@ func ownMarkCells(own bool) []scell {
 // firstRow is a card's first relation, under its top border, name and rule.
 const firstRow = 3
 
-// fillRowIndex records the absolute canvas row of every relation, and under ""
-// the first of them, where an edge naming no relation docks, as do those of a
-// card without any. b.y must already be known.
+// fillRowIndex records the absolute canvas row of every relation. b.y must
+// already be known.
 func fillRowIndex(b *nodeBox) {
-	b.rowY = map[string]int{"": b.y + firstRow}
+	b.rowY = map[string]int{}
 	i := 0
 	for _, col := range b.cols {
 		for j := range col {
@@ -534,7 +598,7 @@ func fillRowIndex(b *nodeBox) {
 func relationRow(r Relation, own bool) []scell {
 	gr, gc := r.heatGlyph()
 	cells := []scell{{r: gr, fg: gc}, {r: ' '}}
-	cells = append(cells, styledRunes(r.Name, style.Cyan)...)
+	cells = append(cells, asName(styledRunes(r.Name, style.Cyan))...)
 	cells = append(cells, ownMarkCells(own)...)
 	for _, e := range r.Edges {
 		cells = append(cells, scell{r: ' '})
@@ -549,6 +613,14 @@ func relationRow(r Relation, own bool) []scell {
 			cells = append(cells, scell{r: '⇡', fg: style.Amber})
 			cells = append(cells, styledRunes(e.Label, style.Fg)...)
 		}
+	}
+	return cells
+}
+
+// asName marks cells as a relation's name, so that the open one can be found.
+func asName(cells []scell) []scell {
+	for i := range cells {
+		cells[i].name = true
 	}
 	return cells
 }
@@ -643,7 +715,6 @@ func layoutBoxes(boxes []*nodeBox, edges []DiagramEdge, width, height int) (side
 		for _, b := range cols[c] {
 			b.x = colX[c]
 			b.y = y
-			b.lane = max(2, min(gap/2, gap-4))
 			y += b.h + vg
 			fillRowIndex(b)
 		}
@@ -781,22 +852,11 @@ func columnHeight(boxes []*nodeBox, gap int) int {
 	return h
 }
 
-// mirrored maps the glyphs of a line to what they are seen from the other side.
-var mirrored = map[rune]rune{'╭': '╮', '╮': '╭', '╰': '╯', '╯': '╰', '├': '┤', '┤': '├', '◀': '▶'}
-
-// mirror turns the drawn edges and the boxes left to right, so that the users
-// come first and the lines run from them.
-func mirror(c *canvas, boxes []*nodeBox) {
-	for _, row := range c.cells {
-		slices.Reverse(row)
-		for x := range row {
-			if r, ok := mirrored[row[x].r]; ok {
-				row[x].r = r
-			}
-		}
-	}
+// mirror turns the boxes left to right, so that the users come first and the
+// lines run from them.
+func mirror(boxes []*nodeBox, w int) {
 	for _, b := range boxes {
-		b.x = c.w - b.x - b.w
+		b.x = w - b.x - b.w
 	}
 }
 
@@ -817,14 +877,6 @@ func newCanvas(w, h int) *canvas {
 		c.cells[y] = row
 	}
 	return c
-}
-
-func (c *canvas) clone() *canvas {
-	out := &canvas{w: c.w, h: c.h, cells: make([][]scell, c.h)}
-	for y, row := range c.cells {
-		out.cells[y] = slices.Clone(row)
-	}
-	return out
 }
 
 func (c *canvas) set(x, y int, s scell) {
@@ -848,6 +900,7 @@ func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string) 
 	// Cards never overlap, so left to right they cut a row into pieces.
 	slices.SortFunc(cards, func(a, b cardSpan) int { return a.x - b.x })
 	var b strings.Builder
+	around := map[runStyle][2]string{}
 	for y := 0; y < c.h; y++ {
 		row := c.cells[y]
 		end := c.w
@@ -859,13 +912,13 @@ func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string) 
 			if y < s.y || y >= s.y+s.h || s.x < x || s.x+s.w > end {
 				continue
 			}
-			writeCells(&b, row[x:s.x])
+			writeCells(&b, row[x:s.x], around)
 			var card strings.Builder
-			writeCells(&card, row[s.x:s.x+s.w])
+			writeCells(&card, row[s.x:s.x+s.w], around)
 			b.WriteString(mark(s.k, card.String()))
 			x = s.x + s.w
 		}
-		writeCells(&b, row[x:end])
+		writeCells(&b, row[x:end], around)
 		if y < c.h-1 {
 			b.WriteByte('\n')
 		}
@@ -873,36 +926,51 @@ func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string) 
 	return b.String()
 }
 
+// runStyle is what the cells of one run have in common.
+type runStyle struct {
+	fg, bg          color.Color
+	bold, ul, faint bool
+}
+
 // writeCells renders a run of cells, one escape sequence per change of style.
-func writeCells(b *strings.Builder, row []scell) {
+// around keeps what each style puts before and after its text: lipgloss is too
+// slow to ask for every run of a large model on every step through it.
+func writeCells(b *strings.Builder, row []scell, around map[runStyle][2]string) {
 	x, end := 0, len(row)
 	for x < end {
-		s := row[x]
+		s := runStyle{row[x].fg, row[x].bg, row[x].bold, row[x].ul, row[x].faint}
 		j := x
 		var seg []rune
-		for j < end && row[j].fg == s.fg && row[j].bg == s.bg && row[j].bold == s.bold && row[j].ul == s.ul {
+		for j < end && (runStyle{row[j].fg, row[j].bg, row[j].bold, row[j].ul, row[j].faint}) == s {
 			seg = append(seg, row[j].r)
 			j++
 		}
-		st := lipgloss.NewStyle()
-		if s.fg != nil {
-			st = st.Foreground(s.fg)
-		}
-		if s.bg != nil {
-			st = st.Background(s.bg)
-		}
-		if s.bold {
-			st = st.Bold(true)
-		}
-		if s.ul {
-			st = st.Underline(true)
-		}
-		if s.fg == nil && s.bg == nil && !s.bold && !s.ul {
-			b.WriteString(string(seg))
-		} else {
-			b.WriteString(st.Render(string(seg)))
-		}
 		x = j
+		if s == (runStyle{}) {
+			b.WriteString(string(seg))
+			continue
+		}
+		ends, ok := around[s]
+		if !ok {
+			st := lipgloss.NewStyle()
+			if s.fg != nil {
+				st = st.Foreground(s.fg)
+			}
+			if s.bg != nil {
+				st = st.Background(s.bg)
+			}
+			st = st.Bold(s.bold).Faint(s.faint)
+			if s.ul {
+				// An underline is written rune by rune.
+				b.WriteString(st.Underline(true).Render(string(seg)))
+				continue
+			}
+			ends[0], ends[1], _ = strings.Cut(st.Render("x"), "x")
+			around[s] = ends
+		}
+		b.WriteString(ends[0])
+		b.WriteString(string(seg))
+		b.WriteString(ends[1])
 	}
 }
 
@@ -930,8 +998,9 @@ func fadeRect(c *canvas, x0, y0, w, h int, k float64) {
 }
 
 // drawCard draws a type's card: its name and how many relations it has over a
-// rule, then the relations, on a surface of its own.
-func drawCard(c *canvas, b *nodeBox, selected bool) {
+// rule, then the relations, on a surface of its own. With a relation open, w
+// marks it on its card and dims what has nothing to do with it.
+func drawCard(c *canvas, b *nodeBox, selected bool, w *walk) {
 	mono := style.Active.Name == "mono"
 	border, fill := style.Subtle, style.BgPanel
 	if selected {
@@ -960,6 +1029,27 @@ func drawCard(c *canvas, b *nodeBox, selected bool) {
 	c.set(left, bottom, scell{r: '╰', fg: border})
 	c.set(right, bottom, scell{r: '╯', fg: border})
 
+	// Blending is slow, and a card has few colours.
+	faded := map[color.Color]color.Color{}
+	dimmed := func(cells []scell) []scell {
+		out := slices.Clone(cells)
+		for i := range out {
+			switch {
+			case mono:
+				out[i].faint = true
+			case out[i].fg != nil:
+				to := faded[out[i].fg]
+				if to == nil {
+					to = style.Blend(fill, out[i].fg, 0.4)
+					faded[out[i].fg] = to
+				}
+				out[i].fg = to
+			}
+		}
+		return out
+	}
+	// related reports whether the relation, or the type, leads to the open one.
+	related := func(key string) bool { return w == nil || w.path[key] }
 	x0 := left + 2
 	put := func(x, y int, cells []scell) {
 		for i, s := range cells {
@@ -975,11 +1065,16 @@ func drawCard(c *canvas, b *nodeBox, selected bool) {
 			title[i].fg = style.Blend(start, end, float64(i)/float64(max(1, len(title)-1)))
 		}
 	}
+	if !related(b.typ) && !slices.ContainsFunc(b.rels, func(rel string) bool { return related(b.typ + "#" + rel) }) {
+		title = dimmed(title)
+	}
 	put(x0, b.y+1, title)
 	if len(b.rows) == 0 {
 		put(x0, b.y+firstRow, styledRunes(noRelations, style.Faintc))
 	}
 	off, k := 0, 0
+	// The open relation's cells, from the air before it to the air behind.
+	var openRow, openFrom, openTo int
 	for ci, col := range b.cols {
 		// The last column takes what a widened card has to spare.
 		width := b.colW[ci]
@@ -987,10 +1082,24 @@ func drawCard(c *canvas, b *nodeBox, selected bool) {
 			width = b.w - 4 - off
 		}
 		for j, row := range col {
-			put(x0+off, b.y+firstRow+j, row)
+			var tail []scell
 			if k < len(b.tails) {
-				put(x0+off+width-len(b.tails[k]), b.y+firstRow+j, b.tails[k])
+				tail = b.tails[k]
 			}
+			switch {
+			case w != nil && b.typ == w.typ && b.rels[k] == w.relation:
+				openRow, openFrom, openTo = b.y+firstRow+j, x0+off-1, x0+off+width
+				row = slices.Clone(row)
+				for i := range row {
+					if row[i].name {
+						row[i].fg, row[i].bold = style.Primary, true
+					}
+				}
+			case !related(b.typ + "#" + b.rels[k]):
+				row, tail = dimmed(row), dimmed(tail)
+			}
+			put(x0+off, b.y+firstRow+j, row)
+			put(x0+off+width-len(tail), b.y+firstRow+j, tail)
 			k++
 		}
 		off += b.colW[ci] + 2
@@ -1002,13 +1111,25 @@ func drawCard(c *canvas, b *nodeBox, selected bool) {
 		if selected {
 			thickenFrame(c, b)
 		}
-		return
-	}
-	for y := max(0, b.y); y <= bottom && y < c.h; y++ {
-		for x := max(0, left); x <= right && x < c.w; x++ {
-			c.cells[y][x].bg = fill
+	} else {
+		for y := max(0, b.y); y <= bottom && y < c.h; y++ {
+			for x := max(0, left); x <= right && x < c.w; x++ {
+				c.cells[y][x].bg = fill
+			}
 		}
 	}
+	if openRow == 0 {
+		return
+	}
+	if !mono {
+		tint := style.Blend(fill, style.Primary, 0.18)
+		for x := openFrom; x <= min(openTo, right-1); x++ {
+			c.cells[openRow][x].bg = tint
+		}
+	}
+	bar := c.cells[openRow][openFrom]
+	bar.r, bar.fg = '▎', style.Primary
+	c.set(openFrom, openRow, bar)
 }
 
 // drawFrame draws a card's rounded border, clears its inside of any line that
@@ -1062,234 +1183,7 @@ func thickenFrame(c *canvas, b *nodeBox) {
 	}
 }
 
-// --- edge routing (A* around the boxes) ---
-
-// routeEdges draws the edges onto c; edges that cannot be routed are skipped.
-func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge, col color.Color) {
-	grid := newRouteGrid(c, boxes)
-	search := newAStarScratch(c.w * c.h)
-	byType := indexBoxes(boxes)
-	ids := make(map[string]int32, len(boxes))
-	for i, b := range boxes {
-		ids[b.typ] = int32(i + 1)
-	}
-
-	// Stable order so port assignment is deterministic. Grouping by target
-	// (To) first lets edges that converge on the same node bundle onto a shared
-	// trunk instead of fanning into parallel lanes.
-	sorted := routableEdges(edges, byType)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		if sorted[i].To != sorted[j].To {
-			return sorted[i].To < sorted[j].To
-		}
-		return sorted[i].From < sorted[j].From
-	})
-
-	// The gutter left of every card is reserved: its trunk lane only carries
-	// edges bound for that card, and nothing but their last steps enters the
-	// columns between the two. So is the column right of a card, which holds the
-	// arrowheads (the lines run from the users, so an edge ends where its route
-	// starts). Through traffic to other cards routes further out (even the
-	// narrowest gap leaves two free columns), so a card's bundle reads as one
-	// trunk branching and never crosses another bundle.
-	for _, b := range boxes {
-		for y := b.y; y < b.y+b.h && y < c.h; y++ {
-			for x := max(0, b.x-b.lane+1); x < b.x; x++ {
-				grid.blocked[y*c.w+x] = true
-			}
-			if x := b.x - b.lane; x >= 0 {
-				grid.lane[y*c.w+x] = ids[b.typ]
-			}
-			if x := b.x + b.w; x < c.w {
-				grid.blocked[y*c.w+x] = true
-			}
-		}
-	}
-
-	for _, e := range sorted {
-		src, dst := byType[e.From], byType[e.To]
-		if src == nil || dst == nil || dst.x < dst.lane {
-			continue
-		}
-		arrow := [2]int{src.x + src.w, sourcePortRow(src, e)} // gutter cell right of source
-		start := [2]int{arrow[0] + 1, arrow[1]}
-		ty := targetPortRow(dst, e)
-		if oob(c, dst.x-1, ty) {
-			continue
-		}
-		// Phase one: find the cheapest way onto the target's trunk lane.
-		// Phase two: ride the lane to the port row and step across to the
-		// card. Every edge into a card therefore shares the one trunk.
-		laneX := dst.x - dst.lane
-		path := routeAStar(grid, search, ids[dst.typ], start, laneX, dst.y, dst.y+dst.h-1)
-		if path == nil {
-			continue
-		}
-		for y := path[len(path)-1][1]; y != ty; {
-			y += sign(ty - y)
-			path = append(path, [2]int{laneX, y})
-		}
-		for x := laneX + 1; x < dst.x; x++ {
-			path = append(path, [2]int{x, ty})
-		}
-		paintPath(c, append([][2]int{arrow}, path...), grid.usedBy, ids[dst.typ], col)
-	}
-}
-
-func sign(n int) int {
-	switch {
-	case n < 0:
-		return -1
-	case n > 0:
-		return 1
-	}
-	return 0
-}
-
-// routeGrid is the routing state over the canvas, flattened row-major
-// (cell = y*w + x). Types are identified by a nonzero id; 0 means none.
-type routeGrid struct {
-	w, h    int
-	blocked []bool  // card cells and the gutters beside them
-	lane    []int32 // trunk-lane owner: only edges into that type may enter
-	usedBy  []int32 // destination type of the edge already drawn there
-}
-
-func newRouteGrid(c *canvas, boxes []*nodeBox) *routeGrid {
-	g := &routeGrid{
-		w: c.w, h: c.h,
-		blocked: make([]bool, c.w*c.h),
-		lane:    make([]int32, c.w*c.h),
-		usedBy:  make([]int32, c.w*c.h),
-	}
-	for _, b := range boxes {
-		for y := max(0, b.y); y < b.y+b.h && y < c.h; y++ {
-			for x := max(0, b.x); x < b.x+b.w && x < c.w; x++ {
-				g.blocked[y*c.w+x] = true
-			}
-		}
-	}
-	return g
-}
-
-// passable reports whether an edge into dst may enter (x, y).
-func (g *routeGrid) passable(x, y int, dst int32) bool {
-	if x < 0 || y < 0 || x >= g.w || y >= g.h {
-		return false
-	}
-	i := y*g.w + x
-	return !g.blocked[i] && (g.lane[i] == 0 || g.lane[i] == dst)
-}
-
-// sourcePortRow is the row an edge leaves its source box from: the source
-// relation's row, else the card's first interior row.
-func sourcePortRow(b *nodeBox, e DiagramEdge) int {
-	if y, ok := b.rowY[e.Via]; ok && e.Via != "" {
-		return y
-	}
-	return b.rowY[""]
-}
-
-// targetPortRow is the row an edge arrives on: the target relation's row when
-// the edge names one, else the card's first interior row.
-func targetPortRow(b *nodeBox, e DiagramEdge) int {
-	if y, ok := b.rowY[e.ToRelation]; ok && e.ToRelation != "" {
-		return y
-	}
-	return b.rowY[""]
-}
-
-// diagramEdges is g.Edges with each direct edge that routableEdges would drop
-// (its relation is the tupleset of a ttu edge to the same type) moved to
-// another relation of From that assigns the same type directly. ParseModel
-// keeps one direct edge per target, from the first relation that assigns it,
-// so a tupleset sorting first would otherwise hide every other relation's
-// direct assignment of that type. g.Edges, the CLI's JSON, stays aggregated.
-func (g Graph) diagramEdges() []DiagramEdge {
-	type key struct{ from, to, via string }
-	ttu := map[key]bool{}
-	for _, e := range g.Edges {
-		if e.Kind == "ttu" {
-			ttu[key{e.From, e.To, e.Via}] = true
-		}
-	}
-	out := slices.Clone(g.Edges)
-	for i, e := range out {
-		if e.Kind != "direct" || !ttu[key{e.From, e.To, e.Via}] {
-			continue
-		}
-		if via, ok := g.directAssigner(e, func(rel string) bool { return ttu[key{e.From, e.To, rel}] }); ok {
-			out[i].Via = via
-		}
-	}
-	return out
-}
-
-// directAssigner finds a relation of e.From, other than one skip rejects,
-// that directly assigns e.To (as e.ToRelation's userset when set).
-func (g Graph) directAssigner(e DiagramEdge, skip func(rel string) bool) (string, bool) {
-	for _, t := range g.Types {
-		if t.Name != e.From {
-			continue
-		}
-		for _, r := range t.Relations {
-			if skip(r.Name) {
-				continue
-			}
-			for _, re := range r.Edges {
-				toRel := ""
-				if i := strings.Index(re.Label, "#"); i >= 0 {
-					toRel = re.Label[i+1:]
-				}
-				if re.Kind == "direct" && typePart(re.Label) == e.To && toRel == e.ToRelation {
-					return r.Name, true
-				}
-			}
-		}
-	}
-	return "", false
-}
-
-// routableEdges drops edges to types absent from the layout and direct edges
-// made redundant by a ttu edge over the same tupleset. Edges into relation-less
-// leaf types (such as user) are kept and land on the leaf card's first interior row.
-func routableEdges(edges []DiagramEdge, byType map[string]*nodeBox) []DiagramEdge {
-	type key struct{ from, to, via string }
-	ttu := map[key]bool{}
-	for _, e := range edges {
-		if e.Kind == "ttu" {
-			ttu[key{e.From, e.To, e.Via}] = true
-		}
-	}
-	out := make([]DiagramEdge, 0, len(edges))
-	for _, e := range edges {
-		if byType[e.To] == nil {
-			continue
-		}
-		if e.Kind == "direct" && ttu[key{e.From, e.To, e.Via}] {
-			continue
-		}
-		out = append(out, e)
-	}
-	return out
-}
-
-// dirs: 0=E 1=W 2=S 3=N
-var dirDX = [4]int{1, -1, 0, 0}
-var dirDY = [4]int{0, 0, 1, -1}
-
-func opposite(d int) int {
-	switch d {
-	case 0:
-		return 1
-	case 1:
-		return 0
-	case 2:
-		return 3
-	default:
-		return 2
-	}
-}
+// --- the router's queue ---
 
 type aStarNode struct {
 	x, y, dir int
@@ -1297,9 +1191,8 @@ type aStarNode struct {
 }
 
 // bucketQueue is a monotone priority queue for A*: costs are small integers
-// and the heuristic is consistent (every step costs at least 1 and moves the
-// Manhattan estimate by at most 1), so popped f values never decrease and a
-// bucket per f gives O(1) push and pop. Within a bucket the newest state pops
+// and the estimate seldom drops by more than a step costs, so a bucket per f
+// gives O(1) push and pop. Within a bucket the newest state pops
 // first, which favours the deeper of equally promising states.
 type bucketQueue struct {
 	buckets [][]aStarNode
@@ -1333,236 +1226,6 @@ func (q *bucketQueue) pop() aStarNode {
 	q.buckets[q.cur] = b[:len(b)-1]
 	q.n--
 	return n
-}
-
-// aStarScratch holds the per-search state, indexed by (cell, direction) and
-// reused across every edge's search. A state belongs to the current search
-// only when its stamp matches gen, so starting a search costs no clearing.
-type aStarScratch struct {
-	gen    uint32
-	stamp  []uint32
-	closed []uint32
-	best   []int
-	parent []int // -1 for the start state
-	open   bucketQueue
-	// dist[cell] is the fewest steps from cell to the current target's trunk
-	// lane through free cells, the obstacle-aware part of the A* estimate.
-	// It depends only on static obstacles, so it is computed once per target.
-	dist     []int32
-	distFor  int32
-	frontier []int
-}
-
-func newAStarScratch(cells int) *aStarScratch {
-	return &aStarScratch{
-		stamp:  make([]uint32, cells*4),
-		closed: make([]uint32, cells*4),
-		best:   make([]int, cells*4),
-		parent: make([]int, cells*4),
-		dist:   make([]int32, cells),
-	}
-}
-
-const (
-	stepCost     = 2
-	siblingCost  = 1 // cell already carrying an edge into the same card
-	turnPenalty  = 10
-	reusePenalty = 6
-)
-
-// fillDist runs a breadth-first search back from dstType's trunk lane over the
-// cells an edge into dstType may use, recording each cell's step count.
-func (s *aStarScratch) fillDist(g *routeGrid, dst int32, laneX, y0, y1 int) {
-	s.distFor = dst
-	for i := range s.dist {
-		s.dist[i] = -1
-	}
-	q := s.frontier[:0]
-	for y := max(0, y0); y <= y1 && y < g.h; y++ {
-		if laneX >= 0 && laneX < g.w {
-			s.dist[y*g.w+laneX] = 0
-			q = append(q, y*g.w+laneX)
-		}
-	}
-	for i := 0; i < len(q); i++ {
-		cell := q[i]
-		x, y := cell%g.w, cell/g.w
-		for d := 0; d < 4; d++ {
-			nx, ny := x+dirDX[d], y+dirDY[d]
-			if !g.passable(nx, ny, dst) {
-				continue
-			}
-			if n := ny*g.w + nx; s.dist[n] < 0 {
-				s.dist[n] = s.dist[cell] + 1
-				q = append(q, n)
-			}
-		}
-	}
-	s.frontier = q
-}
-
-// minTurns is a lower bound on the turns a path heading dir from (x, y) needs
-// to reach column laneX between rows y0 and y1, so the A* estimate can charge
-// turnPenalty for them and stay admissible.
-func minTurns(x, y, dir, laneX, y0, y1 int) int {
-	h, v := -1, -1 // direction still required on each axis, -1 when none
-	switch {
-	case laneX > x:
-		h = 0
-	case laneX < x:
-		h = 1
-	}
-	switch {
-	case y < y0:
-		v = 2
-	case y > y1:
-		v = 3
-	}
-	switch {
-	case h < 0 && v < 0:
-		return 0
-	case h >= 0 && v >= 0:
-		if dir == h || dir == v {
-			return 1
-		}
-		return 2
-	}
-	need := max(h, v)
-	switch {
-	case dir == need:
-		return 0
-	case dir == opposite(need):
-		return 2
-	default:
-		return 1
-	}
-}
-
-// routeAStar finds an orthogonal path from start onto the trunk lane at column
-// laneX between rows laneY0 and laneY1, avoiding blocked cells and lanes
-// reserved for other destination types. It prefers straight runs (turn
-// penalty) and avoids already-drawn edge cells (reuse penalty) so parallel
-// edges fan out into separate channels.
-func routeAStar(g *routeGrid, s *aStarScratch, dst int32, start [2]int, laneX, laneY0, laneY1 int) [][2]int {
-	if start[0] < 0 || start[1] < 0 || start[0] >= g.w || start[1] >= g.h || laneX < 0 || laneX >= g.w || laneY0 < 0 || laneY0 >= g.h {
-		return nil
-	}
-	if s.distFor != dst {
-		s.fillDist(g, dst, laneX, laneY0, laneY1)
-	}
-	if s.dist[start[1]*g.w+start[0]] < 0 {
-		return nil // walled off from the lane
-	}
-	// Admissible and consistent: every remaining step costs at least
-	// siblingCost and every remaining turn turnPenalty.
-	h := func(x, y, dir int) int {
-		return siblingCost*int(s.dist[y*g.w+x]) + turnPenalty*minTurns(x, y, dir, laneX, laneY0, laneY1)
-	}
-	key := func(x, y, dir int) int { return (y*g.w+x)*4 + dir }
-	s.gen++
-	s.open.reset()
-
-	startDir := 0 // bias toward exiting east
-	sk := key(start[0], start[1], startDir)
-	s.stamp[sk], s.best[sk], s.parent[sk] = s.gen, 0, -1
-	s.open.push(aStarNode{x: start[0], y: start[1], dir: startDir, g: 0, f: h(start[0], start[1], startDir)})
-
-	goal := -1
-	for s.open.n > 0 {
-		cur := s.open.pop()
-		ck := key(cur.x, cur.y, cur.dir)
-		if cur.g > s.best[ck] || s.closed[ck] == s.gen {
-			continue
-		}
-		s.closed[ck] = s.gen
-		if cur.x == laneX && cur.y >= laneY0 && cur.y <= laneY1 {
-			goal = ck
-			break
-		}
-		for d := 0; d < 4; d++ {
-			if d == opposite(cur.dir) {
-				continue
-			}
-			nx, ny := cur.x+dirDX[d], cur.y+dirDY[d]
-			// dist < 0 also covers every impassable cell: the BFS that
-			// filled it uses the same passability rule.
-			if !g.passable(nx, ny, dst) || s.dist[ny*g.w+nx] < 0 {
-				continue
-			}
-			step := stepCost
-			if by := g.usedBy[ny*g.w+nx]; by != 0 {
-				if by == dst {
-					// A sibling edge heading to the same card already passes
-					// here; riding its feeder is cheaper than a fresh cell so
-					// siblings merge, but not free, so an edge joins the trunk
-					// lane where the feeder first meets it instead of riding
-					// on and branching into the lane a second time.
-					step = siblingCost
-				} else {
-					step += reusePenalty
-				}
-			}
-			ng := cur.g + step
-			if d != cur.dir {
-				ng += turnPenalty
-			}
-			nk := key(nx, ny, d)
-			if s.stamp[nk] != s.gen || (ng < s.best[nk] && s.closed[nk] != s.gen) {
-				s.stamp[nk], s.best[nk], s.parent[nk] = s.gen, ng, ck
-				s.open.push(aStarNode{x: nx, y: ny, dir: d, g: ng, f: ng + h(nx, ny, d)})
-			}
-		}
-	}
-	if goal < 0 {
-		return nil
-	}
-	var path [][2]int
-	for k := goal; k >= 0; k = s.parent[k] {
-		cell := k / 4
-		path = append(path, [2]int{cell % g.w, cell / g.w})
-	}
-	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
-		path[i], path[j] = path[j], path[i]
-	}
-	return path
-}
-
-// paintPath stamps a routed path with rounded corners, crossing glyphs, and an
-// arrowhead on its first cell. Where the path shares a cell with an edge already drawn,
-// it unions the two glyphs so a trunk ridden by a sibling edge reads as one
-// line branching and an unrelated crossing keeps both lines intact.
-func paintPath(c *canvas, path [][2]int, usedBy []int32, dst int32, col color.Color) {
-	dirOf := func(a, b [2]int) int {
-		switch {
-		case b[0] > a[0]:
-			return 0
-		case b[0] < a[0]:
-			return 1
-		case b[1] > a[1]:
-			return 2
-		default:
-			return 3
-		}
-	}
-	for i, p := range path {
-		var r rune
-		switch {
-		case i == 0:
-			r = '◀'
-		case i == len(path)-1:
-			r = '─' // runs into the card on its right
-		default:
-			in := dirOf(path[i-1], p)
-			out := dirOf(p, path[i+1])
-			r = glyphFor(in, out)
-		}
-		// Overlapping edges, bundled or merely crossing, union their arms so
-		// neither line is cut: a sibling trunk becomes a T-junction, a plain
-		// crossing becomes ┼, and a corner landing on a trunk keeps the trunk.
-		r = mergeGlyph(c.at(p[0], p[1]), r)
-		usedBy[p[1]*c.w+p[0]] = dst
-		c.set(p[0], p[1], scell{r: r, fg: col})
-	}
 }
 
 // Line-glyph arms, used to union overlapping edge segments into junctions.
@@ -1684,8 +1347,6 @@ func edgeColor() color.Color { return lineColor(style.Blend(style.BgBase, style.
 func colorRune(r rune, fg color.Color) string {
 	return lipgloss.NewStyle().Foreground(fg).Render(string(r))
 }
-
-func oob(c *canvas, x, y int) bool { return x < 0 || y < 0 || x >= c.w || y >= c.h }
 
 // WrapLegend wraps a legend line to w columns between items only. Items are
 // separated by two or more spaces; a single space joins a glyph to its label,
