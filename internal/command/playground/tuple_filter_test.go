@@ -444,7 +444,7 @@ func TestWriteHiddenByFilterStaysQuietOtherwise(t *testing.T) {
 	capped.tuplesCapped = true
 	capped.pendingTupleSelect = fga.FormatTuple(openfga.TupleKey{User: "user:zed", Relation: "viewer", Object: "folder:secret"})
 	capped.populateTuples()
-	if !strings.Contains(capped.status, "beyond the 500") || !strings.Contains(capped.status, "press f to narrow") {
+	if !strings.Contains(capped.status, "beyond the 500") || !strings.Contains(capped.status, "press f for the server filter") {
 		t.Fatalf("a row past the cap should say so, got %q", capped.status)
 	}
 

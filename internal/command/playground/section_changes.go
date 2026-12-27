@@ -74,6 +74,21 @@ func tupleColumns(users, relations, objects, width int, first, last uilist.Colum
 	return cols, short
 }
 
+// nameFloor is how narrow a long name gets before only the other one gives way.
+const nameFloor = 12
+
+// shareCut takes over cells from the two names, each by how much it has to
+// spare, so that neither is cut while the other stays whole.
+func shareCut(a, b *uilist.Column, over int) {
+	spareA, spareB := max(a.Min-nameFloor, 0), max(b.Min-nameFloor, 0)
+	if over = min(over, spareA+spareB); over <= 0 {
+		return
+	}
+	fromA := over * spareA / (spareA + spareB)
+	a.Min -= fromA
+	b.Min -= over - fromA
+}
+
 // shapeList fills l as a table, or as two-line rows where it is too narrow for
 // one, keeping the selected row.
 func shapeList(l *uilist.List, cols []uilist.Column, width int, compact bool, items []uilist.Item) {
@@ -132,6 +147,17 @@ func (m *Model) populateChanges() {
 
 	if short {
 		cols[0].Min = lipgloss.Width("－") // wider than one cell
+	}
+	// Where the age cannot stay, it goes here rather than in the list, which
+	// else keeps no free cell after Object: beside the panel it would run into it.
+	names := cols[0].Min + cols[1].Min + cols[2].Min + cols[3].Min + 6
+	if names+2+cols[4].Min > lw-2 {
+		room := lw - 2 // the row's bar and the scrollbar's blank
+		if m.panelShown() && !m.splitNarrow() {
+			room -= 2
+		}
+		cols = cols[:4]
+		shareCut(&cols[1], &cols[3], names-room)
 	}
 
 	items := make([]uilist.Item, len(m.changes))

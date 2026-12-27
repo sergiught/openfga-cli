@@ -18,9 +18,9 @@ import (
 // with where the person sees what happened. An entry stands for one assignment.
 var quietStatus = map[string]string{
 	// The caller of populateTuples pushes what it set.
-	`populateTuples: "written, the active filter hides it (press f)"`:                                     "pushed by tuplesLoadedMsg",
-	`populateTuples: "written, the / filter hides it"`:                                                    "pushed by tuplesLoadedMsg",
-	`populateTuples: "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (press f to narrow)"`: "pushed by tuplesLoadedMsg",
+	`populateTuples: "written, the server filter hides it (press f)"`:                                                 "pushed by tuplesLoadedMsg",
+	`populateTuples: "written, the / filter hides it"`:                                                                "pushed by tuplesLoadedMsg",
+	`populateTuples: "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (press f for the server filter)"`: "pushed by tuplesLoadedMsg",
 
 	`setQueryError: "query failed"`:                                  "the answer panel shows the error",
 	`dispatch: "query failed"`:                                       "the answer panel shows the error, and out of sight a toast follows",

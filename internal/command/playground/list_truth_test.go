@@ -305,9 +305,9 @@ func TestFilterWithNoHitInACutListSaysWhereElseToLook(t *testing.T) {
 		}
 	}
 	// The keys it names, pressed as it names them.
-	says("Not in the first 500: enter, then f asks the server")
+	says("Not in the first 500: enter, then f opens the server filter")
 	m = press(t, m, "enter")
-	says("Not in the first 500: f asks the server")
+	says("Not in the first 500: f opens the server filter")
 	m = press(t, m, "f")
 	if m.formKind != formTupleFilter {
 		t.Fatalf("f did not open the server filter: form %v", m.formKind)

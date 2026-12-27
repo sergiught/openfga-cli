@@ -136,23 +136,25 @@ func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
 	if rows := fga.ConditionRows(t.Key.Condition); len(rows) > 0 {
 		out = append(strings.Split(m.kvCard(rows), "\n"), "")
 	}
-	out = append(out, m.otherTupleRows(t.Key, w)...)
 
+	// What is known of the tuple stands above "Also on", which grows when its
+	// rows arrive.
 	var notes []string
 	if !t.Timestamp.IsZero() {
 		notes = append(notes, "Written "+localStamp(t.Timestamp))
 	}
 	typ, _, _ := strings.Cut(t.Key.Object, ":")
 	follows, partly := m.graph.BuiltOn(typ, t.Key.Relation)
-	notes = append(notes, m.relationNote(t.Key, "also means", follows, w)...)
-	notes = append(notes, m.relationNote(t.Key, "is only part of", partly, w)...)
-	if len(notes) > 0 {
-		out = append(out, "")
-	}
+	notes = append(notes, m.relationNote(t.Key, "also means", follows, false, w)...)
+	notes = append(notes, m.relationNote(t.Key, "is only part of", partly, false, w)...)
+	notes = append(notes, m.relationNote(t.Key, "here takes away", m.graph.TakesAway(typ, t.Key.Relation), true, w)...)
 	for _, n := range notes {
 		out = append(out, viz.Fg(style.Faintc, n))
 	}
-	return drawing, out
+	if len(notes) > 0 {
+		out = append(out, "")
+	}
+	return drawing, append(out, m.otherTupleRows(t.Key, w)...)
 }
 
 // changeBody is the Changes detail: what happened and when, above the tuple.
@@ -227,21 +229,37 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 // relationNote is a sentence on key's relation that ends in rels, over as many
 // lines of w cells as it takes. A relation the user holds by a tuple of its own
 // selects it: the names are broken into lines first, so that each piece can be
-// pressed.
-func (m Model) relationNote(key openfga.TupleKey, says string, rels []string, w int) []string {
+// pressed. With sentence the list reads "a, b and c."; without, "a, b, c".
+func (m Model) relationNote(key openfga.TupleKey, says string, rels []string, sentence bool, w int) []string {
 	if len(rels) == 0 {
 		return nil
 	}
 	lines := strings.Split(style.WrapID(viz.Fg(style.TupleRelation, safeText(key.Relation))+viz.Fg(style.Faintc, " "+says), w), "\n")
+	// add puts word on the last line, or starts one with it.
+	add := func(word string) {
+		if last := len(lines) - 1; lipgloss.Width(lines[last])+1+lipgloss.Width(word) <= w {
+			lines[last] += " " + word
+		} else {
+			lines = append(lines, word)
+		}
+	}
 	for i, r := range rels {
+		if sentence && i > 0 && i == len(rels)-1 {
+			add(viz.Fg(style.Faintc, "and"))
+		}
 		pieces := strings.Split(style.WrapID(safeText(r), w-1), "\n")
 		for j, piece := range pieces {
 			word := m.tupleLink(openfga.TupleKey{User: key.User, Relation: r, Object: key.Object}, viz.Fg(style.TupleRelation, piece))
-			if j == len(pieces)-1 && i < len(rels)-1 {
-				word += viz.Fg(style.Faintc, ",")
+			if j == len(pieces)-1 {
+				switch {
+				case sentence && i == len(rels)-1:
+					word += viz.Fg(style.Faintc, ".")
+				case i < len(rels)-1 && (!sentence || i < len(rels)-2):
+					word += viz.Fg(style.Faintc, ",")
+				}
 			}
-			if last := len(lines) - 1; j == 0 && lipgloss.Width(lines[last])+1+lipgloss.Width(word) <= w {
-				lines[last] += " " + word
+			if j == 0 {
+				add(word)
 			} else {
 				lines = append(lines, word)
 			}

@@ -29,7 +29,7 @@ func tuplesUI() sectionUI {
 func tupleActions() []action {
 	return slices.Concat([]action{
 		// First, so a narrow status row still names it when only a part is loaded.
-		{key: "f", label: "narrow", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: capped, anywhere: capped},
+		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: capped, anywhere: capped},
 		listRows("↑↓", "move"),
 	}, detailRow(), []action{
 		{key: "a", label: "add", name: "Add tuple", words: "new create write", help: [2]string{"a", "add"}, at: inTitle, main: true, when: hasStore, anywhere: hasStore},
@@ -62,7 +62,7 @@ func tuplesBody(m Model, w, _ int) (body string) {
 		if m.tuplesList.SettingFilter() {
 			keys = "enter, then f"
 		}
-		body = style.Faint.Render(ansi.Wordwrap("Not in the first "+itoa(len(m.tuples))+": "+keys+" asks the server", w, ""))
+		body = style.Faint.Render(ansi.Wordwrap("Not in the first "+itoa(len(m.tuples))+": "+keys+" opens the server filter", w, ""))
 	default:
 		body = m.tuplesList.View()
 	}
@@ -99,7 +99,7 @@ func (m Model) tupleEmptyBody() string {
 	}
 	if m.tupleFilters.applied.Active() {
 		// Never cut short: the half that says what to do would be the first to go.
-		for _, line := range []string{"No matches, press f to edit or clear the server filter", "No matches, f edits the filter"} {
+		for _, line := range []string{"No matches, press f to edit or clear the server filter", "No matches, f edits the server filter"} {
 			if lipgloss.Width(line) <= m.tuplesList.Model.Width() {
 				return style.Faint.Render(line)
 			}
