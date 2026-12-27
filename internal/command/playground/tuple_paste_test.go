@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -82,6 +83,17 @@ func TestAPastedTupleFillsTheCheckFields(t *testing.T) {
 			m = feed(t, m, tea.PasteMsg{Content: "user:anne viewer doc:1\n"})
 			assert.Equal(t, []string{"user:anne", "viewer", "doc:1", "false"}, m.qform.Values())
 			assert.Equal(t, "Object", m.qform.FocusedLabel())
+		})
+	}
+}
+
+func TestAPastedTupleTakesTheRequiredMessagesWithIt(t *testing.T) {
+	for name, g := range map[string]fga.Graph{"to Object": sampleGraph(), "past Object": conditionGraph(t)} {
+		t.Run(name, func(t *testing.T) {
+			m := press(t, pasteForm(t, g), "ctrl+s")
+			assert.Contains(t, ansi.Strip(m.View().Content), "Relation requir")
+			m = feed(t, m, tea.PasteMsg{Content: "user:anne viewer doc:1"})
+			assert.NotContains(t, ansi.Strip(m.View().Content), "requir")
 		})
 	}
 }
