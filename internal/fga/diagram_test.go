@@ -99,7 +99,7 @@ func TestRenderDiagramHeat(t *testing.T) {
 	g := ParseModel(weightModel())
 	out := ansi.Strip(g.RenderDiagram())
 
-	for _, want := range []string{"cheap", "moderate", "costly", "grows with your data"} {
+	for _, want := range []string{"cheap", "grows with your data"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("diagram missing heat legend %q", want)
 		}
@@ -211,7 +211,7 @@ func TestRenderDiagramWithMixedForms(t *testing.T) {
 	for _, l := range card {
 		if strings.Contains(l, "member") {
 			found = true
-			if strings.Contains(l, "←") {
+			if strings.Contains(l, "←user") {
 				t.Errorf("compact organization member row carries detail: %q", l)
 			}
 		}
@@ -599,23 +599,22 @@ func TestRenderDiagramLayoutOrder(t *testing.T) {
 	}
 }
 
-// The compact cards carry no marks, so there is nothing to explain; one
-// expanded card with relations is enough for the legend.
+// The compact cards carry marks, so the legend is there with every card folded;
+// a model without relations has nothing to explain.
 func TestLegendOnlyWhereThereAreMarks(t *testing.T) {
 	g := ParseModel(githubModel())
-	for name, tc := range map[string]struct {
-		opts DiagramOptions
-		want bool
-	}{
-		"compact":           {DiagramOptions{Selected: "repo"}, false},
-		"expanded":          {DiagramOptions{Expanded: map[string]bool{"repo": true}}, true},
-		"no relations":      {DiagramOptions{Expanded: map[string]bool{"user": true}}, false},
-		"folded":            {DiagramOptions{Expanded: map[string]bool{"repo": false}}, false},
-		"all cards at once": {DiagramOptions{Expanded: ExpandAll(g)}, true},
+	for name, opts := range map[string]DiagramOptions{
+		"compact":  {Selected: "repo"},
+		"expanded": {Expanded: map[string]bool{"repo": true}},
+		"plain":    {Plain: true},
 	} {
-		if got := strings.Contains(ansi.Strip(g.DiagramHeader(tc.opts)), "cheap"); got != tc.want {
-			t.Errorf("%s: legend %v, want %v", name, got, tc.want)
+		if !strings.Contains(ansi.Strip(g.DiagramHeader(opts)), "cheap") {
+			t.Errorf("%s: no legend", name)
 		}
+	}
+	empty := ParseModel(&openfga.AuthorizationModel{SchemaVersion: "1.1", TypeDefinitions: []openfga.TypeDefinition{{Type: "user"}}})
+	if h := empty.DiagramHeader(DiagramOptions{}); h != "" {
+		t.Errorf("a model without relations has a legend: %q", h)
 	}
 }
 
@@ -849,12 +848,12 @@ func TestACardIsItsNameARuleAndItsRelations(t *testing.T) {
 	out := ansi.Strip(g.RenderDiagramWith(DiagramOptions{}))
 	for name, want := range map[string][]string{
 		"repo": {
-			"╭─────────╮",
-			"│ repo    │",
-			"│ ─────── │",
-			"│ admin   │",
-			"│ owner   │",
-			"╰─────────╯",
+			"╭─────────────╮",
+			"│ repo        │",
+			"│ ─────────── │",
+			"│ ◦ owner ←   │",
+			"│ ◉ admin ← ⇡ │",
+			"╰─────────────╯",
 		},
 		"user": {
 			"╭──────────────╮",
@@ -909,7 +908,7 @@ func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
-	for _, want := range []string{"schema", "assigned", "inherited"} {
+	for _, want := range []string{"cost", "assigned", "inherited"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("legend missing %q: %q", want, h)
 		}
@@ -923,7 +922,7 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
-	for _, want := range []string{"← assigned", "= implied", "⇡ inherited"} {
+	for _, want := range []string{"← assigned", "⇡ inherited"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("legend missing %q: %q", want, h)
 		}

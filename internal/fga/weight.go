@@ -92,13 +92,17 @@ func (r Relation) heatGlyph() (rune, color.Color) {
 	return bucketGlyph(b), bucketColor(b)
 }
 
-// weightLegend labels the heat colors; shared by the tree and diagram headers so
-// the two views describe the same buckets.
-func weightLegend() string {
-	return strings.Join([]string{
-		colorRune(bucketGlyph(bucketCheap), style.Green) + " " + style.Faint.Render("cheap"),
-		colorRune(bucketGlyph(bucketModerate), style.Amber) + " " + style.Faint.Render("moderate"),
-		colorRune(bucketGlyph(bucketExpensive), style.Red) + " " + style.Faint.Render("costly"),
-		colorRune('∞', style.Magenta) + " " + style.Faint.Render("grows with your data"),
-	}, "  ")
+// weightLegend labels the heat colors of the given buckets, of all of them when
+// none is given; shared by the tree and diagram headers so the two views
+// describe the same buckets.
+func weightLegend(buckets ...costBucket) string {
+	if len(buckets) == 0 {
+		buckets = []costBucket{bucketCheap, bucketModerate, bucketExpensive, bucketRecursive}
+	}
+	words := [...]string{bucketCheap: "cheap", bucketModerate: "moderate", bucketExpensive: "costly", bucketRecursive: "grows with your data"}
+	items := make([]string, len(buckets))
+	for i, b := range buckets {
+		items[i] = colorRune(bucketGlyph(b), bucketColor(b)) + " " + style.Faint.Render(words[b])
+	}
+	return strings.Join(items, "  ")
 }

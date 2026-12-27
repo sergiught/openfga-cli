@@ -27,7 +27,8 @@ type DiagramOptions struct {
 	// model reads as one card's neighbourhood. Cards stay where they would be
 	// with every edge drawn. Ignored when Selected is "".
 	FocusEdges bool
-	Width      int // cells the diagram should fit; 0 = no limit
+	Width      int  // cells the diagram should fit; 0 = no limit
+	Plain      bool // the panel is open: rows show the name, and the cost icon where the cards still fit
 	// Anim draws one frame of the model graph's motion; nil is the static
 	// diagram. It is render-time only: the cached layout and routing ignore it.
 	Anim *DiagramAnim
@@ -86,6 +87,7 @@ type DiagramCache struct {
 	expanded map[string]bool
 	height   int
 	width    int
+	plain    bool
 	focus    string // Selected when the routing drew only its edges, else ""
 	theme    string // active theme name and variant: the drawn edges carry its colours
 	light    bool
@@ -208,7 +210,7 @@ func (g Graph) HeldView(dc *DiagramCache, cost bool) bool {
 func (dc *DiagramCache) HeldWeighted() string { return dc.weighted.out }
 
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
-	if !dc.of(g) || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
+	if !dc.of(g) || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.plain != opts.Plain || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
 		return false
 	}
 	for _, t := range g.Types {
@@ -251,7 +253,7 @@ func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
 
 	header := g.DiagramHeader(opts)
 	col := edgeColor()
-	made := &DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight()}
+	made := &DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, plain: opts.Plain, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight()}
 
 	return func() *DiagramCache {
 		c := newCanvas(w, h)
@@ -307,28 +309,67 @@ func (g Graph) CardOrder(opts DiagramOptions) []string {
 	return order
 }
 
-// DiagramHeader explains what the cards and lines alone do not say: the marks
-// in an expanded card's rows and that only one type's lines are drawn. It is
-// empty when neither is on show.
+// DiagramHeader is the legend: the marks this model uses, what relations cost
+// on one row with how they are given, or on a row each where opts.Width is too
+// narrow for both. It also says that only one type's lines are drawn.
 func (g Graph) DiagramHeader(opts DiagramOptions) string {
-	var parts []string
-	if slices.ContainsFunc(g.Types, func(t TypeNode) bool { return opts.Expanded[t.Name] && len(t.Relations) > 0 }) {
-		parts = append(parts,
-			style.Subtitle.Render("schema "+style.SanitizeTerminal(g.SchemaVersion)),
-			weightLegend(),
-			colorRune('←', style.Green)+" "+style.Faint.Render("assigned")+"  "+
-				colorRune('=', style.Cyan)+" "+style.Faint.Render("implied")+"  "+
-				colorRune('⇡', style.Amber)+" "+style.Faint.Render("inherited"))
+	var costs [bucketRecursive + 1]bool
+	ways := kinds()
+	used := make([]bool, len(ways))
+	own := false
+	for _, t := range g.Types {
+		all, _ := g.read(t.Name)
+		for _, r := range all {
+			f := r.Fact
+			costs[Relation{Weight: f.Weight, Recursive: f.Recursive}.bucket()] = true
+			own = own || f.OwnType
+			for i, k := range ways {
+				used[i] = used[i] || k.has(f)
+			}
+		}
+		if !opts.Expanded[t.Name] {
+			continue
+		}
+		// An expanded row also marks what "but not" takes away.
+		for _, r := range t.Relations {
+			for _, e := range r.Edges {
+				used[1] = used[1] || e.Kind == "computed"
+				used[2] = used[2] || e.Kind == "ttu"
+			}
+		}
 	}
-	if slices.ContainsFunc(g.Types, func(t TypeNode) bool {
-		return slices.ContainsFunc(t.Relations, func(r Relation) bool { return takesOwnType(t.Name, r) })
-	}) {
-		parts = append(parts, colorRune(ownMark, style.Amber)+" "+style.Faint.Render("takes its own type"))
+
+	var cost, marks []string
+	for b, ok := range costs {
+		if ok {
+			cost = append(cost, weightLegend(costBucket(b)))
+		}
+	}
+	if cost != nil {
+		cost = append([]string{style.Subtitle.Render("cost")}, cost...)
+	}
+	for i, k := range ways {
+		if used[i] {
+			marks = append(marks, colorRune(k.mark, k.fg)+" "+style.Faint.Render(k.word))
+		}
+	}
+	if own {
+		marks = append(marks, colorRune(ownMark, style.Amber)+" "+style.Faint.Render("takes its own type"))
 	}
 	if focus := focusOf(opts); focus != "" {
-		parts = append(parts, style.Faint.Render("lines of "+style.SanitizeTerminal(focus)+" only · a all"))
+		marks = append(marks, style.Faint.Render("lines of "+style.SanitizeTerminal(focus)+" only · a all"))
 	}
-	return strings.Join(parts, "   ")
+
+	first, second := strings.Join(cost, "  "), strings.Join(marks, "  ")
+	switch {
+	case first == "":
+		return second
+	case second == "":
+		return first
+	case opts.Width > 0 && lipgloss.Width(first)+3+lipgloss.Width(second) > opts.Width:
+		return first + "\n" + second
+	}
+	return first + "   " + second
 }
 
 // placeBoxes builds the cards and places them, spread to suit opts.Width and
@@ -337,11 +378,27 @@ func (g Graph) DiagramHeader(opts DiagramOptions) string {
 // Everything up to mirror works right to left: the types nothing depends on
 // come first and the users last, which is the order the edges run in.
 func (g Graph) placeBoxes(opts DiagramOptions, edges []DiagramEdge) (boxes []*nodeBox, w, h int) {
-	boxes = g.buildBoxes(opts)
-	side := layoutBoxes(boxes, edges, opts.Width, opts.ViewportHeight)
-	for _, b := range boxes {
-		w = max(w, b.x+b.w+side)
-		h = max(h, b.y+b.h+margin)
+	facts := make(map[string][]Fact, len(g.Types))
+	for _, t := range g.Types {
+		facts[t.Name] = g.Facts(t.Name)
+	}
+	place := func(look cardLook) {
+		boxes, w, h = g.buildBoxes(opts, facts, look), 0, 0
+		side := layoutBoxes(boxes, edges, opts.Width, opts.ViewportHeight)
+		for _, b := range boxes {
+			w = max(w, b.x+b.w+side)
+			h = max(h, b.y+b.h+margin)
+		}
+	}
+	look := cardLook{longExcept: true, cost: true}
+	place(look)
+	if opts.Width > 0 && w > opts.Width {
+		if opts.Plain {
+			look.cost = false
+		} else {
+			look.longExcept = false
+		}
+		place(look)
 	}
 	return boxes, w, h
 }
@@ -360,6 +417,7 @@ type nodeBox struct {
 	typ    string
 	title  []scell
 	rows   [][]scell
+	tails  [][]scell   // parallel to rows: what stands at the column's right edge
 	rels   []string    // relation names, parallel to rows
 	cols   [][][]scell // rows arranged into interior columns
 	colW   []int
@@ -387,27 +445,12 @@ const (
 	noRelations = "no relations"
 )
 
-func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
+func (g Graph) buildBoxes(opts DiagramOptions, facts map[string][]Fact, look cardLook) []*nodeBox {
 	boxes := make([]*nodeBox, 0, len(g.Types))
 	for _, t := range g.Types {
 		b := &nodeBox{typ: t.Name}
 		b.title = styledRunes(t.Name, nil) // coloured by drawCard
-		for _, r := range t.Relations {
-			own := takesOwnType(t.Name, r)
-			if opts.Expanded[t.Name] {
-				b.rows = append(b.rows, relationRow(r, own))
-			} else {
-				b.rows = append(b.rows, compactRow(r, own))
-			}
-			b.rels = append(b.rels, r.Name)
-		}
-
-		for i, row := range b.rows {
-			if len(row) > cardMaxInner {
-				row = append(append([]scell{}, row[:cardMaxInner-1]...), scell{r: '…', fg: style.Muted})
-				b.rows[i] = row
-			}
-		}
+		fillRows(b, t, facts[t.Name], opts, look)
 
 		// Arrange rows into interior columns so a tall card fits the viewport.
 		ncols := 1
@@ -423,17 +466,23 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		}
 		b.colW = make([]int, len(b.cols))
 		b.innerW = 0
+		k := 0
 		for i, col := range b.cols {
 			for _, row := range col {
-				b.colW[i] = max(b.colW[i], len(row))
+				w := len(row)
+				if tail := b.tails[k]; len(tail) > 0 {
+					w += 1 + len(tail)
+				}
+				b.colW[i] = max(b.colW[i], w)
+				k++
 			}
 			b.innerW += b.colW[i]
 		}
 		if len(b.cols) > 1 {
 			b.innerW += 2 * (len(b.cols) - 1)
 		}
-		// Cards fit their widest content; rows longer than cardMaxInner were
-		// already cut with an ellipsis above.
+		// Cards fit their widest content; long rows and names were already cut
+		// with an ellipsis.
 		if len(b.rows) == 0 {
 			b.innerW = len(noRelations)
 		}
@@ -443,11 +492,6 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		boxes = append(boxes, b)
 	}
 	return boxes
-}
-
-// compactRow renders a relation as its name only.
-func compactRow(r Relation, own bool) []scell {
-	return append(styledRunes(r.Name, style.Muted), ownMarkCells(own)...)
 }
 
 // ownMark follows a relation that takes its own type: no line is drawn from a
@@ -935,10 +979,19 @@ func drawCard(c *canvas, b *nodeBox, selected bool) {
 	if len(b.rows) == 0 {
 		put(x0, b.y+firstRow, styledRunes(noRelations, style.Faintc))
 	}
-	off := 0
+	off, k := 0, 0
 	for ci, col := range b.cols {
+		// The last column takes what a widened card has to spare.
+		width := b.colW[ci]
+		if ci == len(b.cols)-1 {
+			width = b.w - 4 - off
+		}
 		for j, row := range col {
 			put(x0+off, b.y+firstRow+j, row)
+			if k < len(b.tails) {
+				put(x0+off+width-len(b.tails[k]), b.y+firstRow+j, b.tails[k])
+			}
+			k++
 		}
 		off += b.colW[ci] + 2
 	}

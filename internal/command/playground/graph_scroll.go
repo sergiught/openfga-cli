@@ -197,7 +197,12 @@ func (m *Model) pinGraphHeader(out string) string {
 		return out
 	}
 	removed := strings.Count(header, "\n") + 2
-	legend, note, _ := strings.Cut(header, "\n")
+	// The cost view puts a note under its legend. The diagram's legend may
+	// take a row per group, both of them legend.
+	legend, note := header, ""
+	if m.graphView == 1 {
+		legend, note, _ = strings.Cut(header, "\n")
+	}
 	for i := range m.graphBounds {
 		m.graphBounds[i].Y -= removed
 	}

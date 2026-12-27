@@ -27,8 +27,8 @@ func TestModelSectionKeepsGraphRowsAtSmallestSize(t *testing.T) {
 	}
 	// An open card and focused lines give the longest legend there is.
 	open := press(t, press(t, m, "enter"), "a")
-	if rows := strings.Count(open.graphHeader, "\n") + 1; open.graphHeader != "" && rows > 1 {
-		t.Errorf("legend takes %d rows at 40x10, want at most 1:\n%s", rows, open.viewString())
+	if got := open.graphBodyHeight(); got < graphMinRows {
+		t.Errorf("the legend leaves the graph %d rows at 40x10, want %d:\n%s", got, graphMinRows, open.viewString())
 	}
 	for _, row := range strings.Split(view, "\n") {
 		if strings.Contains(row, "Model") && strings.ContainsAny(row, "0123456789") &&
@@ -45,7 +45,7 @@ func TestModelSectionKeepsGraphRowsAtSmallestSize(t *testing.T) {
 // and is unchanged where the graph keeps three rows or more.
 func TestModelLegendCutsBeforeTakingGraphRows(t *testing.T) {
 	oneRow := false
-	for h := 10; h <= 18; h++ {
+	for h := 8; h <= 18; h++ {
 		m := press(t, press(t, modelAt(t, 40, h), "enter"), "a")
 		if m.graphHeader != "" && strings.Count(m.graphHeader, "\n") == 0 && strings.HasSuffix(ansi.Strip(m.graphHeader), "…") {
 			oneRow = true
@@ -55,7 +55,7 @@ func TestModelLegendCutsBeforeTakingGraphRows(t *testing.T) {
 		}
 	}
 	if !oneRow {
-		t.Error("no height in 10..18 showed the one-row legend")
+		t.Error("no height in 8..18 showed the one-row legend")
 	}
 
 	m := press(t, modelAt(t, 100, 30), "enter")

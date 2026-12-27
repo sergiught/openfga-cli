@@ -31,32 +31,9 @@ type ruled struct {
 // those another relation reaches through "x from y", then those a tuple can
 // name, then the rest. It is nil for an unknown type.
 func (g Graph) Facts(typ string) []Fact {
-	if g.src == nil {
+	all, links := g.read(typ)
+	if all == nil {
 		return nil
-	}
-	i := slices.IndexFunc(g.Types, func(t TypeNode) bool { return t.Name == typ })
-	j := slices.IndexFunc(g.src.TypeDefinitions, func(td openfga.TypeDefinition) bool { return td.Type == typ })
-	if i < 0 || j < 0 {
-		return nil
-	}
-	td := g.src.TypeDefinitions[j]
-
-	links := map[string]bool{}
-	all := make([]*ruled, 0, len(g.Types[i].Relations))
-	for _, r := range g.Types[i].Relations {
-		var refs []openfga.RelationReference
-		if td.Metadata != nil {
-			refs = td.Metadata.Relations[r.Name].DirectlyRelatedUserTypes
-		}
-		rel := &ruled{Fact: Fact{Name: r.Name, OwnType: takesOwnType(typ, r), Weight: r.Weight, Recursive: r.Recursive}}
-		rel.read(td.Relations[r.Name], refs, false, links)
-
-		var excepts []openfga.Userset
-		if n := alwaysNeeds(td.Relations[r.Name], &excepts); n > 1 {
-			rel.Needs = n
-		}
-		rel.Except = exceptText(excepts, refs)
-		all = append(all, rel)
 	}
 
 	for _, r := range all {
@@ -181,6 +158,39 @@ func ruleText(rule openfga.Userset, refs []openfga.RelationReference, inner bool
 		return "(" + strings.Join(texts, word) + ")"
 	}
 	return strings.Join(texts, word)
+}
+
+// read is what Facts tells, in no particular order, and the relations that
+// link typ to another one. The order costs time the legend need not spend.
+func (g Graph) read(typ string) (all []*ruled, links map[string]bool) {
+	if g.src == nil {
+		return nil, nil
+	}
+	i := slices.IndexFunc(g.Types, func(t TypeNode) bool { return t.Name == typ })
+	j := slices.IndexFunc(g.src.TypeDefinitions, func(td openfga.TypeDefinition) bool { return td.Type == typ })
+	if i < 0 || j < 0 {
+		return nil, nil
+	}
+	td := g.src.TypeDefinitions[j]
+
+	links = map[string]bool{}
+	all = make([]*ruled, 0, len(g.Types[i].Relations))
+	for _, r := range g.Types[i].Relations {
+		var refs []openfga.RelationReference
+		if td.Metadata != nil {
+			refs = td.Metadata.Relations[r.Name].DirectlyRelatedUserTypes
+		}
+		rel := &ruled{Fact: Fact{Name: r.Name, OwnType: takesOwnType(typ, r), Weight: r.Weight, Recursive: r.Recursive}}
+		rel.read(td.Relations[r.Name], refs, false, links)
+
+		var excepts []openfga.Userset
+		if n := alwaysNeeds(td.Relations[r.Name], &excepts); n > 1 {
+			rel.Needs = n
+		}
+		rel.Except = exceptText(excepts, refs)
+		all = append(all, rel)
+	}
+	return all, links
 }
 
 // inOrder places one group's relations, given by name: each after those it is
