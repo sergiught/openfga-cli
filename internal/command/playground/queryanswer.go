@@ -291,14 +291,33 @@ func histParts(h histEntry) (user, relation, object string) {
 	return user, relation, object
 }
 
-// histNotation renders a recorded query as "user relation object" in plain text.
+// whoAsks is the words a list-users question starts with: "who", or which of a
+// type that is not plain users.
+func whoAsks(userType string) string {
+	if userType == "user" {
+		return "who"
+	}
+	return "which " + userType
+}
+
+// histNotation renders a recorded query as "user relation object" in plain text,
+// and a list-users one as the question it was.
 func histNotation(h histEntry) string {
+	if h.mode == "list-users" {
+		return ansi.Strip(histRow(h))
+	}
 	user, relation, object := histParts(h)
 	return user + " " + relation + " " + object
 }
 
 // histRow is histNotation as Recent draws it, each part in its colour.
 func histRow(h histEntry) string {
+	if h.mode == "list-users" {
+		userType, relation, object := queryParts(h.mode, h.vals)
+		return viz.Fg(style.TupleUser, safeText(whoAsks(userType))) + viz.Fg(style.Muted, " is ") +
+			viz.Fg(style.TupleRelation, safeText(relation)) + viz.Fg(style.Muted, " of ") +
+			viz.Fg(style.TupleObject, safeText(object))
+	}
 	return tupleParts(histParts(h))
 }
 
@@ -433,8 +452,11 @@ func (m Model) recentRows(w, rows int) []string {
 	top := min(max(m.recentTop, 0), len(m.history)-view)
 	var markW, userW, relationW, objectW int
 	for _, h := range m.history {
-		user, relation, object := histParts(h)
 		markW = max(markW, lipgloss.Width(h.mark()))
+		if h.mode == "list-users" {
+			continue // a sentence, outside the columns
+		}
+		user, relation, object := histParts(h)
 		userW = max(userW, lipgloss.Width(safeText(user)))
 		relationW = max(relationW, lipgloss.Width(safeText(relation)))
 		objectW = max(objectW, lipgloss.Width(safeText(object)))
@@ -451,12 +473,15 @@ func (m Model) recentRows(w, rows int) []string {
 		h := m.history[top+i]
 		mark := h.mark()
 		line := " " + strings.Repeat(" ", markW-lipgloss.Width(mark)) + mark + " "
-		if user, relation, object := histParts(h); columns {
+		if user, relation, object := histParts(h); columns && h.mode != "list-users" {
 			line += " " +
 				padRight(viz.Fg(style.TupleUser, safeText(user)), userW+gap) +
 				padRight(viz.Fg(style.TupleRelation, safeText(relation)), relationW+gap) +
 				viz.Fg(style.TupleObject, safeText(object))
 		} else {
+			if columns {
+				line += " " // under the columns' start
+			}
 			line += histRow(h)
 		}
 		line = padRight(ansi.Truncate(line, w, "…"), w)

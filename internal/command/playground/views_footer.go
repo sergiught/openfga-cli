@@ -169,14 +169,31 @@ func (m Model) statusKeys() []string {
 		if m.width < 60 {
 			at = 0
 		}
-		return slices.Insert(rest, min(at, len(rest)), writeKeyHint)
+		return m.capHints(slices.Insert(rest, min(at, len(rest)), writeKeyHint))
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.listShown():
-		return append([]string{"↓ choose"}, m.sectionKeys()...)
+		return m.capHints(append([]string{"↓ choose"}, m.sectionKeys()...))
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.walk != nil:
 		keys := slices.DeleteFunc(m.sectionKeys(), func(k string) bool { return strings.HasPrefix(k, "esc ") })
-		return append(keys, "esc back")
+		return m.capHints(append(keys, "esc back"))
 	}
-	return m.sectionKeys()
+	return m.capHints(m.sectionKeys())
+}
+
+// capHints keeps the footer under an answer to six hints, "? help" being one.
+// The recent questions and the request are left to "?" and the palette, then,
+// where it is still too many, editing.
+func (m Model) capHints(keys []string) []string {
+	if m.section != secQuery || !m.answerShown() {
+		return keys
+	}
+	keys = slices.DeleteFunc(keys, func(k string) bool { return k == "H recent" || k == "ctrl+o request" })
+	for _, spare := range []string{"↵ edit", "↵ open"} {
+		if len(keys) <= 5 {
+			break
+		}
+		keys = slices.DeleteFunc(keys, func(k string) bool { return k == spare })
+	}
+	return keys
 }
 
 // formHints are the keys of the open form, those of the focused field included.

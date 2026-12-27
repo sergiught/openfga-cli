@@ -191,7 +191,7 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 	q := newTestModel().(Model)
 	q.section, q.focus = secQuery, shell.FocusPanel
 	q.hasResult, q.result.badge = true, true
-	if k := join(q); !strings.Contains(k, "w why") || !strings.Contains(k, "H recent") {
+	if k := join(q); !strings.Contains(k, "w why") || strings.Contains(k, "H recent") {
 		t.Fatalf("Query footer = %q", k)
 	}
 	q.showRes = true

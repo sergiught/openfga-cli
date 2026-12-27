@@ -157,11 +157,19 @@ func TestRecentStandsInColumns(t *testing.T) {
 		{mode: "list-objects", vals: [3]string{"user:bartholomew", "owner", "doc"}, found: 12},
 	}
 	for _, c := range answerSizes {
-		assert.Equal(t, []string{
+		want := []string{
 			"Recent",
-			"  " + icons.I().Check + "  user:anne             reader      doc:new",
-			" 12  user:bartholomew      owner       doc:?",
-		}, strings.Split(regexpTrimRight(drawn(m, c.w, c.rows)), "\n"), "%dx%d", c.w, c.rows)
+			"        " + icons.I().Check + "  user:anne             reader      doc:new",
+			" 12 found  user:bartholomew      owner       doc:?",
+		}
+		if c.w == 50 { // the columns close up to leave room for the count
+			want = []string{
+				"Recent",
+				"        " + icons.I().Check + "  user:anne            reader     doc:new",
+				" 12 found  user:bartholomew     owner      doc:?",
+			}
+		}
+		assert.Equal(t, want, strings.Split(regexpTrimRight(drawn(m, c.w, c.rows)), "\n"), "%dx%d", c.w, c.rows)
 	}
 	// It gives way to the answer.
 	long := withAnswer(inMode(t, 150, 42, "list-objects", "user:diane", "reader", "repo"),

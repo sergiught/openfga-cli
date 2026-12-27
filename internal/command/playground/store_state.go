@@ -16,8 +16,10 @@ import (
 // generation counter does not belong here: back at zero it would let a late
 // answer pass for a new one.
 type storeState struct {
-	storeID       string
-	storeName     string
+	storeID   string
+	storeName string
+	// storeProfile is the profile the store was opened under.
+	storeProfile  string
 	modelID       string
 	modelIsLatest bool // current model is the store's newest
 	modelIsOlder  bool // the store named a newer one when it was loaded
@@ -216,7 +218,7 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	if m.formKind == formWriteAssertion {
 		asked = m.assertOf // the open form keeps its title and words
 	}
-	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, assertOf: asked}
+	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, storeProfile: m.profile, assertOf: asked}
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
 	// A "/" find belongs to the rows it was typed against. One still being
 	// typed stays, so that the next letters don't act as commands.

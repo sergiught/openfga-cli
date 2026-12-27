@@ -560,7 +560,7 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "tab", "shift+tab":
 		// To the answer's first button, or else into the first field, and back
 		// into the last one.
-		field := 0
+		field := m.firstField()
 		if key == "shift+tab" {
 			field = len(m.qform.Values()) - 1
 		} else if stops := m.queryStops(); m.answers.buttons {

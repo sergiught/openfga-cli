@@ -73,7 +73,7 @@ func TestARunFreesTheLetterKeys(t *testing.T) {
 		return m
 	}
 	view := seen(free())
-	for _, hint := range []string{"w why", "a save assertion", "y copy", "H recent", "m mode"} {
+	for _, hint := range []string{"w why", "a save assertion", "y copy", "m mode"} {
 		assert.Contains(t, view, hint)
 	}
 	assert.Equal(t, formWriteAssertion, press(t, free(), "a").formKind)

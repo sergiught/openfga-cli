@@ -131,7 +131,7 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// Past the last field, or back from the first.
 		end := len(m.qform.Values()) - 1
 		if d < 0 {
-			end = 0
+			end = m.firstField()
 		}
 		if key != "tab" && key != "shift+tab" || m.qform.FocusedIndex() != end || d > 0 && m.qform.HasGhost() {
 			return m, nil, false
@@ -158,7 +158,7 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.qbtn = stops[next].ID
 			return m, nil, true
 		}
-		field := 0
+		field := m.firstField()
 		if d < 0 {
 			field = len(m.qform.Values()) - 1
 		}

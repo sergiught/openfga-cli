@@ -516,7 +516,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return nm, cmd
 	}
 	// Up from the first field goes on to the modes.
-	if msg.String() == "up" && m.qform.FocusedIndex() == 0 {
+	if msg.String() == "up" && m.qform.FocusedIndex() == m.firstField() {
 		m.leaveFields()
 		m.qbtn = modeRow
 		return m, nil
@@ -576,7 +576,7 @@ func (m Model) enterRuns() bool {
 			return false
 		}
 	}
-	return i >= n-1 || !slices.ContainsFunc(m.qform.Values()[:n], blank)
+	return i >= n || i == m.lastPart() || !slices.ContainsFunc(m.qform.Values()[:n], blank)
 }
 
 // fieldErrorAt is the field whose own error the panel repeats, and its value.
@@ -695,8 +695,13 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return refuse(at, upperFirst(cerr.Error()))
 		}
-		if i := slices.IndexFunc(vals[:n], func(v string) bool { return strings.TrimSpace(v) == "" }); i >= 0 {
-			return refuse(i, requiredQueryFields(mode, m.graph))
+		// The first blank one as the question reads.
+		order := m.sentenceOrder()
+		if order == nil {
+			order = []int{0, 1, 2}[:n]
+		}
+		if i := slices.IndexFunc(order, func(i int) bool { return strings.TrimSpace(vals[i]) == "" }); i >= 0 {
+			return refuse(order[i], requiredQueryFields(mode, m.graph))
 		}
 		if mode == "list-relations" && m.knownNoModel() {
 			m.qform.FocusIndex(focus)
@@ -775,22 +780,34 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 }
 
 // checkTuple asks, in Tuple Queries, whether k's user has its relation on its
-// object. The question goes out without context; what was typed under Context
-// stays for the next time it is switched on.
+// object.
 func (m Model) checkTuple(k openfga.TupleKey) (tea.Model, tea.Cmd) {
 	// A tree that arrived while off screen answers an older question, and would
 	// open over this one.
 	m.modeKept[0].tree, m.modeKept[0].cut = nil, false
+	return m.askAbout("check", [3]string{k.User, k.Relation, k.Object})
+}
+
+// whoCanAccess asks who else has k's relation on its object: the users of the
+// type k's user is.
+func (m Model) whoCanAccess(k openfga.TupleKey) (tea.Model, tea.Cmd) {
+	return m.askAbout("list-users", [3]string{typeFromID("User type", k.User), k.Relation, k.Object})
+}
+
+// askAbout goes to Tuple Queries and runs mode's question with vals, and esc
+// goes back. The question goes out without context; what was typed under
+// Context stays for the next time it is switched on.
+func (m Model) askAbout(mode string, vals [3]string) (tea.Model, tea.Cmd) {
 	from := m.section
 	nm, enter := m.gotoSection(secQuery)
 	m = nm.(Model)
 	m.checkedFrom = from
-	m.setQueryMode(0)
-	if vals := m.qform.Values(); m.qShowContext && len(vals) >= queryFieldCount("check")+3 {
-		m.qCtxJSON, m.qCtxTuples = vals[4], vals[5]
+	m.setQueryMode(queryModeIndex(mode))
+	if held, n := m.qform.Values(), queryFieldCount(mode); m.qShowContext && len(held) >= n+3 {
+		m.qCtxJSON, m.qCtxTuples = held[n+1], held[n+2]
 	}
 	m.qShowContext = false
-	nm, send := m.fillAndSend("check", [3]string{k.User, k.Relation, k.Object}, queryCtx{})
+	nm, send := m.fillAndSend(mode, vals, queryCtx{})
 	return nm, tea.Batch(enter, send)
 }
 

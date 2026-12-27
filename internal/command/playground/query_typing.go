@@ -34,7 +34,7 @@ func (m *Model) startTyping() tea.Cmd {
 		if !m.freshQuestion() {
 			return nil
 		}
-		m.qform.FocusIndex(0)
+		m.qform.FocusIndex(m.firstField())
 	}
 	return m.enterQueryEdit()
 }

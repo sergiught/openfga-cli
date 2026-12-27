@@ -277,7 +277,7 @@ func TestRecentMarks(t *testing.T) {
 	m = answered(m, "list-users", [3]string{"user", "r", "doc:1"}, queryCtx{}, "user:*")
 	mod := m.(Model)
 
-	want := []string{"*", "12", "0", icons.I().Check, icons.I().Cross}
+	want := []string{"public", "12 found", "0 found", icons.I().Check, icons.I().Cross}
 	for i, h := range mod.history {
 		if got := ansi.Strip(h.mark()); got != want[i] {
 			t.Errorf("history[%d].mark() = %q, want %q", i, got, want[i])
@@ -288,7 +288,7 @@ func TestRecentMarks(t *testing.T) {
 		rows = append(rows, ansi.Strip(h.mark()+" "+histRow(h)))
 	}
 	strip := strings.Join(rows, " ")
-	for _, chip := range []string{"* user:? r doc:1", "12 user:d r doc:?", "0 user:c r doc:?"} {
+	for _, chip := range []string{"public who is r of doc:1", "12 found user:d r doc:?", "0 found user:c r doc:?"} {
 		if !strings.Contains(strip, chip) {
 			t.Errorf("strip lacks %q: %q", chip, strip)
 		}

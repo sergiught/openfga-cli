@@ -158,16 +158,16 @@ func answerWords(mode string, found int) string {
 }
 
 // mark is the entry's answer at a glance: ✓ or ✗ for a check, and for a list
-// how many it found, or * for public access.
+// how many it found, or "public" for public access.
 func (h histEntry) mark() string {
-	text, c := strconv.Itoa(h.found), style.Green
+	text, c := strconv.Itoa(h.found)+" found", style.Green
 	switch {
 	case h.mode == "check" && h.ok:
 		text = icons.I().Check
 	case h.mode == "check":
 		text, c = icons.I().Cross, style.Red
 	case h.found == foundPublic:
-		text = "*"
+		text = "public"
 	case h.found == 0:
 		c = style.Red
 	}
@@ -554,7 +554,9 @@ type Model struct {
 	// The two context fields' text, kept while the toggle is off so turning it
 	// back on restores what was typed.
 	qCtxJSON, qCtxTuples string
-	editing              bool // a form (query or takeover) is capturing keys
+	// kept is each store's question, for when it is switched back to.
+	kept    map[keptKey]keptQuestion
+	editing bool // a form (query or takeover) is capturing keys
 	// The one running search for a check's path; pathGen drops late answers.
 	pathCancel context.CancelFunc
 	pathGen    int
@@ -761,7 +763,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		apiLogTab:     apiLogTabRespBody,
 		version:       cli.Version,
 		server:        version.Server(),
-		storeState:    storeState{storeID: storeID, modelID: modelID},
+		storeState:    storeState{storeID: storeID, modelID: modelID, storeProfile: profile},
 		profile:       profile,
 		apiURL:        apiURL,
 		graphCache:    &fga.DiagramCache{},
@@ -1661,6 +1663,10 @@ func (m *Model) rebuildQueryForm() {
 	m.qform = buildQueryForm(queryModes[m.qmode], m.queryFormWidth(), m.qShowContext, m.graph)
 	m.qform.SetHeight(h - 2)
 	m.qform.Init()
+	m.layoutQueryForm()
+	if first := m.firstField(); first != 0 {
+		m.qform.FocusIndex(first)
+	}
 	m.refreshQuerySuggestions()
 	if !m.editing || m.qbtn != "" {
 		m.qform.Blur()
@@ -1934,6 +1940,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// this must not reach, which is why loadStoresCmd rides m.ctx instead.
 	m.renewReqCtx()
 	m.stopOptimizer()
+	m.keepQuestion() // before the store's history goes
 	m.clearResourcePending()
 	m.dropObjectTuples()
 	m.dropResultToasts()
@@ -1952,7 +1959,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	}
 	m.applySandboxWorkspace()
 	m.forgetFailures()
-	m.rebuildQueryForm()
+	m.restoreQuestion()
 	// A failed persist must never be reported as a clean "loaded store" success
 	// (and must not be silently clobbered by that status a moment later) — see
 	// persistStore's doc comment.
@@ -2396,6 +2403,7 @@ func (m *Model) resolvedClient() (config.Resolved, *openfga.Client, error) {
 }
 
 func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status string) tea.Cmd {
+	m.keepQuestion()
 	// Reconnecting supersedes every in-flight generation-tracked read against
 	// the old connection; cancel its request context outright rather than
 	// waiting for the generation bumps below to make each response stale on
@@ -2432,7 +2440,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.storeCreating = false
 	m.storeDeleting = false
 	m.mutationStatus = ""
-	m.rebuildQueryForm()
+	m.restoreQuestion()
 	m.populateProfiles()
 	m.populateStores()
 	m.status = status

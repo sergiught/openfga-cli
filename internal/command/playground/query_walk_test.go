@@ -84,7 +84,7 @@ func TestWalkArrowsChooseAcrossColumns(t *testing.T) {
 func TestWalkDownFromTheLastFieldEntersTheList(t *testing.T) {
 	m := walkList(t, 100, 30, "list-objects", objectsAsked, "document:a", "document:b")
 	m = keys(t, m, "i")
-	m.qform.FocusIndex(2)
+	m.qform.FocusIndex(1) // the relation, which the sentence ends with
 	m = keys(t, m, "down")
 	m = keys(t, m, "down") // past the Context switch
 	assert.Equal(t, "document:a", chosen(m, "document:a", "document:b"))

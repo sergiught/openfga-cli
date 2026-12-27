@@ -34,7 +34,7 @@ func (m Model) modeRowKey(key string) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	case "down", "enter":
 		cmd := m.enterQueryEdit()
-		return m, tea.Batch(cmd, m.qform.FocusIndex(0)), true
+		return m, tea.Batch(cmd, m.qform.FocusIndex(m.firstField())), true
 	case "up":
 		return m, nil, true
 	}

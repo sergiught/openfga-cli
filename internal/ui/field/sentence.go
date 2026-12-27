@@ -12,9 +12,14 @@ import (
 // SetSentence draws the first len(widths) fields on one line, each widths[i]
 // wide under its centred label, with words[i] before field i and the last word
 // after them. One row under the line holds what there is to say of them. nil
-// widths stacks the fields again.
-func (f *Form) SetSentence(words []string, widths []int) {
-	f.words, f.widths = words, widths
+// widths stacks the fields again. order, when given, names the fields in the
+// order the line draws them, which tab and enter then follow; words and widths
+// go by place.
+func (f *Form) SetSentence(words []string, widths []int, order ...int) {
+	f.words, f.widths, f.order = words, widths, nil
+	if widths != nil {
+		f.order = order
+	}
 	// A field of the line is too narrow to list its candidates in.
 	for i, fl := range f.fields {
 		fl.below = i < len(widths)
@@ -29,14 +34,15 @@ func (f *Form) SetAfter(s string) { f.after = s }
 func (f *Form) sentence() (block []string, owner []int) {
 	var head, line strings.Builder
 	say := lipgloss.NewStyle().Foreground(style.Muted)
-	for i, w := range f.widths {
+	for p, w := range f.widths {
+		i := f.fieldAt(p)
 		fl := f.fields[i]
 		focused := i == f.focus && !f.completed && !f.blurred
 		labelSt := say.Width(w).Align(lipgloss.Center)
 		if focused {
 			labelSt = labelSt.Bold(true).Foreground(style.Primary)
 		}
-		word := f.words[i]
+		word := f.words[p]
 		head.WriteString(strings.Repeat(" ", lipgloss.Width(word)))
 		line.WriteString(say.Render(word))
 		value := strings.TrimRight(fl.inputView(focused), "\n")
@@ -47,7 +53,11 @@ func (f *Form) sentence() (block []string, owner []int) {
 	}
 	line.WriteString(say.Render(f.words[len(f.widths)]) + f.after)
 	at := min(f.focus, len(f.widths)-1)
-	return []string{head.String(), line.String(), f.sentenceNote()}, []int{at, at, at}
+	block, owner = []string{head.String(), line.String(), f.sentenceNote()}, []int{at, at, at}
+	if f.focus < len(f.widths) && f.listsOverSwitch(len(f.widths)-1) {
+		block, owner = append(block, ""), append(owner, at)
+	}
+	return block, owner
 }
 
 // sentenceNote is the focused field's error, else its completions, else the

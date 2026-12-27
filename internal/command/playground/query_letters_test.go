@@ -124,7 +124,7 @@ func TestTabFromRestGoesToTheAnswerThenTheFields(t *testing.T) {
 	seen(list)
 	first := press(t, list, "tab")
 	assert.True(t, first.editing)
-	assert.Zero(t, first.qform.FocusedIndex())
+	assert.Equal(t, 2, first.qform.FocusedIndex(), "the type, which the sentence starts with")
 }
 
 // Going onto a button from rest moves nothing, in a short window too.
