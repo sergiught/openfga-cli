@@ -317,7 +317,7 @@ func (m Model) dialogContent() (string, string) {
 			return "Filter the tuples", m.form.View()
 		}
 		gap := "\n\n" // a blank row keeps the sentence off the first label
-		if head < 2 {
+		if head < 2 || m.short() {
 			gap = "\n"
 		} else {
 			head--
@@ -426,6 +426,8 @@ func (m *Model) fitForm() {
 	}
 	w, _ := m.formRoom("")
 	m.form.SetWidth(w)
+	m.form.SetShort(m.short())
+	m.form.CountHidden()
 	_, rows := m.formRows()
 	m.form.SetHeight(m.form.FitHeight(rows))
 }
@@ -439,17 +441,28 @@ func (m Model) formRows() (head, form int) {
 	if said := m.saveAssertionHead(); said != nil {
 		want = len(said) + 1 // and a blank row
 	}
+	if m.short() && want > 0 {
+		want-- // no blank row over the form
+	}
 	head = min(want, max(avail-2, 0))
 	return head, max(avail-head, 1)
 }
+
+// short reports a window with no rows to spare for the blank ones inside a form
+// dialog.
+func (m Model) short() bool { return m.height < 24 }
 
 // asksLine is the row under the write form that reads out the tuple as it is
 // typed, "" when the form needs the rows.
 func (m Model) asksLine() string {
 	w, _ := m.formRoom("")
-	if _, rows := m.formRows(); m.form.FullHeight()+2 > rows {
+	blank := "\n" // the row between the form and the sentence
+	if m.short() {
+		blank = ""
+	}
+	if _, rows := m.formRows(); m.form.FullHeight()+len(blank)+1 > rows {
 		return ""
 	}
 	vals := m.form.Values()
-	return "\n" + viz.TupleAsk(viz.TupleRef{User: vals[0], Relation: vals[1], Object: vals[2]}, w) + "\n"
+	return blank + "\n" + viz.TupleAsk(viz.TupleRef{User: vals[0], Relation: vals[1], Object: vals[2]}, w) + blank
 }

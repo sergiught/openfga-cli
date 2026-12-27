@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
+
+var shellMoreCue = regexp.MustCompile(`· \d+ more`)
 
 // Every dialog that windows its own content keeps the row that matters (the
 // focused input, the first item, the hint) at the smallest supported sizes,
@@ -122,15 +125,14 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 								t.Errorf("write dialog lacks a content row or its footer:\n%s", view)
 							}
 						}
-						for _, bad := range []string{"pgup/pgdn scroll", " more"} {
-							// The write dialog does scroll with those keys: its own
-							// footer says so. Only the shell's "N more" cue is wrong.
-							if d.name == "write dialog" && bad != " more" {
-								continue
-							}
-							if strings.Contains(view, bad) {
-								t.Errorf("shell scroll cue %q on a dialog that does not scroll:\n%s", bad, view)
-							}
+						// A form too tall for its rows counts the fields it hides;
+						// only the shell's "· N more" cue is wrong. The write dialog
+						// does scroll with pgup/pgdn: its own footer says so.
+						if cue := shellMoreCue.FindString(view); cue != "" {
+							t.Errorf("shell scroll cue %q on a dialog that does not scroll:\n%s", cue, view)
+						}
+						if d.name != "write dialog" && strings.Contains(view, "pgup/pgdn scroll") {
+							t.Errorf("scroll keys on a dialog that does not scroll:\n%s", view)
 						}
 					})
 				}

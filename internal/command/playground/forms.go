@@ -267,6 +267,9 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	}
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
+	if mode == "check" {
+		f.SpreadPaste() // its first three fields are a whole tuple
+	}
 	f.SetName("query")
 	return f
 }
@@ -324,6 +327,7 @@ func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 	}
 	f.SetWidth(w)
 	f.SetRow(30, 20, 32) // user, relation and object, side by side when wide
+	f.SpreadPaste()      // a copied tuple is one line of the first three
 	f.SetName("form")
 	return f
 }
