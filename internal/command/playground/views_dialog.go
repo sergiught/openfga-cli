@@ -175,11 +175,12 @@ func (m Model) helpBody() string {
 	if width > 0 {
 		idea = lipgloss.NewStyle().Width(width).Render(idea)
 	}
+	shared := helpColumns(front, global)
 	body := style.Faint.Render(m.helpTitle())
 	if len(front) > 0 {
-		body += "\n" + keyColumns(front, width)
+		body += "\n" + keyColumns(front, shared, width)
 	}
-	body += "\n\n" + style.Faint.Render("GLOBAL") + "\n" + keyColumns(global, width) +
+	body += "\n\n" + style.Faint.Render("GLOBAL") + "\n" + keyColumns(global, shared, width) +
 		"\n\n" + style.Faint.Render("ABOUT") + "\n" + idea +
 		"\n\n" + shell.MouseHelp() +
 		"\n\n" + style.Faint.Render("WORDS") + "\n" + shell.KeyTable(helpWords, width) + "\n" + helpMore
@@ -194,12 +195,12 @@ func (m Model) helpBody() string {
 const helpColumnMin = 30
 
 // keyColumns lays rows out in two columns where the descriptions of both stay
-// readable in width, and in one where they would not.
-func keyColumns(rows [][2]string, width int) string {
+// readable in width, and in one where they would not. cols are the widths every
+// group of the help goes by, so that their columns start in the same places.
+func keyColumns(rows [][2]string, cols [2]columnWidth, width int) string {
 	const gap = 4
-	left, right := rows[:(len(rows)+1)/2], rows[(len(rows)+1)/2:]
-	lk, ld := keyWidths(left)
-	rk, rd := keyWidths(right)
+	left, right := halves(rows)
+	lk, ld, rk, rd := cols[0].key, cols[0].desc, cols[1].key, cols[1].desc
 	// What the descriptions share, the two cells after each key taken off.
 	room := width - gap - lk - rk - 4
 	l, r := ld, rd
@@ -212,20 +213,49 @@ func keyColumns(rows [][2]string, width int) string {
 	default:
 		l, r = room/2, room-room/2
 	}
-	if len(right) == 0 || l < min(ld, helpColumnMin) || r < min(rd, helpColumnMin) {
-		return shell.KeyTable(rows, width)
+	if l < min(ld, helpColumnMin) || r < min(rd, helpColumnMin) {
+		return shell.KeyTable(padKeys(rows, max(lk, rk)), width)
 	}
+	if len(right) == 0 {
+		return shell.KeyTable(padKeys(rows, lk), width)
+	}
+	table := shell.KeyTable(padKeys(left, lk), lk+2+l)
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		shell.KeyTable(left, lk+2+l), strings.Repeat(" ", gap), shell.KeyTable(right, rk+2+r))
+		lipgloss.NewStyle().Width(lk+2+l).Render(table), strings.Repeat(" ", gap),
+		shell.KeyTable(padKeys(right, rk), rk+2+r))
 }
 
-// keyWidths are the widest key and the widest description of rows.
-func keyWidths(rows [][2]string) (key, desc int) {
-	for _, r := range rows {
-		key = max(key, lipgloss.Width(icons.ASCII(r[0])))
-		desc = max(desc, lipgloss.Width(icons.ASCII(r[1])))
+// columnWidth is the widest key and the widest description of one column.
+type columnWidth struct{ key, desc int }
+
+// helpColumns measures the left and the right column over all the groups.
+func helpColumns(groups ...[][2]string) (cols [2]columnWidth) {
+	for _, rows := range groups {
+		left, right := halves(rows)
+		for i, half := range [][][2]string{left, right} {
+			for _, r := range half {
+				cols[i].key = max(cols[i].key, lipgloss.Width(icons.ASCII(r[0])))
+				cols[i].desc = max(cols[i].desc, lipgloss.Width(icons.ASCII(r[1])))
+			}
+		}
 	}
-	return key, desc
+	return cols
+}
+
+// halves splits rows into the two columns, the left one the longer.
+func halves(rows [][2]string) (left, right [][2]string) {
+	n := (len(rows) + 1) / 2
+	return rows[:n], rows[n:]
+}
+
+// padKeys widens every key to w cells, which is where its description starts.
+func padKeys(rows [][2]string, w int) [][2]string {
+	out := make([][2]string, len(rows))
+	for i, r := range rows {
+		key := icons.ASCII(r[0])
+		out[i] = [2]string{key + strings.Repeat(" ", max(0, w-lipgloss.Width(key))), r[1]}
+	}
+	return out
 }
 
 // helpFooter is the pinned hint line of a help that scrolls; the shell adds its

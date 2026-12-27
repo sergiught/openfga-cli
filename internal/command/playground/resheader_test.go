@@ -403,13 +403,15 @@ func TestResizeKeepsAWideResolutionTreesPlace(t *testing.T) {
 
 // The sentence that stands in for a missing path wraps in a narrow pane: cut
 // off, it doesn't say what it means.
-func TestNoGrantingPathSentenceFitsTheWindow(t *testing.T) {
-	denied := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:carl"}}
-	denied.NotDenied = true // the path view is not offered on a denied check
-	for _, width := range []int{120, 60, 40} {
-		m := resizeTo(resolutionAt(t, 130, denied, true), width)
+func TestUncheckedPathSentenceWrapsInANarrowPane(t *testing.T) {
+	nothing := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:carl"}}
+	for _, width := range []int{120, 40, 24} {
+		m := resolutionAt(t, 130, nothing, false)
+		m.resCut = true
+		m.setResPathOnly(true)
+		m = resizeTo(m, width)
 		shown := strings.Join(strings.Fields(ansi.Strip(m.resVP.View())), " ")
-		if want := "no path to draw here"; shown != want {
+		if want := "not every branch was checked"; shown != want {
 			t.Errorf("at %d columns the pane says %q, want %q", width, shown, want)
 		}
 	}

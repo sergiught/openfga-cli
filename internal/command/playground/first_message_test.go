@@ -15,10 +15,11 @@ func TestFirstMessageWords(t *testing.T) {
 	assert.Equal(t, firstMessage, chipWords(t, hinted(t, 141, 38, SandboxOptions{}, samples)))
 	// A kept sandbox may hold only stores of the person's own, or none: it does
 	// not say there is sample data then.
-	for _, names := range [][]string{{"mine"}, {}} {
-		said := chipWords(t, hinted(t, 141, 38, SandboxOptions{}, storesCalled(names...)))
-		assert.Equal(t, "This is a sandbox. Press 3 to see a model, 6 to ask a question, ? for help.", said, "%v", names)
-	}
+	said := chipWords(t, hinted(t, 141, 38, SandboxOptions{}, storesCalled("mine")))
+	assert.Equal(t, "This is a sandbox. Press 3 to see a model, 6 to ask a question, ? for help.", said)
+	// With no store there is nothing to see or ask, so adding one comes first.
+	said = chipWords(t, hinted(t, 141, 38, SandboxOptions{}, storesCalled()))
+	assert.Equal(t, "This is a sandbox with no stores. Press 2 to add one, ? for help.", said)
 }
 
 // What the message stands on is empty, so it hides nothing to read.

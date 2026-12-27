@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -446,7 +447,8 @@ func TestDeletedAssertionDropsResultToast(t *testing.T) {
 func TestHelpAt41x10ShowsBindingsAndPagesByScreen(t *testing.T) {
 	m := helpModel(41, 10, secTuples)
 	m.helpOpen = true
-	if view := ansi.Strip(m.viewString()); !strings.Contains(view, "a  add") {
+	// The key column is as wide as GLOBAL's, so the gap is more than two cells.
+	if view := ansi.Strip(m.viewString()); !regexp.MustCompile(`\ba +add`).MatchString(view) {
 		t.Fatalf("the small help does not open with a key:\n%s", view)
 	}
 	// The keys take the first screens; the sentences are pages further on.

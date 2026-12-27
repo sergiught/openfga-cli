@@ -50,6 +50,7 @@ type entry struct {
 	key    string   // a keyed toast replaces the live one with the same key
 	act    string   // something to press under the text, drawn and marked by the caller
 	keys   []string // words of the text that name keys, coloured as such
+	tied   string   // words of the text that stay on one row
 }
 
 // Model holds a stack of active toasts (newest at the bottom).
@@ -94,6 +95,16 @@ func (m *Model) Light(key string, keys ...string) {
 	for i := range m.items {
 		if m.items[i].key == key {
 			m.items[i].keys = keys
+		}
+	}
+}
+
+// Tie keeps phrase, in the live toast with key, on one row: a key is not parted
+// from what it does.
+func (m *Model) Tie(key, phrase string) {
+	for i := range m.items {
+		if m.items[i].key == key {
+			m.items[i].tied = phrase
 		}
 	}
 }
@@ -243,7 +254,8 @@ func lit(text string, keys []string) string {
 	on, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Primary).Render("x"), "x")
 	off, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Fg).Render("x"), "x")
 	for _, k := range keys {
-		if i := strings.LastIndex(text, k+" "); i >= 0 {
+		// A key may be held to its words by a non-breaking space.
+		if i := max(strings.LastIndex(text, k+" "), strings.LastIndex(text, k+"\u00a0")); i >= 0 {
 			text = text[:i] + on + k + off + text[i+len(k):]
 		}
 	}
@@ -281,6 +293,10 @@ func chip(t entry, textW int) string {
 			head := (textW - 1) / 2
 			return ansi.Truncate(w, head, "") + "…" + ansi.TruncateLeft(w, n-(textW-1-head), "")
 		})
+	}
+	// Only now: the text above marks a non-breaking space as a hidden character.
+	if t.tied != "" {
+		text = strings.ReplaceAll(text, t.tied, strings.ReplaceAll(t.tied, " ", "\u00a0"))
 	}
 	body := bg.Foreground(style.Fg).Width(textW).Render(lit(text, t.keys))
 	if t.act != "" {

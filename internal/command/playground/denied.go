@@ -20,6 +20,8 @@ type denial struct {
 	// missing is one tuple that would turn the check into allowed, nil unless
 	// the model and the tuples prove it.
 	missing *openfga.TupleKey
+	// takenAway says the tuples give the relation and a "but not" takes it away.
+	takenAway bool
 }
 
 // facts are the tuples a denial is judged from.
@@ -37,6 +39,8 @@ type facts struct {
 	reach bool
 	left  int
 	seen  map[string]bool
+	// takenAway is denial.takenAway, as cause finds it.
+	takenAway bool
 }
 
 // denialKey is the answer, by its number, and what else its reason rests on. A
@@ -113,7 +117,7 @@ func (m Model) explain(msg queryResultMsg) denial {
 	d := plain
 	d.missing = f.missing(user, object, relation, msg.qctx)
 	if s := f.cause(user, object, relation); s != "" {
-		d.text = s
+		d.text, d.takenAway = s, f.takenAway
 		return d
 	}
 	f.reach = true
@@ -271,6 +275,7 @@ func (f *facts) cause(user, object, relation string) string {
 	// The check is denied, so a base that holds was taken away.
 	for _, b := range branches {
 		if d := b.rule.Difference; d != nil && f.judge(user, object, b.relation, d.Base) == pathYes {
+			f.takenAway = true
 			if def := definition(f.m.modelDSL, typeOf(object), b.relation); def != "" {
 				return u + " is given " + r + " on " + o + ", but the rule takes it away: " + safeText(def) + "."
 			}
