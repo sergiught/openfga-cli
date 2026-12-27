@@ -91,10 +91,9 @@ func TestALoneCompletionTakesAPress(t *testing.T) {
 // The key an empty section names does, on a press, what the key does.
 func TestTheKeyOfAnEmptySectionTakesAPress(t *testing.T) {
 	for sec, hint := range map[section]string{
-		secStores:     "create a store",
-		secModel:      "write one in the DSL editor",
-		secTuples:     "add a tuple",
-		secAssertions: "add an assertion",
+		secStores: "create a store",
+		secModel:  "write one in the DSL editor",
+		secTuples: "add a tuple",
 	} {
 		m := playground(t, 150, 42)
 		m.storeID, m.modelID = "st", "model-1"

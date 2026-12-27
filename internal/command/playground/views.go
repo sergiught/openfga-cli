@@ -70,7 +70,11 @@ func (m Model) viewString() string {
 	m.sh.SetMainSubtitle("")
 	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
 		if m.section != secModel || m.modelCount() == "" {
-			m.sh.SetMainSubtitle(sectionSubtitles[m.section])
+			sub := sectionSubtitles[m.section]
+			if m.section == secAssertions && m.mutationStatus == "" {
+				sub = assertionsSubtitle(len(m.assertions), sub)
+			}
+			m.sh.SetMainSubtitle(sub)
 		}
 	}
 	m.sh.SetMainFilter(nil)
@@ -312,6 +316,17 @@ func tupleParts(user, relation, object string) string {
 	return viz.Fg(style.TupleUser, safeText(user)) + " " +
 		viz.Fg(style.TupleRelation, safeText(relation)) + " " +
 		viz.Fg(style.TupleObject, safeText(object))
+}
+
+// assertionsSubtitle follows the count of n assertions, so it agrees with it.
+func assertionsSubtitle(n int, none string) string {
+	switch n {
+	case 0:
+		return none
+	case 1:
+		return "check with its expected answer"
+	}
+	return "checks with their expected answers"
 }
 
 // askedTuple is the tuple a question is about, set apart from its words.

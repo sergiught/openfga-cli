@@ -182,7 +182,7 @@ func TestAssertionsThatDoNotFitAreNotOffered(t *testing.T) {
 			want = "The previous one has 2, none of which fits this model."
 		}
 		if strings.Contains(v, "Copy it") || strings.Contains(v, "Copy them") || strings.Contains(v, "c copy") ||
-			!strings.Contains(v, want) || !strings.Contains(v, "add an assertion") {
+			!strings.Contains(v, want) || !strings.Contains(v, "a add") {
 			t.Fatalf("pane:\n%s", seen(sized(t, m, 150, 42)))
 		}
 	}

@@ -152,6 +152,12 @@ func (m Model) handleTakeoverForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "tab" && m.form.HasCompletion() {
 		return m.takeFormCompletion(msg)
 	}
+	// Expect is where an assertion ends: the context is extra, so enter saves
+	// from there unless its fields were asked for.
+	if msg.String() == "enter" && m.formKind == formWriteAssertion &&
+		m.form.FocusedIndex() == expectField && m.form.Values()[4] != "true" {
+		msg = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	}
 	nm, cmd := m.advanceTakeoverForm(msg)
 	if mm, ok := nm.(Model); ok {
 		mm.refreshFormSuggestions()

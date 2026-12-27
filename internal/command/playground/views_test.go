@@ -231,9 +231,11 @@ func TestAssertionPreviewShowsContextualTuplesAndContext(t *testing.T) {
 		t.Fatalf("want title Selected assertion, got %q", title)
 	}
 	for _, want := range []string{
-		"user:anne viewer document:roadmap", // main tuple, user relation object
-		"allow",                             // expectation
-		"user:anne member org:acme",         // contextual tuple
+		"user:anne", // main tuple, drawn one part under the other
+		"viewer",
+		"document:roadmap",
+		"allow",                     // expectation
+		"user:anne member org:acme", // contextual tuple
 		"document:roadmap parent folder:plans [in_hours]", // conditioned contextual tuple
 		"Contextual Tuples",
 		`"hour":9`, // context JSON

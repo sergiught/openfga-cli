@@ -387,6 +387,9 @@ func TestEverySectionOfAStoreWithoutAModelSaysTheNextStep(t *testing.T) {
 				if sec == secTestResults {
 					want = "ofga model test init"
 				}
+				if sec == secModel { // already there: the button writes one
+					want = "This store has no model yet."
+				}
 				if !strings.Contains(body, want) {
 					t.Errorf("body: %s", body)
 				}

@@ -117,7 +117,25 @@ func card(id string, c color.Color, inner int) []string {
 	edge := Fg(c, "│")
 	return []string{
 		Fg(c, "╭"+strings.Repeat("─", inner+2)+"╮"),
-		edge + " " + centred(Bold(c, ansi.Truncate(id, inner, "…")), inner) + " " + edge,
+		edge + " " + centred(Bold(c, cutMiddle(id, inner)), inner) + " " + edge,
 		Fg(c, "╰"+strings.Repeat("─", inner+2)+"╯"),
 	}
+}
+
+// cutMiddle cuts id to w cells with … in its middle: its end tells it from its
+// neighbours as much as its start does.
+func cutMiddle(id string, w int) string {
+	n := lipgloss.Width(id)
+	if n <= w {
+		return id
+	}
+	head := w / 2
+	tail, end := w-1-head, ""
+	// A wide character astride the cut would overrun by one.
+	for skip := n - tail; end == "" || lipgloss.Width(end) > tail; skip++ {
+		if end = ansi.TruncateLeft(id, skip, ""); end == "" {
+			break
+		}
+	}
+	return ansi.Truncate(id, head, "") + "…" + end
 }

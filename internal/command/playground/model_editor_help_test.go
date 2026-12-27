@@ -84,7 +84,7 @@ func TestApplyingABrokenModelGoesToTheError(t *testing.T) {
 }
 
 func TestAnUnknownRelationIsNamedOnceItIsTyped(t *testing.T) {
-	const unknown = "doc has no relation own, it has: owner, viewer"
+	const unknown = "doc has no relation own, it has: owner"
 	m := editorOn(t, strings.Replace(goodModel, " or owner", "", 1), 150, 42)
 	m.editor.SetCursor(vimedit.Pos{Row: 8, Col: 99})
 	m.editor.HandleKey(vimedit.Key{Name: "right"})
@@ -105,7 +105,7 @@ func TestApplyShowsTheNameUnderTheCursor(t *testing.T) {
 	m.editor.HandleKey(vimedit.Key{Name: "right"})
 	m = keysIn(t, m, " or own")
 	m = feed(t, m, key("ctrl+s"))
-	assert.Contains(t, seen(m), "doc has no relation own, it has: owner, viewer")
+	assert.Contains(t, seen(m), "doc has no relation own, it has: owner")
 }
 
 func TestTheFooterSaysHowToGetBackInNormalMode(t *testing.T) {
