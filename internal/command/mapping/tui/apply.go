@@ -74,6 +74,7 @@ type applyView struct {
 	dir    string // where the file browser starts
 	header string // the store line, already sanitized
 	store  string // the store's name, or its ID, already sanitized
+	saved  bool   // the file has no unsaved edits
 	events []applyEvent
 	list   *uilist.List
 	pastes int // events pasted so far, which number the next "paste <k>"
@@ -428,7 +429,10 @@ func applySteps(width, next int, wrong, why string, has stepState) string {
 	}
 	var out []string
 	for i, name := range []string{"File loads", store, file, "Events chosen"} {
-		done := i < next || i == 1 && has.store != "" || i == 2 && has.saved
+		done := i < next || i == 1 && has.store != ""
+		if i == 2 {
+			done = has.saved // the order says nothing about unsaved edits
+		}
 		switch {
 		case i == next:
 			// The one needed now says what is wrong, not what should be.
@@ -619,7 +623,7 @@ func (c *applyView) shownList() *uilist.List { return c.list }
 func (c *applyView) View(width, height int) string {
 	if len(c.events) == 0 {
 		why := emptyState(width, height, "No events yet: the file has no tests or samples.", "", "v", "paste some, or o to load a file")
-		has := stepState{store: c.store, saved: true}
+		has := stepState{store: c.store, saved: c.saved}
 		steps := applySteps(width, 3, "No events chosen", why, has)
 		if lipgloss.Height(steps) > height {
 			// A short pane gives up the blank line so the keys stay in view.

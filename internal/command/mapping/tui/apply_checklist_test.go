@@ -110,3 +110,31 @@ func TestThePlanSaysWhatItWasComparedWith(t *testing.T) {
 		})
 	}
 }
+
+// Edits on top of a loaded file are not saved: no tick says they are.
+func TestTheChecklistDoesNotTickAnEditedFileAsSaved(t *testing.T) {
+	useIcons(t, icons.ModeUnicode)
+	for name, open := range map[string]func(t *testing.T) *wsHarness{
+		"no store": func(t *testing.T) *wsHarness { return loadedWs(t, twoRules) },
+		"no events": func(t *testing.T) *wsHarness {
+			h := applyWs(t, noSamples, &fakeStore{})
+			h.w.opts.Apply.Name = nil
+			return h
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := open(t)
+			h.resize(141, 38)
+			h.rename(0, "renamed")
+			h.press("4")
+			body := h.applyBody()
+			if !strings.Contains(body, flat("○ Not saved yet")) || strings.Contains(body, flat("File saved")) {
+				t.Fatalf("want the file not saved:\n%s", h.view())
+			}
+			h.press("ctrl+s")
+			if body := h.applyBody(); !strings.Contains(body, flat("✓ File saved")) {
+				t.Errorf("after the save the pane lacks the tick:\n%s", h.view())
+			}
+		})
+	}
+}

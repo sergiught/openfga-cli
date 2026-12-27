@@ -97,7 +97,7 @@ func (w *workspace) blockedSteps(width int, why string) string {
 	default:
 		next, wrong = 1, "Store not usable"
 	}
-	has := stepState{saved: !w.fresh, unusable: w.opts.Apply == nil && w.opts.ApplyErr != ""}
+	has := stepState{saved: !w.fresh && !w.dirty, unusable: w.opts.Apply == nil && w.opts.ApplyErr != ""}
 	if w.opts.Apply != nil {
 		has.store = style.SanitizeTerminal(w.storeLabel())
 	}

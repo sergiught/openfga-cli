@@ -214,6 +214,8 @@ func (w *workspace) paneBody(p pane, width, height int) string {
 		if why := w.applyBlocked(); why != "" {
 			return w.blockedSteps(width, why)
 		}
+		// Any edit changes it, so it is read at each draw.
+		w.apply.saved = !w.dirty
 	} else if w.loadErr != nil && p != paneCheck {
 		return style.Subtitle.Width(width).Render(mustLoad) + "\n\n" + style.Failure.Width(width).Render(w.firstLoadError())
 	}
