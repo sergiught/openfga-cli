@@ -325,3 +325,22 @@ func TestWalkWayBackOutlastsTheEmptyContextSwitch(t *testing.T) {
 	assert.Equal(t, "list-objects", queryModes[m.qmode])
 	assert.Equal(t, "document:b", chosen(m, names...))
 }
+
+// Over a list answer the arrows choose a name, so ? gives them no scrolling.
+func TestHelpOverAListAnswerLeavesTheArrowsToTheNames(t *testing.T) {
+	names := make([]string, 200)
+	for i := range names {
+		names[i] = "document:" + strconv.Itoa(i)
+	}
+	m := walkList(t, 80, 24, "list-objects", objectsAsked, names...)
+	m.View()
+	require.True(t, m.answers.scrolls)
+	rows, _ := m.helpRows()
+	var scrolls []string
+	for _, r := range rows {
+		if strings.HasPrefix(r[1], "scroll a long answer") {
+			scrolls = append(scrolls, r[0])
+		}
+	}
+	assert.Equal(t, []string{"pgup/pgdn"}, scrolls)
+}

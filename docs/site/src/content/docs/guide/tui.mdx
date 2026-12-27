@@ -135,7 +135,7 @@ Under the sentence come `asking…` while a query runs, then the answer or the e
 
 You can ask why a name is in a list. `↓` goes into the names, the arrows choose one, and `enter` runs the check for it and opens the resolution tree. `esc` closes the tree, and a second `esc` returns to the list with the same name chosen. A click chooses a name and a second click asks. While a name is chosen, `y` copies only that one.
 
-**The path behind a check.** When a check in Tuple Queries comes back `ALLOWED`, the result draws the chain of objects and relations that grants the access, from the user to the object, lighting up step by step. It reads left to right where it fits. It shows one way in, not every one, with a chain for each side of an `and` where they fit, and a long path keeps its first and last steps. A check granted by the very tuple you asked about says `Granted by this exact tuple.` The search makes at most 40 requests, so on a large store it may end with `Not found within 40 checks`. It says `Could not read the way in` when a request fails (it stops at the first failure), and `no path to draw: the answer depends on context or contextual tuples` when it cannot tell which chain grants, for instance when tuples on the way have conditions.
+**The path behind a check.** When a check in Tuple Queries comes back `ALLOWED`, the result draws the chain of objects and relations that grants the access, from the user to the object, lighting up step by step. It reads left to right where it fits. It shows one way in, not every one, with a chain for each side of an `and` where they fit, and a long path keeps its first and last steps. When the rule asks for nothing else, a check granted by the very tuple you asked about says `Granted by this exact tuple.` The search makes at most 40 requests, so on a large store it may end with `Not found within 40 checks`. It says `Could not read the way in` when a request fails (it stops at the first failure), and `no path to draw: the answer depends on context or contextual tuples` when it cannot tell which chain grants, for instance when tuples on the way have conditions.
 
 A `DENIED` check says why in a sentence, worked out from the model and the loaded tuples, with no extra request: for instance `No tuple mentions document:x. Check the spelling.`, that no path gives the user the relation, that a rule takes it away, or that a tuple's condition does not hold with this context. When one tuple would change the answer, it is offered (`This tuple would allow it: …`): **Write tuple**, or `t` (`esc` first while you are typing), opens Write Tuple filled in, and the check runs again after you write it. `w` (`ctrl+w` while you are typing in a field) shows where the check stops. `ctrl+o` opens the answer's request in API Logs. The answer is hidden while the fields ask something else, and comes back if you type the question again. After a tuple changes, or you switch store or model, it is cleared; `ctrl+s` asks again.
 
@@ -219,7 +219,7 @@ The details have **Check**, **Copy** and **Delete** buttons. In them, the select
 | `d` | Model | Show or hide the type's definition |
 | `J` `K` | Model | Scroll the type's definition |
 | `a` | Model | Show every edge, or only the selected card's (large models start with only the selected card's) |
-| `B` | Model | Benchmark the model on synthesized data |
+| `B` | Model | Benchmark the model on made-up data |
 | `o` | Model | Review the optimizer's safe rewrites |
 | `e` | Model | Edit the model DSL |
 | `m` | Model | Switch model |

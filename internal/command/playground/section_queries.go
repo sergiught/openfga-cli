@@ -371,7 +371,11 @@ func queryActions() []action {
 		formRows("↑ ↓", "move between fields while editing; ↓ goes to shown Try questions"),
 		formRows("↑", "while editing, on the first field: the modes, where ←→ change them"),
 		formRows("ctrl+u", "empty the field, while editing"),
-		{help: [2]string{"↑↓ pgup/pgdn home/end", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},
+		{help: [2]string{"↑↓ pgup/pgdn home/end", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool {
+			return queryForm(m) && m.answers != nil && m.answers.scrolls && !m.listShown()
+		}},
+		// The arrows and home/end choose a name there.
+		{help: [2]string{"pgup/pgdn", "scroll a long answer, while editing too"}, when: func(m Model) bool { return m.answers != nil && m.answers.scrolls && m.listShown() }},
 		{help: [2]string{"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, when: func(m Model) bool { return queryForm(m) && len(m.graph.Types) > 0 }},
 		formRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why it was answered this way"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},

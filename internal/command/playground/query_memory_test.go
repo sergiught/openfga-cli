@@ -122,7 +122,7 @@ func TestWhoCanAccessIsInThePaletteAndHelp(t *testing.T) {
 	const name = "Who can access this object"
 
 	assert.Contains(t, titles(press(t, m, "ctrl+k").paletteRows(), "This tuple"), name)
-	assert.Contains(t, strings.ToLower(seen(press(t, m, "?"))), "who can access")
+	assert.Contains(t, strings.ToLower(seen(press(t, m, "?"))), "list who has access")
 }
 
 func TestAListUsersQuestionReadsAsASentenceInRecent(t *testing.T) {
