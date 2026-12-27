@@ -495,17 +495,17 @@ func newExpectForm(s *Session, at Focus, i int) *expectForm {
 	user, relation, object := exampleTuple(s.Index)
 	// The order, names and colours of every other form that asks for a tuple.
 	parts := []*field.Field{
-		field.New("User", user).WithValidate(vLiteral(vUserRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
-		field.New("Relation", relation).WithValidate(vLiteral(nil)).WithSubmitCheck(vRequiredTuplePart(nil)),
-		field.New("Object", object).WithValidate(vLiteral(vObjectRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.NewExample("User", user).WithValidate(vLiteral(vUserRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.NewExample("Relation", relation).WithValidate(vLiteral(nil)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.NewExample("Object", object).WithValidate(vLiteral(vObjectRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
 	}
 	for j, tint := range []color.Color{style.TupleUser, style.TupleRelation, style.TupleObject} {
 		parts[j].SetTint(tint)
 	}
 	c := &expectForm{s: s, at: at, idx: i, edit: -1, form: field.NewForm(append(parts,
 		field.NewSelect("Action", tupleActions, 0),
-		field.New("Condition", "non_expired_grant").WithValidate(vLiteral(vIdent)),
-		field.New(`Condition context (key=value, comma separated; quote "a, b")`, "grant_duration=10m").WithValidate(vExpectedContext),
+		field.NewExample("Condition", "non_expired_grant").WithValidate(vLiteral(vIdent)),
+		field.NewExample(`Condition context (key=value, comma separated; quote "a, b")`, "grant_duration=10m").WithValidate(vExpectedContext),
 	)...)}
 	c.form.SetName("f")
 	c.opened = c.form.Values()

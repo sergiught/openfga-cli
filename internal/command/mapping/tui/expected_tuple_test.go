@@ -44,8 +44,12 @@ func TestTheExpectedTupleAsksUserRelationObject(t *testing.T) {
 	h := newHarness(t, editorDoc(t), nil, openTestEditor)
 	h.press("a")
 	inOrder(t, plain(h.view(100, 40)),
-		"User", "user:anne", "Relation", "viewer", "Object", "document:roadmap",
-		"Action", "Condition", "non_expired_grant")
+		"User", "e.g. user:anne", "Relation", "e.g. viewer", "Object", "e.g. document:roadmap",
+		"Action", "Condition", "e.g. non_expired_grant")
+	// The context is asked once there is a condition to give it to.
+	h.press("tab", "tab", "tab", "tab")
+	h.typeText("in_region")
+	inOrder(t, plain(h.view(100, 40)), "Condition context", "e.g. grant_duration=10m")
 }
 
 func TestTheExpectedTupleExamplesComeFromTheModel(t *testing.T) {
@@ -55,7 +59,7 @@ func TestTheExpectedTupleExamplesComeFromTheModel(t *testing.T) {
 	}
 	h := newHarness(t, editorDoc(t), ix, openTestEditor)
 	h.press("a")
-	inOrder(t, plain(h.view(100, 40)), "employee:anne", "owner", "folder:roadmap")
+	inOrder(t, plain(h.view(100, 40)), "e.g. employee:anne", "e.g. owner", "e.g. folder:roadmap")
 }
 
 func TestTheExpectedTupleFooterSaysNextUntilTheLastField(t *testing.T) {
