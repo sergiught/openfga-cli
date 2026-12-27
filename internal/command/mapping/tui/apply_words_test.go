@@ -140,7 +140,7 @@ func TestAWrittenPlanStaysUntilTheSelectionChanges(t *testing.T) {
 	h.planned()
 	h.confirmApply()
 	h.settleApply()
-	written := []string{"✓ Sent 2 writes and 0 deletes across 2 events to store acme",
+	written := []string{"✓ Written: 2 writes, 0 deletes to acme.",
 		"+ user:1 member team:a", "+ user:2 member team:a"}
 	h.press("1", "4") // leaving the pane keeps it
 	for _, want := range written {
@@ -149,7 +149,7 @@ func TestAWrittenPlanStaysUntilTheSelectionChanges(t *testing.T) {
 		}
 	}
 	h.press("space")
-	if body := h.applyBody(); strings.Contains(body, "✓Sent") || strings.Contains(body, "+user:1") {
+	if body := h.applyBody(); strings.Contains(body, "✓Written") || strings.Contains(body, "+user:1") {
 		t.Fatalf("the sent plan outlived the selection:\n%s", h.view())
 	}
 }
@@ -164,15 +164,6 @@ func TestAWrittenPlanIsNoRecordOfAnotherStore(t *testing.T) {
 	h.w.apply.leaveStore(applyStoreID, "acme")
 	if len(h.w.apply.earlier) != 0 {
 		t.Fatalf("earlier = %+v", h.w.apply.earlier)
-	}
-}
-
-func TestThePlanSaysTheStoreMayHaveSomeAlready(t *testing.T) {
-	h := teamWs(t, &fakeStore{}, added(1))
-	h.resize(141, 38)
-	h.planned()
-	if want := "The store may have some of these already."; !strings.Contains(h.applyBody(), flat(want)) {
-		t.Fatalf("the plan lacks %q:\n%s", want, h.view())
 	}
 }
 

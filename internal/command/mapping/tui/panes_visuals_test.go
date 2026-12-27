@@ -158,14 +158,14 @@ func TestCheckPaneKeepsTheVerdictWhenShort(t *testing.T) {
 func TestApplyStepsMarkTheNextOne(t *testing.T) {
 	useIcons(t, icons.ModeUnicode)
 	// The step that is needed now says what is wrong.
-	steps := []string{"File loads", "Store", "File saved", "Events chosen"}
+	steps := []string{"File loads", "No store chosen", "File saved", "Events chosen"}
 	failing := []string{"File does not load", "No store chosen", "Not saved yet", "No events chosen"}
 	noEvents := "version: \"1\"\nrules:\n- name: r\n  when: input.type == \"x\"\n  tuples:\n  - {user: \"user:1\", relation: member, object: \"organization:1\"}\n"
 	for name, tc := range map[string]struct {
 		h    func(t *testing.T) *wsHarness
 		next int
 		msg  string
-		set  string // how the done Store set row reads
+		set  string // how the store row reads once a store is chosen
 	}{
 		"does not load": {brokenWs, 0, applyMustLoad, ""},
 		"unusable store": {func(t *testing.T) *wsHarness {
@@ -177,11 +177,14 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 				Options{Apply: applyTarget(&fakeStore{})})
 		}, 2, applyMustSave, "Store: " + applyStoreID},
 		"no events": {func(t *testing.T) *wsHarness { return applyWs(t, noEvents, &fakeStore{}) }, 3,
-			"No events yet: the file has no tests or samples.", "Store set"},
+			"No events yet: the file has no tests or samples.", "Store: " + applyStoreID},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := tc.h(t)
 			names := slices.Clone(steps)
+			if tc.set != "" {
+				names[1] = tc.set
+			}
 			names[tc.next] = failing[tc.next]
 			if name == "unusable store" {
 				names[1] = "Store not usable"
@@ -207,7 +210,7 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 			for i, row := range at {
 				mark := "○"
 				switch {
-				case i < tc.next:
+				case i < tc.next || i == 2 && tc.next < 2: // the file is saved
 					mark = icons.I().Check
 					if !inColour(raw[row], style.Green, mark) {
 						t.Errorf("done row %q is not green: %q", names[i], raw[row])
@@ -254,7 +257,9 @@ func TestPlanLinesAreColouredBySign(t *testing.T) {
 	long := "  - user:someone-with-a-very-long-id member organization:acme (cond: c=\"a-b\")"
 	c.planText = []string{"event 1 · x", "  + user:1 member org:a-b", long, "1 event: 1 write"}
 	const width = 30
+	// The dim line over the plan says what it was made from; the plan follows.
 	rows := c.below(width)
+	rows = rows[len(wrapLine("What the events produce. The store is not compared.", width)):]
 	var want []string
 	for _, l := range c.planText {
 		want = append(want, wrapLine(l, width)...)

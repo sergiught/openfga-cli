@@ -63,6 +63,7 @@ type applyPlan struct {
 	key  string    // planKey at planning time
 	at   time.Time // w.now() when the plan landed
 	from int       // 1 unless resuming
+	read bool      // whether making it read the store
 }
 
 // applyView is the Apply pane's root component. It renders and edits the
@@ -72,6 +73,7 @@ type applyView struct {
 	s      *Session
 	dir    string // where the file browser starts
 	header string // the store line, already sanitized
+	store  string // the store's name, or its ID, already sanitized
 	events []applyEvent
 	list   *uilist.List
 	pastes int // events pasted so far, which number the next "paste <k>"
@@ -159,9 +161,6 @@ func (c *applyView) setSamples(events []mapping.Event) {
 	c.events = rows
 	c.refresh()
 }
-
-// setHeader sets the store line the pane opens with.
-func (c *applyView) setHeader(header string) { c.header = header }
 
 // selected is how many events are selected.
 func (c *applyView) selected() int {
@@ -276,11 +275,13 @@ func (c *applyView) below(width int) []string {
 		}
 	}
 	if c.plan != nil {
-		add(paintPlan(c.planText, c.plan.plan)...)
-		// Planning reads the store only for rules with a filter.
-		if c.plan.plan.Writes > 0 {
-			add(style.Faint.Render("The store may have some of these already."))
+		// A plan is not what will change: the store may hold some of it already.
+		said := "What the events produce. The store is not compared."
+		if c.plan.read {
+			said = "What the events produce. Rules with a filter read the store."
 		}
+		add(style.Faint.Render(said))
+		add(paintPlan(c.planText, c.plan.plan)...)
 		c.addEarlier(&rows, width)
 		return rows
 	}
@@ -403,25 +404,37 @@ func planColour(line string) color.Color {
 	return nil
 }
 
+// stepState is how the steps stand that can be done out of turn.
+type stepState struct {
+	store    string // the chosen store's name or ID; "" for none
+	unusable bool   // a store is set and cannot be used
+	saved    bool
+}
+
 // applySteps is the pane when it cannot list events, or has none: what has to
-// be done, in the order applyBlocked checks it. next is the one needed now and
-// why is shown under it; store names the store once that step is done, "" when
-// the subtitle does already.
-func applySteps(width, next int, wrong, why, store string) string {
+// be done, in the order applyBlocked checks it. next is the one needed now,
+// wrong names it and why is shown under it.
+func applySteps(width, next int, wrong, why string, has stepState) string {
+	store := "No store chosen"
+	switch {
+	case has.store != "":
+		store = "Store: " + has.store
+	case has.unusable:
+		store = "Store not usable"
+	}
+	file := "Not saved yet"
+	if has.saved {
+		file = "File saved"
+	}
 	var out []string
-	for i, name := range []string{"File loads", "Store set", "File saved", "Events chosen"} {
+	for i, name := range []string{"File loads", store, file, "Events chosen"} {
+		done := i < next || i == 1 && has.store != "" || i == 2 && has.saved
 		switch {
 		case i == next:
 			// The one needed now says what is wrong, not what should be.
-			name = wrong
-		case i == 1 && i < next && store != "":
-			name = "Store: " + store
-		}
-		switch {
-		case i < next:
+			name = viz.Fg(style.Red, icons.I().Cross) + " " + wrong
+		case done:
 			name = viz.Fg(style.Green, icons.I().Check) + " " + name
-		case i == next:
-			name = viz.Fg(style.Red, icons.I().Cross) + " " + name
 		default:
 			name = style.Faint.Render(icons.ASCII("○") + " " + name)
 		}
@@ -606,10 +619,11 @@ func (c *applyView) shownList() *uilist.List { return c.list }
 func (c *applyView) View(width, height int) string {
 	if len(c.events) == 0 {
 		why := emptyState(width, height, "No events yet: the file has no tests or samples.", "", "v", "paste some, or o to load a file")
-		steps := applySteps(width, 3, "No events chosen", why, "")
+		has := stepState{store: c.store, saved: true}
+		steps := applySteps(width, 3, "No events chosen", why, has)
 		if lipgloss.Height(steps) > height {
 			// A short pane gives up the blank line so the keys stay in view.
-			steps = applySteps(width, 3, "No events chosen", strings.Replace(why, "\n\n", "\n", 1), "")
+			steps = applySteps(width, 3, "No events chosen", strings.Replace(why, "\n\n", "\n", 1), has)
 		}
 		return steps
 	}

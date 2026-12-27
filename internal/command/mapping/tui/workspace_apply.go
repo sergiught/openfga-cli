@@ -45,6 +45,7 @@ type (
 	planDoneMsg struct {
 		gen  int
 		plan *mapping.Plan
+		read bool // making it read the store
 		err  error
 	}
 	planProgressMsg struct{ gen, done, total int }
@@ -85,18 +86,22 @@ func (w *workspace) blockedSteps(width int, why string) string {
 		said = style.Subtitle.Render(applyKeepStore)
 	}
 	var next int
-	var store, wrong string
+	var wrong string
 	switch why {
 	case applyMustLoad:
 		next, wrong = 0, "File does not load"
 	case applyMustSave:
-		next, wrong, store = 2, "Not saved yet", style.SanitizeTerminal(w.storeLabel())
+		next, wrong = 2, "Not saved yet"
 	case applyNoStore:
 		next, wrong = 1, "No store chosen"
 	default:
 		next, wrong = 1, "Store not usable"
 	}
-	out := applySteps(width, next, wrong, said, store)
+	has := stepState{saved: !w.fresh, unusable: w.opts.Apply == nil && w.opts.ApplyErr != ""}
+	if w.opts.Apply != nil {
+		has.store = style.SanitizeTerminal(w.storeLabel())
+	}
+	out := applySteps(width, next, wrong, said, has)
 	if !w.canChooseStore() {
 		return out
 	}
@@ -168,7 +173,7 @@ func (w *workspace) useStore(c storeChoice) tea.Cmd {
 	dropped := w.selectionChanged("the store changed")
 	w.opts.Apply, w.opts.ApplyErr = a, ""
 	w.storeName, w.storeAsked = c.name, c.name != ""
-	w.apply.setHeader(w.applyHeader())
+	w.headApply()
 	named := c.name
 	if named == "" {
 		named = c.id
@@ -215,8 +220,16 @@ func (w *workspace) storeNamed(msg storeNameMsg) tea.Cmd {
 	w.storeName = msg.name
 	// A server that did not answer is asked again when the pane is shown next.
 	w.storeAsked = msg.name != ""
-	w.apply.setHeader(w.applyHeader())
+	w.headApply()
 	return nil
+}
+
+// headApply tells the pane which store it is on.
+func (w *workspace) headApply() {
+	w.apply.header, w.apply.store = w.applyHeader(), ""
+	if w.opts.Apply != nil {
+		w.apply.store = style.SanitizeTerminal(w.storeLabel())
+	}
 }
 
 // applyHeader is the store line: "store <name> (<id>) · profile <p>", the id
@@ -334,7 +347,7 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 	events := c.selectedEvents()
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.applyGen++
-	gen, reader := w.applyGen, w.opts.Apply.Reader
+	gen, reader := w.applyGen, &notedReader{TupleReader: w.opts.Apply.Reader}
 	feed := make(chan tea.Msg, 1)
 	w.applyCancel, w.applyFeed = cancel, feed
 	w.pending = &applyPlan{key: w.planKey(), from: from}
@@ -346,9 +359,21 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 		p, err := mapping.PlanEvents(ctx, m, events, from, reader, func(done, total int) {
 			offer(feed, planProgressMsg{gen: gen, done: done, total: total})
 		})
-		return planDoneMsg{gen: gen, plan: p, err: err}
+		return planDoneMsg{gen: gen, plan: p, read: reader.read, err: err}
 	}
 	return tea.Batch(w.spin.Tick, run, readFeed(feed))
+}
+
+// notedReader notes that a plan read the store, which it does only for what a
+// rule's filter covers.
+type notedReader struct {
+	mapping.TupleReader
+	read bool
+}
+
+func (r *notedReader) ReadTuples(ctx context.Context, filter language.TupleFilter) ([]language.Tuple, error) {
+	r.read = true
+	return r.TupleReader.ReadTuples(ctx, filter)
 }
 
 // planProgress moves the planning line on, and waits for the next.
@@ -380,7 +405,7 @@ func (w *workspace) planDone(msg planDoneMsg) tea.Cmd {
 		return w.toast("the plan was dropped: the events or the file changed", false)
 	}
 	// Its age counts from now, so a plan slow to make can still be confirmed.
-	p.plan, p.at = msg.plan, w.now()
+	p.plan, p.read, p.at = msg.plan, msg.read, w.now()
 	c.setPlan(p)
 	switch {
 	case !confirm:
@@ -559,11 +584,11 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	}
 	if msg.err == nil {
 		c.outcome = icons.I().Check
-		sent := mapping.SentLine(p.plan, w.storeLabel())
 		// The plan stays under its outcome, so that the write is seen.
-		c.setReport(sanitizedLines(icons.I().Check+" Sent"+strings.TrimPrefix(sent, "sent")), 0, nil)
+		c.setReport(sanitizedLines(fmt.Sprintf("%s Written: %s, %s to %s.", icons.I().Check,
+			mapping.Plural(p.plan.Writes, "write"), mapping.Plural(p.plan.Deletes, "delete"), w.storeLabel())), 0, nil)
 		c.sent = p.plan
-		return w.done(sent)
+		return w.done(mapping.SentLine(p.plan, w.storeLabel()))
 	}
 	c.outcome = icons.I().Cross
 	if f, ok := serverFailure(msg.err); ok {

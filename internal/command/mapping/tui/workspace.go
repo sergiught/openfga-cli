@@ -289,7 +289,7 @@ func (w *workspace) build() {
 	w.stacks[paneTests] = OpenTests(w.sess, Focus{})
 	if w.apply == nil {
 		w.apply = newApplyView(w.sess, filepath.Dir(w.path))
-		w.apply.setHeader(w.applyHeader())
+		w.headApply()
 	}
 	w.stacks[paneApply] = newStack(w.sess, w.apply)
 	w.preview = NewPreview(w.sess, style.SanitizeTerminal(w.path))
