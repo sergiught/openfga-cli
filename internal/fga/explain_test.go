@@ -91,6 +91,8 @@ func TestFactsClaimOnlyWhatIsAlwaysTrue(t *testing.T) {
 		"twice: (a but not b) but not c",
 		"own: [user] but not (b and c)",
 		"inside: (a but not b) and c",
+		"both: (a but not b) and (c but not b)",
+		"each: (a but not (b or c)) and (c but not (b or c))",
 	)
 	assert.Equal(t, 3, facts["all"].Needs)
 	assert.Equal(t, 3, facts["nested"].Needs)
@@ -102,6 +104,8 @@ func TestFactsClaimOnlyWhatIsAlwaysTrue(t *testing.T) {
 	assert.Equal(t, "b and c", facts["own"].Except)
 	assert.Equal(t, 2, facts["inside"].Needs)
 	assert.Equal(t, "b", facts["inside"].Except)
+	assert.Equal(t, "b", facts["both"].Except, "the same part is named once")
+	assert.Equal(t, "b or c", facts["each"].Except, "and needs no brackets then")
 }
 
 func TestFactsLeaveOutWhatIsTakenAway(t *testing.T) {
@@ -168,6 +172,10 @@ func TestFactsKeepNumbersInOrderAndEndOnACircle(t *testing.T) {
 
 	circle := parseDSL(t, "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define a: b\n    define b: a\n")
 	assert.Equal(t, []string{"a", "b"}, factNames(circle.Facts("doc")))
+
+	// "a" is not on the circle, it only waits for it.
+	behind := parseDSL(t, "model\n  schema 1.1\ntype user\ntype doc\n  relations\n    define a: b\n    define b: c\n    define c: b\n")
+	assert.Equal(t, []string{"b", "a", "c"}, factNames(behind.Facts("doc")))
 }
 
 func TestFactsWeighWhatTheCardsWeigh(t *testing.T) {
