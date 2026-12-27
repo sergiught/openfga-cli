@@ -1294,7 +1294,9 @@ func (m *Model) resize() {
 	if room := m.versionNoteRoom(); room > 0 {
 		mh = min(dh, room)
 	}
-	m.modelsList.SetSize(dw, mh)
+	// The filter's row and whole versions of two: the list pads what is left of
+	// one with a blank row.
+	m.modelsList.SetSize(dw, 1+(mh-1)/2*2)
 	m.historyList.SetSize(dw, dh)
 	if m.form != nil {
 		m.fitForm()

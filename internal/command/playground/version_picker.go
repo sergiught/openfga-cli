@@ -46,12 +46,11 @@ func (m Model) pickedOpenVersion() bool {
 func (m Model) versionNoteRoom() int {
 	// One row of buttons, whichever they are.
 	_, h := m.sh.DialogRoom([]widget.Button{{Label: "Load"}}, "", false)
-	// The filter's row and three per version, the last one's blank row left over.
-	if h < versionNoteRows+6 {
+	// The filter's row and two per version.
+	if h < versionNoteRows+5 {
 		return 0
 	}
-	// Whole versions only: the list pads what is left of one with blank rows.
-	return (h - versionNoteRows) / 3 * 3
+	return h - versionNoteRows
 }
 
 // versionNote says what the highlighted version changed, in two rows however

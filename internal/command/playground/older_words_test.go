@@ -73,7 +73,7 @@ func TestPickerKeepsTheNoteOnlyUnderTwoVersions(t *testing.T) {
 	}
 	assert.True(t, noteSeen)
 
-	m := picking(t, 60, 16, "v2", false, nil, threeVersions(t)...)
+	m := picking(t, 60, 15, "v2", false, nil, threeVersions(t)...)
 	assert.NotContains(t, plainView(m), "Since the version before:")
 }
 

@@ -34,6 +34,7 @@ type applyReview struct {
 	connGen          int
 	storeID, modelID string // what was compared with
 	latest           bool   // modelID was the store's newest
+	named            bool   // the store named a newer one when it was loaded
 
 	// With an older version open the newest one is read, and only it.
 	gen     int // of that read
@@ -78,7 +79,7 @@ func (m Model) reviewApply() *applyReview {
 		return nil // the write says why
 	}
 	r := &applyReview{
-		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest, written: next.Proto,
+		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest, named: m.modelIsOlder, written: next.Proto,
 		tuplesRead: m.tuplesLoaded, partial: m.tuplesCapped || m.tupleFilters.applied.Active(),
 		next: next.SDK, waited: !m.assertionsKnown(),
 	}
@@ -401,6 +402,12 @@ func (r applyReview) copyButtons() []widget.Button {
 	return []widget.Button{{ID: "type:c", Label: box + "Copy " + plural(r.fit, "assertion")}}
 }
 
+// older reports whether modelID is known to be older than the store's newest:
+// the store said so when it was loaded, or the newest has been read since.
+func (r *applyReview) older() bool {
+	return !r.latest && (r.named || !r.reading && !r.unread)
+}
+
 // body is the review's text, in the theme in use. A small window starts with the
 // counts, as the rest is below the fold.
 func (r applyReview) body(small bool) string {
@@ -439,11 +446,10 @@ func (r applyReview) body(small bool) string {
 				out = append(out, viz.Fg(style.Red, safeText(line)))
 			}
 		}
-		// Until the newest is read, that this one is older may not be known.
-		if r.reading || r.unread {
-			head("Changes from the version you opened")
-		} else {
+		if r.older() {
 			head("Changes from the older version you opened")
+		} else {
+			head("Changes from the version you opened")
 		}
 	}
 	switch {

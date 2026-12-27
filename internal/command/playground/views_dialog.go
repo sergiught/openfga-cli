@@ -311,10 +311,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.shownReview() != nil:
 		_, room := m.sh.DialogRoom(m.dialogButtons(), "", true)
 		title := "Apply this model?"
-		// Older only if that is known: the store said so when the version was
-		// loaded, or the newest has been read since.
-		known := m.modelIsOlder || !m.review.reading && !m.review.unread
-		if !m.review.latest && known {
+		if m.review.older() {
 			title = "Write an older model as the newest?"
 		}
 		return title, m.review.body(room < 8)
@@ -417,9 +414,8 @@ func (m Model) dialogContent() (string, string) {
 			title += " · the newest " + itoa(modelsDisplayCap)
 		}
 		body := m.pickerBody(inner)
-		if room := m.versionNoteRoom(); room > 0 && len(m.models) > 0 {
-			// The last version's own blank row goes, so that one is left.
-			body = clipRows(body, min(room, 3*len(m.modelsList.Model.Items()))) + "\n\n" + m.versionNote()
+		if m.versionNoteRoom() > 0 && len(m.models) > 0 {
+			body += "\n\n" + m.versionNote()
 		}
 		return title, body
 	case m.section == secQuery && m.historyPicking:
