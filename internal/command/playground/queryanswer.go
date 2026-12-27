@@ -12,6 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
@@ -74,29 +75,7 @@ func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 	if more := limitRows(msg, w); rows <= 0 || rows-len(head)-len(tail) > len(more) {
 		head = slices.Insert(head, 1, more...)
 	}
-	part := style.TupleObject
-	switch msg.mode {
-	case "list-users":
-		part = style.TupleUser
-	case "list-relations":
-		part = style.TupleRelation
-	}
-	found, cols := answerColumns(msg.lines, part, w)
-	if cols == 1 {
-		found = nil
-		for i, l := range msg.lines {
-			row := func() string { return style.Bullet() + " " + viz.Fg(part, safeText(l)) }
-			typ, public := strings.CutSuffix(l, ":*")
-			if !public {
-				found = append(found, answerRow{draw: row, first: i, n: 1})
-				continue
-			}
-			note := style.Faint.Render("any " + safeText(typ) + ", unless the model excludes them")
-			for _, r := range strings.Split(lipgloss.Wrap(row()+"  "+note, max(w, 1), ""), "\n") {
-				found = append(found, answerRow{draw: func() string { return r }, first: i, n: 1})
-			}
-		}
-	}
+	found, _ := nameRows(msg, w)
 	room := rows - len(head) - len(tail)
 	var shown []string
 	switch {
@@ -120,7 +99,8 @@ func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 			}
 			shown = []string{hit.Area("scroll:answer", strings.Join(shown, "\n"))}
 		}
-		shown = append(shown, moreNote(left, w, view > 0, copies))
+		// While a name is chosen y copies that one.
+		shown = append(shown, moreNote(left, w, view > 0, copies && msg.pick == 0))
 	default:
 		for _, r := range found {
 			shown = append(shown, r.draw())
@@ -156,9 +136,60 @@ type answerRow struct {
 // answerGap parts the columns of a list answer.
 const answerGap = 3
 
+// nameRows are the rows a list takes in w cells, and how many names stand side
+// by side in them.
+func nameRows(msg queryResultMsg, w int) (rows []answerRow, cols int) {
+	part := style.TupleObject
+	switch msg.mode {
+	case "list-users":
+		part = style.TupleUser
+	case "list-relations":
+		part = style.TupleRelation
+	}
+	if rows, cols = answerColumns(msg, part, w); cols > 1 {
+		return rows, cols
+	}
+	rows = nil
+	for i, l := range msg.lines {
+		typ, public := strings.CutSuffix(l, ":*")
+		if !public {
+			draw := func() string { return foundItem(i, answerName(msg, i, part), w, msg) }
+			rows = append(rows, answerRow{draw: draw, first: i, n: 1})
+			continue
+		}
+		note := style.Faint.Render("any " + safeText(typ) + ", unless the model excludes them")
+		for _, r := range strings.Split(lipgloss.Wrap(answerName(msg, i, part)+"  "+note, max(w, 1), ""), "\n") {
+			draw := func() string { return foundItem(i, r, w, msg) }
+			rows = append(rows, answerRow{draw: draw, first: i, n: 1})
+		}
+	}
+	return rows, 1
+}
+
+// answerName is the i-th of the found. The chosen one has the mark of a table's
+// row where the others have their bullet.
+func answerName(msg queryResultMsg, i int, part color.Color) string {
+	mark := style.Bullet()
+	if msg.pick == i+1 {
+		bar := list.SelectedStyle(!msg.away).GetBorderLeftForeground()
+		mark = lipgloss.NewStyle().Foreground(bar).Render(icons.Bar())
+	}
+	return mark + " " + viz.Fg(part, safeText(msg.lines[i]))
+}
+
+// foundItem makes s, drawn for the i-th of the found, pressable, and fills w
+// cells of it as a table's row when it is the chosen one.
+func foundItem(i int, s string, w int, msg queryResultMsg) string {
+	if msg.pick == i+1 {
+		s = style.ReadableRows(s, w, style.SelectionTint(!msg.away))
+	}
+	return hit.Mark("do:found:"+itoa(i), s)
+}
+
 // answerColumns lays the found side by side, in reading order. cols is 1 when a
 // name is too long for that or says more than a name.
-func answerColumns(lines []string, part color.Color, w int) (rows []answerRow, cols int) {
+func answerColumns(msg queryResultMsg, part color.Color, w int) (rows []answerRow, cols int) {
+	lines := msg.lines
 	cell, mark := 0, lipgloss.Width(style.Bullet()+" ")
 	for _, l := range lines {
 		if strings.HasSuffix(l, ":*") {
@@ -171,19 +202,19 @@ func answerColumns(lines []string, part color.Color, w int) (rows []answerRow, c
 		return nil, 1
 	}
 	for first := 0; first < len(lines); first += cols {
-		group := lines[first:min(first+cols, len(lines))]
+		n := min(cols, len(lines)-first)
 		draw := func() string {
 			var b strings.Builder
-			for i, l := range group {
-				item := style.Bullet() + " " + viz.Fg(part, safeText(l))
-				if i < len(group)-1 {
+			for i := first; i < first+n; i++ {
+				item := foundItem(i, answerName(msg, i, part), cell, msg)
+				if i < first+n-1 {
 					item = padRight(item, cell+answerGap)
 				}
 				b.WriteString(item)
 			}
 			return b.String()
 		}
-		rows = append(rows, answerRow{draw: draw, first: first, n: len(group)})
+		rows = append(rows, answerRow{draw: draw, first: first, n: n})
 	}
 	return rows, cols
 }
@@ -294,7 +325,8 @@ type answerCache struct {
 // listKey is the answer, by its number, and what else its drawing depends on.
 type listKey struct {
 	seq, w, rows, top      int
-	copies                 bool
+	pick                   int
+	away, copies           bool
 	note                   string
 	muted, faint, user, on color.Color
 	glyphs                 string
@@ -303,6 +335,7 @@ type listKey struct {
 func (c *answerCache) list(msg queryResultMsg, w, rows int, copies bool) string {
 	key := listKey{
 		seq: msg.seq, w: w, rows: rows, top: msg.top, copies: copies,
+		pick: msg.pick, away: msg.away,
 		note:  msg.note,
 		muted: style.Muted, faint: style.Faintc, user: style.TupleUser, on: style.OnAccent,
 		glyphs: icons.ASCII("⋯") + style.Bullet(),
@@ -379,7 +412,9 @@ func (m Model) answerBody(w, rows int, onForm bool) []string {
 	case r.badge:
 		s = m.checkCard(w, rows)
 	default:
-		s = m.answers.list(m.worded(r), w, rows, m.queryCopies())
+		r = m.worded(r)
+		r.away = m.focus != shell.FocusPanel
+		s = m.answers.list(r, w, rows, m.queryCopies())
 	}
 	if s == "" {
 		return out
@@ -492,19 +527,8 @@ func (m Model) wheelAnswer(id string, rows int) Model {
 		m.recentTop = clamp(m.recentTop, len(m.history))
 		return m
 	}
-	total, cols := len(m.result.lines), 1
-	if grid, n := answerColumns(m.result.lines, style.Fg, r.W); n > 1 {
-		total, cols = len(grid), n
-	}
-	// A wrapped wildcard line is a row of its own.
-	if cols == 1 {
-		for _, l := range m.result.lines {
-			if typ, public := strings.CutSuffix(l, ":*"); public {
-				note := style.Bullet() + " " + safeText(l) + "  any " + safeText(typ) + ", unless the model excludes them"
-				total += lipgloss.Height(ansi.Wrap(note, max(r.W, 1), "")) - 1
-			}
-		}
-	}
+	drawn, _ := nameRows(m.result, r.W)
+	total := len(drawn)
 	m.result.top = clamp(m.result.top, total)
 	return m
 }

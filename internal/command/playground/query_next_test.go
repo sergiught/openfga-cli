@@ -106,7 +106,8 @@ func TestLettersNeverScrollTheAnswerOrRecent(t *testing.T) {
 			assert.Equal(t, word, got.qform.Values()[0], "%s %s", name, word)
 			assert.Zero(t, got.result.top+got.recentTop, "%s %s", name, word)
 		}
-		for _, k := range []string{"down", "end"} {
+		// down goes into a list; these two only scroll.
+		for _, k := range []string{"pgdown", "end"} {
 			got := press(t, m, k)
 			assert.False(t, got.editing, "%s %s", name, k)
 			assert.Positive(t, got.result.top+got.recentTop, "%s %s", name, k)

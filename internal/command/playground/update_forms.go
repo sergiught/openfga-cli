@@ -515,6 +515,12 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if nm, cmd, ok := m.buttonsKey(msg); ok {
 		return nm, cmd
 	}
+	// Down from the last field goes on into the list under it.
+	if msg.String() == "down" && m.onLastField() && m.listShown() {
+		if i, ok := m.firstDrawn(); ok {
+			return m.choose(i), nil
+		}
+	}
 	switch msg.String() {
 	case "esc":
 		// First esc drops to the (non-editing) panel layer, where history /
@@ -729,6 +735,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 // sendQuery starts mode's query. Who has the letters is the caller's: the user
 // sending it frees them, asking again after a write does not.
 func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx queryCtx) tea.Cmd {
+	m.walk = nil
 	m.beginLoad()
 	m.queryGen++
 	m.noteAsked(mode)

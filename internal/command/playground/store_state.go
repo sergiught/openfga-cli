@@ -176,6 +176,7 @@ type storeState struct {
 	// checkedFrom is the section whose c asked the question, so esc goes back to
 	// it, and secProfiles, which has no such c, with none.
 	checkedFrom    section
+	walk           *walkBack // the list the check on screen was asked from, if it was
 	assertExplain  bool
 	resCut         bool   // not every branch of resTree was checked
 	resFocus       [2]int // columns of the tree's box that shows why, 0 0 for none

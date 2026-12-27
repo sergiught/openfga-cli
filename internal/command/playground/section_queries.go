@@ -273,6 +273,13 @@ func queriesPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	case kind == "do" && name == "recent":
 		n, _ := strconv.Atoi(arg)
 		return handled(m.pressRecent(n))
+	case kind == "do" && name == "found":
+		// The press on the chosen name is enter.
+		n, _ := strconv.Atoi(arg)
+		if m.walking() && m.result.pick == n+1 {
+			return handled(m.askFound())
+		}
+		return handled(m.choose(n), nil)
 	case kind == "do" && name == "try":
 		n, _ := strconv.Atoi(arg)
 		m.focus = shell.FocusPanel
@@ -341,6 +348,7 @@ func queryActions() []action {
 		{name: "List relations", words: "query new list-relations", when: hasStore, anywhere: hasStore, run: runMode(3)},
 		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query"}, quiet: true, when: queryForm, run: runQuery},
 		formRows("↵", "while editing: run once every field is filled in, else next field"),
+		{help: [2]string{"↓", "choose a name in a list answer, then ↵ for why"}, when: Model.listShown},
 		formRows("esc", "leave the fields, so letters are commands (again: back)"),
 		formRows("letters", "text in a field, else commands; 1-9 ? [ ] in an empty one too"),
 		formRows("letters", "no command, or backspace: types; after an answer, a new question"),
@@ -502,6 +510,9 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, cmd)
 		}
 		return handled(m, nil)
+	}
+	if nm, cmd, ok := m.walkKey(key); ok {
+		return nm, cmd, true
 	}
 	if nm, cmd, ok := m.tryKey(key); ok && m.focus == shell.FocusPanel {
 		return handled(nm, cmd)

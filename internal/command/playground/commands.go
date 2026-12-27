@@ -276,6 +276,10 @@ type queryResultMsg struct {
 	note      string
 	top       int // the first row of a long list in view
 	seq       int // tells one stored result from the next; see setResult
+	// pick is the chosen name of a list, counted from 1, and 0 for none. away
+	// is that the keys are elsewhere, which the choice is drawn by.
+	pick int
+	away bool
 }
 
 // --- command builders ---

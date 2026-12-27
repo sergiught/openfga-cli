@@ -243,8 +243,10 @@ func TestLongListScrollsByKey(t *testing.T) {
 		m.editing = false
 		m = withAnswer(m, queryResultMsg{vals: [3]string{"user:diane", "reader", "repo"}, lines: repos(500)})
 		require.Contains(t, seen(m), "pgup/pgdn to see", "%v", size)
+		// down goes into the list, on the first name in view.
 		m = press(t, m, "down")
-		assert.Equal(t, 1, m.result.top, "%v", size)
+		assert.Equal(t, 1, m.result.pick, "%v", size)
+		assert.Zero(t, m.result.top, "%v", size)
 		m = press(t, m, "pgdown")
 		assert.Greater(t, m.result.top, wheelRows, "%v", size)
 		assert.NotContains(t, seen(m), "repo:r0 ", "%v", size)

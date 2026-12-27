@@ -206,6 +206,7 @@ func (m *Model) forgetAnswers() {
 	m.resTree, m.resCut = nil, false
 	m.assertResults = nil
 	m.assertSummary = ""
+	m.walk = nil
 }
 
 // dropAnswers forgets the answers a tuple change may have made wrong, those
@@ -1734,6 +1735,8 @@ func (m *Model) openRes(tree *fga.ResNode, cut bool) {
 // focus goes with its label too.
 func (m *Model) setQueryMode(i int) {
 	m.qbtn = ""
+	// A choice in a list, and the way back to one, are of the mode left.
+	m.result.pick, m.walk = 0, nil
 	oldMode := queryModes[m.qmode]
 	var oldVals []string
 	var oldCarets []int
@@ -1858,6 +1861,7 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 	}
 	m.editing, m.resTyped, m.qbtn = true, false, ""
 	m.resFromAssert = false                           // under the fields, they now decide it
+	m.result.pick = 0                                 // the arrows are the fields' again
 	cmd := m.qform.FocusIndex(m.qform.FocusedIndex()) // the field last used
 	m.refreshQuerySuggestions()
 	return cmd

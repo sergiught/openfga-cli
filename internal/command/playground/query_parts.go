@@ -48,6 +48,8 @@ func (m *Model) noteEdits(before []string) {
 		if i >= len(before) || v == before[i] {
 			continue
 		}
+		// Another question: nothing is chosen, and there is no list behind it.
+		m.result.pick, m.walk = 0, nil
 		part := partContext
 		switch {
 		case i < n:

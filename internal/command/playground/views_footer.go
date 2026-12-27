@@ -95,6 +95,8 @@ func (m Model) statusKeys() []string {
 		return append(keys, "esc cancel")
 	case m.section == secQuery && m.historyPicking:
 		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
+	case m.walking():
+		return []string{"↑↓←→ choose", "↵ why this one", "y copy", "esc back"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.editing:
 		return []string{"↑↓ choose", "↵ ask", "esc done"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.focus == shell.FocusPanel:
@@ -111,6 +113,9 @@ func (m Model) statusKeys() []string {
 			tab = "tab complete"
 		}
 		keys = append(keys, tab)
+		if m.onLastField() && m.listShown() {
+			keys = append(keys, "↓ choose")
+		}
 		// The keys of the answer: on the context switch they act at once.
 		why, save, write := "ctrl+w why", saveHint, writeHint
 		if !m.caretDrawn() {
@@ -159,6 +164,11 @@ func (m Model) statusKeys() []string {
 			at = 0
 		}
 		return slices.Insert(rest, min(at, len(rest)), writeKeyHint)
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.listShown():
+		return append([]string{"↓ choose"}, m.sectionKeys()...)
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.walk != nil:
+		keys := slices.DeleteFunc(m.sectionKeys(), func(k string) bool { return strings.HasPrefix(k, "esc ") })
+		return append(keys, "esc back")
 	}
 	return m.sectionKeys()
 }

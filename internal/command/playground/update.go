@@ -1383,6 +1383,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker and the Recent rows.
 		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, found: foundIn(msg), ms: msg.ms, qctx: msg.qctx})
+		// A check asked from a list is asked for its why.
+		if m.walk != nil && msg.gen == m.walk.gen && m.section == secQuery && !m.editing {
+			m.beginLoad()
+			cmds = append(cmds, m.startWhy(m.modelID, msg.vals[0], msg.vals[1], msg.vals[2], msg.qctx))
+		}
 		return m, tea.Batch(cmds...)
 
 	case pathFoundMsg:
@@ -1990,6 +1995,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 			m.closeRes()
 			return m, nil
 		}
+		if m.walking() {
+			m.result.pick = 0
+			return m, nil
+		}
+		if m.section == secQuery && m.walk != nil && m.focus == shell.FocusPanel {
+			return m.backToList(), nil
+		}
 		if m.section == secQuery && m.checkedFrom != secProfiles && m.focus == shell.FocusPanel {
 			return m.gotoSection(m.checkedFrom)
 		}
@@ -2199,6 +2211,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
 	m.resFromAssert, m.resTyped, m.tryAt, m.checkedFrom = false, false, 0, secProfiles
+	m.walk = nil
 	m.qbtn = ""
 	if to != secModel {
 		m.stopOptimizer()
