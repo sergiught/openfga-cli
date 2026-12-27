@@ -59,7 +59,10 @@ func TestFooterClickReplaysWithoutTyping(t *testing.T) {
 		editing bool
 	}{{"↵ open", false}, {"H recent", false}} {
 		t.Run(tc.action, func(t *testing.T) {
-			got, _ := clickFooter(t, queryReplayModel(), tc.action)
+			m := queryReplayModel()
+			// Under an answer the recent questions are left to "?" and the palette.
+			m.hasResult = tc.action != "H recent"
+			got, _ := clickFooter(t, m, tc.action)
 			for i, v := range got.qform.Values()[:3] {
 				if v != queryReplayModel().qform.Values()[i] {
 					t.Fatalf("field %d = %q, want it unchanged", i, v)

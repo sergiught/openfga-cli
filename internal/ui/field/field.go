@@ -814,6 +814,7 @@ type Form struct {
 	wrapErrs  bool     // errors wrap instead of being cut; see WrapErrors
 	drawn     []int    // the field on each row of the last View, -1 for none
 	name      string   // names the regions; "" draws none
+	order     []int    // the fields in the order SetSentence draws them; nil is their own
 	words     []string // the words of SetSentence
 	widths    []int    // the width of each field of SetSentence; nil stacks them
 	after     string   // what ends the line of SetSentence
@@ -955,7 +956,7 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 			for last > 0 && !f.Visible(last) {
 				last--
 			}
-			if f.focus >= last {
+			if f.placeOf(f.focus) >= f.placeOf(last) {
 				f.submit()
 				return nil
 			}
@@ -981,10 +982,26 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
+// fieldAt is the field drawn in place p, and placeOf the place field i is in.
+func (f *Form) fieldAt(p int) int {
+	if p < len(f.order) {
+		return f.order[p]
+	}
+	return p
+}
+
+func (f *Form) placeOf(i int) int {
+	if p := slices.Index(f.order, i); p >= 0 {
+		return p
+	}
+	return i
+}
+
 func (f *Form) moveFocus(d int) tea.Cmd {
-	next := f.focus
+	next, at := f.focus, f.placeOf(f.focus)
 	for i := 0; i < len(f.fields); i++ {
-		next = (next + d + len(f.fields)) % len(f.fields)
+		at = (at + d + len(f.fields)) % len(f.fields)
+		next = f.fieldAt(at)
 		if f.Visible(next) {
 			break
 		}
@@ -1243,7 +1260,9 @@ func (f *Form) ensureVisible() {
 func (f *Form) submit() {
 	ok := true
 	firstInvalid := -1
-	for i, fl := range f.fields {
+	for p := range f.fields {
+		i := f.fieldAt(p)
+		fl := f.fields[i]
 		fl.err = ""
 		// A hidden field does not apply, so it cannot fail the submit: focus
 		// would move to a field nobody can see, and every enter after it would
@@ -1402,6 +1421,21 @@ func (f *Form) EndsWithNoteRow() bool {
 	return false
 }
 
+// listsOverSwitch reports whether the focused field lists candidates in the row
+// after field i, right over a switch. A blank row then parts the two, and it
+// stays while the field is typed in, so that the switch does not move.
+func (f *Form) listsOverSwitch(i int) bool {
+	if !f.offers || f.blurred || f.completed || f.fields[f.focus].suggest == nil {
+		return false
+	}
+	for i++; i < len(f.fields); i++ {
+		if f.Visible(i) {
+			return f.fields[i].kind == kindToggle && f.fields[i].inline // a NewSwitch
+		}
+	}
+	return false
+}
+
 // hasVisibleAfter reports whether a visible field follows field i.
 func (f *Form) hasVisibleAfter(i int) bool {
 	for j := i + 1; j < len(f.fields); j++ {
@@ -1541,6 +1575,9 @@ func (f *Form) cell(i, w int) cell {
 		}
 		c.note = note != ""
 		c.lines = append(c.lines, strings.Split(note, "\n")...)
+		if focused && f.listsOverSwitch(i) {
+			c.lines = append(c.lines, "")
+		}
 	}
 	return c
 }

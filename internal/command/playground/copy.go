@@ -63,6 +63,10 @@ func (m Model) copyText() (text, what string) {
 			user, relation, object := queryParts(r.mode, r.vals)
 			return user + " " + relation + " " + object, "the question"
 		}
+		if m.walking() {
+			name := r.lines[r.pick-1]
+			return name, safeText(name)
+		}
 		if n := len(r.lines); n > 0 {
 			noun := strings.TrimSuffix(strings.TrimPrefix(r.mode, "list-"), "s")
 			what = plural(n, noun)

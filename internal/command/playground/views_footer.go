@@ -112,10 +112,14 @@ func (m Model) statusKeys() []string {
 		return append(keys, pickerEsc(m.modelsList))
 	case m.section == secQuery && m.historyPicking:
 		return []string{"↑↓ choose", "/ filter", "↵ rerun", pickerEsc(m.historyList)}
+	case m.walking():
+		return []string{"↑↓←→ choose", "↵ why this one", "y copy", "esc back"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.editing:
 		return []string{"↑↓ choose", "↵ ask", "esc done"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.focus == shell.FocusPanel:
 		return []string{"↑↓ choose", "↵ ask", "? help"}
+	case m.section == secQuery && m.onButton(modeRow) && !m.showRes:
+		return []string{"←→ mode", "↵ edit", "esc done", "1–9 sections"}
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.qbtn != "" && !m.showRes:
 		return []string{"↵ press", "tab next", "esc done", "1–9 sections"}
 	case m.section == secQuery && m.editing:
@@ -127,7 +131,14 @@ func (m Model) statusKeys() []string {
 		if m.qform.HasGhost() {
 			tab = "tab complete"
 		}
+		// The letters are text in a field, so up is the way to the modes.
+		if m.caretDrawn() {
+			keys = append(keys, "↑ mode")
+		}
 		keys = append(keys, tab)
+		if m.onLastField() && m.listShown() {
+			keys = append(keys, "↓ choose")
+		}
 		// The keys of the answer: on the context switch they act at once.
 		why, save, write := "ctrl+w why", saveHint, writeHint
 		if !m.caretDrawn() {
@@ -140,10 +151,10 @@ func (m Model) statusKeys() []string {
 		}
 		if m.caretDrawn() && m.untouched() {
 			// A narrow row drops hints from its end, and the digits are worth
-			// more there than tab.
+			// more there than the way to the modes or tab.
 			at := len(keys)
 			if m.width < 80 {
-				at--
+				at = 1
 			}
 			keys = append(slices.Insert(keys, at, "1–9 sections"), "? help")
 		}
@@ -175,9 +186,31 @@ func (m Model) statusKeys() []string {
 		if m.width < 60 {
 			at = 0
 		}
-		return slices.Insert(rest, min(at, len(rest)), writeKeyHint)
+		return m.capHints(slices.Insert(rest, min(at, len(rest)), writeKeyHint))
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.listShown():
+		return m.capHints(append([]string{"↓ choose"}, m.sectionKeys()...))
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.walk != nil:
+		keys := slices.DeleteFunc(m.sectionKeys(), func(k string) bool { return strings.HasPrefix(k, "esc ") })
+		return m.capHints(append(keys, "esc back"))
 	}
-	return m.sectionKeys()
+	return m.capHints(m.sectionKeys())
+}
+
+// capHints keeps the footer under an answer to six hints, "? help" being one.
+// The recent questions and the request are left to "?" and the palette, then,
+// where it is still too many, editing.
+func (m Model) capHints(keys []string) []string {
+	if m.section != secQuery || !m.answerShown() {
+		return keys
+	}
+	keys = slices.DeleteFunc(keys, func(k string) bool { return k == "H recent" || k == "ctrl+o request" })
+	for _, spare := range []string{"↵ edit", "↵ open"} {
+		if len(keys) <= 5 {
+			break
+		}
+		keys = slices.DeleteFunc(keys, func(k string) bool { return k == spare })
+	}
+	return keys
 }
 
 // pickerEsc names what esc does in a picker: it takes a filter off first.
@@ -249,6 +282,9 @@ func (m Model) restKeys() []string {
 			keys[i] = "↵ open"
 		}
 		return keys
+	case m.requestShown():
+		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
+		return append(keys, "esc back")
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")
 	case m.panelFocused():

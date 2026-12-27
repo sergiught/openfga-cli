@@ -408,8 +408,8 @@ func TestHistNotationShowsThePartAskedFor(t *testing.T) {
 		want string
 	}{
 		{"list-objects", [3]string{"user:diane", "reader", "repo"}, "user:diane reader repo:?"},
-		{"list-users", [3]string{"user", "reader", "repo:x"}, "user:? reader repo:x"},
-		{"list-users", [3]string{"team#member", "reader", "repo:x"}, "team:?#member reader repo:x"},
+		{"list-users", [3]string{"user", "reader", "repo:x"}, "who is reader of repo:x"},
+		{"list-users", [3]string{"team#member", "reader", "repo:x"}, "which team#member is reader of repo:x"},
 		{"list-objects", [3]string{"user:diane", "reader", ""}, "user:diane reader "},
 	} {
 		if got := histNotation(histEntry{mode: c.mode, vals: c.vals}); got != c.want {
@@ -426,7 +426,7 @@ func TestRecentRowIsTheNotationInColour(t *testing.T) {
 		case "list-objects":
 			h.vals[2], object = "doc", "doc:?"
 		case "list-users":
-			h.vals[0], user = "user", "user:?"
+			h.vals[0], user = "user", "who"
 		case "list-relations":
 			h.vals, relation = [3]string{"user:anne", "doc:new", ""}, "?"
 		}
@@ -916,7 +916,7 @@ func TestTypingEndsTheExplaining(t *testing.T) {
 func TestSentenceReadsInOrderUnderTheModes(t *testing.T) {
 	said := map[string]string{
 		"check":          `Can +user:anne +be +admin +of +repo:x +Run`,
-		"list-objects":   `Can +user:anne +be +admin +of which +repo +Run`,
+		"list-objects":   `Which +repo +can +user:anne +admin +Run`,
 		"list-users":     `Which +user +can be +admin +of +repo:x +Run`,
 		"list-relations": `What can +user:anne +be of +repo:x +Run`,
 	}
@@ -939,8 +939,11 @@ func TestSentenceReadsInOrderUnderTheModes(t *testing.T) {
 			}
 			// Each heading stands over its own field.
 			labels, _ := queryLabels(mode, m.graph)
-			at := 0
-			for i := range queryFieldCount(mode) {
+			at, order := 0, []int{0, 1, 2}[:queryFieldCount(mode)]
+			if mode == "list-objects" {
+				order = []int{2, 0, 1} // "Which <type> can <user> <relation>"
+			}
+			for _, i := range order {
 				next := strings.Index(rows[2][at:], labels[i])
 				if next < 0 {
 					t.Fatalf("%v %s: headings = %q", size, mode, rows[2])
@@ -1062,7 +1065,7 @@ func TestSentenceAsksForABareType(t *testing.T) {
 		vals []string
 		want string
 	}{
-		{"list-objects", []string{"user:anne", "admin", "repo"}, `Can +user:anne +be +admin +of which +repo +Run`},
+		{"list-objects", []string{"user:anne", "admin", "repo"}, `Which +repo +can +user:anne +admin +Run`},
 		{"list-users", []string{"team#member", "admin", "repo:x"}, `Which +team#member +can be +admin +of +repo:x +Run`},
 	} {
 		m := inMode(t, 140, 34, c.mode, c.vals...)

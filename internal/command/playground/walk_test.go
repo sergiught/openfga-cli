@@ -490,7 +490,7 @@ func cardType(m Model, id string) string {
 // answers a press on any of them.
 func sample(ids []string) []string {
 	family := func(id string) string {
-		for _, p := range []string{"row:", "do:log:", "do:opt-row:"} {
+		for _, p := range []string{"row:", "do:log:", "do:opt-row:", "do:found:"} {
 			if strings.HasPrefix(id, p) {
 				return strings.TrimRight(id, "0123456789")
 			}

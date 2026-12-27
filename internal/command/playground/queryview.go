@@ -24,7 +24,7 @@ const sentenceMin = 16
 // querySentence is each mode's question, as the words around its fields.
 var querySentence = map[string][]string{
 	"check":          {"Can ", " be ", " of ", ""},
-	"list-objects":   {"Can ", " be ", " of which ", ""},
+	"list-objects":   {"Which ", " can ", " ", ""},
 	"list-users":     {"Which ", " can be ", " of ", ""},
 	"list-relations": {"What can ", " be of ", ""},
 }
@@ -35,6 +35,9 @@ var querySentence = map[string][]string{
 func (m Model) sentenceWidths(w int) []int {
 	mode := queryModes[m.qmode]
 	shares := []int{34, 24, 42}
+	if mode == "list-objects" {
+		shares = []int{26, 44, 30} // as drawn: type, user, relation
+	}
 	if mode == "list-relations" {
 		shares = []int{45, 55}
 	}
@@ -54,6 +57,39 @@ func (m Model) sentenceWidths(w int) []int {
 	return widths
 }
 
+// sentenceOrder is the order the sentence draws the question's fields in, or
+// nil for the form's own. "Which <type> can <user> <relation>?" starts with the
+// type, the form's third.
+func (m Model) sentenceOrder() []int {
+	if queryModes[m.qmode] != "list-objects" || !m.wideQuery() {
+		return nil
+	}
+	return []int{2, 0, 1}
+}
+
+// firstField and lastPart are the question's fields that are drawn first and
+// last.
+func (m Model) firstField() int {
+	if order := m.sentenceOrder(); order != nil {
+		return order[0]
+	}
+	return 0
+}
+
+func (m Model) lastPart() int {
+	if order := m.sentenceOrder(); order != nil {
+		return order[len(order)-1]
+	}
+	return queryFieldCount(queryModes[m.qmode]) - 1
+}
+
+// layoutQueryForm sets the query form out as a sentence where that fits, and
+// stacked where not. The keys go by it, so it is set before a frame is drawn.
+func (m Model) layoutQueryForm() {
+	w, _ := m.sh.MainSize()
+	m.qform.SetSentence(querySentence[queryModes[m.qmode]], m.sentenceWidths(w), m.sentenceOrder()...)
+}
+
 // wideQuery reports whether Tuple Queries reads as a sentence.
 func (m Model) wideQuery() bool {
 	w, _ := m.sh.MainSize()
@@ -69,7 +105,7 @@ func (m Model) queryFormWidth() int {
 // sentenceView is the question as a sentence, then its answer and the recent
 // questions in the rows left, at most w by rows.
 func (m Model) sentenceView(w, rows int) string {
-	m.qform.SetSentence(querySentence[queryModes[m.qmode]], m.sentenceWidths(w))
+	m.layoutQueryForm()
 	m.qform.SetAfter(runGap + m.runButton().View())
 	m.qform.SetHeight(rows)
 	out := strings.Split(m.qform.View(), "\n")

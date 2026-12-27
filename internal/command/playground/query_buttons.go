@@ -131,7 +131,7 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// Past the last field, or back from the first.
 		end := len(m.qform.Values()) - 1
 		if d < 0 {
-			end = 0
+			end = m.firstField()
 		}
 		if key != "tab" && key != "shift+tab" || m.qform.FocusedIndex() != end || d > 0 && m.qform.HasGhost() {
 			return m, nil, false
@@ -144,6 +144,11 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.qform.Blur()
 		return m, nil, true
 	}
+	if m.qbtn == modeRow {
+		if nm, cmd, ok := m.modeRowKey(key); ok {
+			return nm, cmd, true
+		}
+	}
 	switch key {
 	case "tab", "shift+tab", "left", "right":
 		if key == "left" {
@@ -153,7 +158,7 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.qbtn = stops[next].ID
 			return m, nil, true
 		}
-		field := 0
+		field := m.firstField()
 		if d < 0 {
 			field = len(m.qform.Values()) - 1
 		}
@@ -180,7 +185,7 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 // leaveHiddenButton frees the keys when the screen, at its new size, no longer
 // draws the focused button.
 func (m *Model) leaveHiddenButton() {
-	if m.qbtn == "" || m.section != secQuery {
+	if m.qbtn == "" || m.qbtn == modeRow || m.section != secQuery {
 		return
 	}
 	m.viewString() // the draw says which buttons there are

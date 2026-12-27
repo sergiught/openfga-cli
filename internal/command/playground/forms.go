@@ -248,16 +248,16 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	switch mode {
 	case "check":
 		fields[0].WithValidate(vUser(ph[0]))
-		fields[2].WithValidate(vObject(ph[2]))
+		fields[2].WithValidate(vAskedObject(ph[2]))
 	case "list-objects":
 		fields[0].WithValidate(vUser(ph[0]))
 		fields[2].WithValidate(vType(ph[2]))
 	case "list-users":
 		fields[0].WithValidate(vType(ph[0]))
-		fields[2].WithValidate(vObject(ph[2]))
+		fields[2].WithValidate(vAskedObject(ph[2]))
 	case "list-relations":
 		fields[0].WithValidate(vUser(ph[0]))
-		fields[1].WithValidate(vObject(ph[1]))
+		fields[1].WithValidate(vAskedObject(ph[1]))
 	}
 	if showContext {
 		fields = append(fields,

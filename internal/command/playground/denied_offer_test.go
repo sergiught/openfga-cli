@@ -358,7 +358,7 @@ func TestTheDrawnScreenOffersTheWriteAtEverySize(t *testing.T) {
 			}
 			side := press(t, press(t, typing, "esc"), "esc")
 			require.Equal(t, shell.FocusSidebar, side.focus)
-			assert.NotContains(t, seen(side), "t write", "t does nothing from the sidebar")
+			assert.Equal(t, formWriteTuple, press(t, side, "t").formKind, "t writes from the sidebar too")
 		})
 	}
 }

@@ -54,7 +54,7 @@ func TestGoingBackToTheFieldsKeepsTheirText(t *testing.T) {
 	for _, k := range []string{"enter", "i"} {
 		m := press(t, answeredFrom(t, "check", 2), k)
 		assert.Equal(t, asked, m.qform.Values()[:3], k)
-		assert.Equal(t, 2, m.qform.FocusedIndex(), k)
+		assert.Zero(t, m.qform.FocusedIndex(), k)
 	}
 	back, _ := answeredFrom(t, "check", 2).Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	assert.Equal(t, "document:roadma", back.(Model).qform.Values()[2])
@@ -106,7 +106,8 @@ func TestLettersNeverScrollTheAnswerOrRecent(t *testing.T) {
 			assert.Equal(t, word, got.qform.Values()[0], "%s %s", name, word)
 			assert.Zero(t, got.result.top+got.recentTop, "%s %s", name, word)
 		}
-		for _, k := range []string{"down", "end"} {
+		// down goes into a list; these two only scroll.
+		for _, k := range []string{"pgdown", "end"} {
 			got := press(t, m, k)
 			assert.False(t, got.editing, "%s %s", name, k)
 			assert.Positive(t, got.result.top+got.recentTop, "%s %s", name, k)
@@ -114,16 +115,23 @@ func TestLettersNeverScrollTheAnswerOrRecent(t *testing.T) {
 	}
 }
 
+// onObject has the caret back in a check's Object.
+func onObject(t *testing.T, m Model) Model {
+	t.Helper()
+	m = press(t, m, "i")
+	m.qform.FocusIndex(2)
+	return m
+}
+
 // edited is a check asked and answered whose Object was typed on since.
 func edited(t *testing.T) Model {
 	t.Helper()
-	m := press(t, answeredFrom(t, "check", 2), "i")
-	return fieldType(t, m, "z")
+	return fieldType(t, onObject(t, answeredFrom(t, "check", 2)), "z")
 }
 
 func TestTypingStartsTheNextQuestionWheneverThisOneWasAsked(t *testing.T) {
 	asked := func() Model { return answeredFrom(t, "check", 2) }
-	pending := press(t, press(t, fieldType(t, press(t, asked(), "i"), "z"), "ctrl+s"), "u")
+	pending := press(t, press(t, fieldType(t, onObject(t, asked()), "z"), "ctrl+s"), "u")
 	assert.Equal(t, []string{"u", "viewer", "document:roadmapz"}, pending.qform.Values()[:3])
 	msg := answerFor("check")
 	msg.storeID, msg.modelID, msg.gen = pending.storeID, pending.modelID, pending.queryGen

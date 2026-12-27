@@ -530,5 +530,6 @@ func TestSaveHintFitsTheFooter(t *testing.T) {
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
 	lines := strings.Split(plainView(tm.(Model)), "\n")
 	assert.Contains(t, lines[len(lines)-1], "a save assertion")
-	assert.Contains(t, lines[len(lines)-1], "H recent")
+	assert.Contains(t, lines[len(lines)-1], "y copy")
+	assert.Contains(t, lines[len(lines)-1], "? help")
 }

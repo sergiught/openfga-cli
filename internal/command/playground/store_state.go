@@ -16,8 +16,10 @@ import (
 // generation counter does not belong here: back at zero it would let a late
 // answer pass for a new one.
 type storeState struct {
-	storeID       string
-	storeName     string
+	storeID   string
+	storeName string
+	// storeProfile is the profile the store was opened under.
+	storeProfile  string
 	modelID       string
 	modelIsLatest bool // current model is the store's newest
 	modelIsOlder  bool // the store named a newer one when it was loaded
@@ -189,7 +191,10 @@ type storeState struct {
 	tryAt int
 	// checkedFrom is the section whose c asked the question, so esc goes back to
 	// it, and secProfiles, which has no such c, with none.
-	checkedFrom    section
+	checkedFrom section
+	// queryBack is set while API Logs shows the request of an answer.
+	queryBack      *queryBack
+	walk           *walkBack // the list the check on screen was asked from, if it was
 	assertExplain  bool
 	resCut         bool   // not every branch of resTree was checked
 	resFocus       [2]int // columns of the tree's box that shows why, 0 0 for none
@@ -227,7 +232,7 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	if m.formKind == formWriteAssertion {
 		asked = m.assertOf // the open form keeps its title and words
 	}
-	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, assertOf: asked}
+	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, storeProfile: m.profile, assertOf: asked}
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
 	// A "/" find belongs to the rows it was typed against. One still being
 	// typed stays, so that the next letters don't act as commands.

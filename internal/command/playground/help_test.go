@@ -231,6 +231,9 @@ func dead(t *testing.T, open walkState, size [2]int) []string {
 		if strings.Contains(row[1], "suggested") {
 			first = []string{"enter", "ctrl+u"} // something to complete
 		}
+		if strings.Contains(row[1], "empty the field") {
+			first = []string{"enter", "u"} // something to empty
+		}
 		for _, k := range helpKeys(row[0]) {
 			if unseen[k] != "" || k == fmt.Sprint(m.section+1) {
 				continue
