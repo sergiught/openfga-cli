@@ -44,6 +44,9 @@ var rightAsItIs = []string{
 	"cannot remove the active profile %q; switch first",
 	"unknown auth method %q (use none, api_token, client_credentials or private_key_jwt)",
 	"weighted graph cannot be built",
+	// What the expression library says, which faultWords puts in other words.
+	"^cannot fetch (.+) from <nil>$",
+	"invalid operation: cannot call nil",
 	// Only `ofga mappings drift` and `backfill` print these.
 	"work file at %s cannot be reused (%s); reading the whole store",
 	"--store-read cannot be used with --resume: a resumed run reuses the store read it saved",
