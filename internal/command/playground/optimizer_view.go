@@ -222,7 +222,7 @@ func (m Model) profileDoc(w, h int) optDoc {
 		head = append(head, benchfmt.Plural(r.Iterations, "run"))
 	}
 	d := optDoc{cur: -1, head: []string{paneHeading(strings.Join(head, " · ")), ""}}
-	d.head = append(d.head, benchfmt.ScreenTotals(r)...)
+	d.head = append(d.head, benchfmt.ScreenTotals(r, w)...)
 	d.head = append(d.head, "", paneHeading("Most expensive denied checks"))
 
 	d.foot = []string{style.Faint.Render("in-process, indicative only")}
@@ -455,14 +455,14 @@ func (m Model) reviewDoc(lw int) optDoc {
 
 	// With no panel beside it, what a run says would be a tab away.
 	if m.splitNarrow() && (o.running || o.err != "") {
-		_, card := m.reviewCard(cur)
+		_, card := m.reviewCard(cur, lw)
 		d.head = append(d.head, wrapLines(card, lw)...)
 	}
 	return d
 }
 
 func reviewPanel(m Model, w, _ int) *shell.Panel {
-	title, card := m.reviewCard(max(0, m.opt.cursor))
+	title, card := m.reviewCard(max(0, m.opt.cursor), w)
 	// Wrapped as prose first: a comma or colon at the edge would otherwise push
 	// a line past the panel, which cuts it off.
 	return textPanel(title, strings.Join(wrapLines(card, w), "\n"), w)
@@ -554,8 +554,9 @@ func wrapLines(s string, w int) []string {
 	return strings.Split(lipgloss.Wrap(s, max(1, w), ""), "\n")
 }
 
-// reviewCard returns the right pane's title and body for the row at cur.
-func (m Model) reviewCard(cur int) (string, string) {
+// reviewCard returns the right pane's title and body for the row at cur, in a
+// pane w columns wide.
+func (m Model) reviewCard(cur, w int) (string, string) {
 	o := m.opt
 	switch {
 	case o.running:
@@ -565,7 +566,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 	case o.err != "":
 		return "", style.Failure.Render(o.err)
 	case o.selBench != nil:
-		lines := benchfmt.ScreenSummary(o.selBench)
+		lines := benchfmt.ScreenSummary(o.selBench, w)
 		// benchfmt styles its heading for the plain CLI; a pane has its own.
 		lines[0] = paneHeading(ansi.Strip(lines[0]))
 		return "Selection benchmark", strings.Join(lines, "\n")
@@ -581,7 +582,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 	case cur-adv < len(o.advice):
 		f = o.advice[cur-adv]
 	case o.report != nil && o.report.Blocked == "" && adv+len(o.advice) == 0:
-		return "", style.Faint.Render("The rules found nothing to change in this model.")
+		return "Optimize", style.Faint.Render("The rules found nothing to change in this model.")
 	default:
 		return "", ""
 	}
@@ -674,7 +675,7 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 		}
 		head = append(head, style.Faint.Render("please report this as a bug"))
 	case o.writeBench != nil:
-		for _, l := range benchfmt.ScreenTotals(o.writeBench) {
+		for _, l := range benchfmt.ScreenTotals(o.writeBench, w) {
 			wrap(icons.ASCII(l))
 		}
 		for _, l := range benchfmt.Unexercised(o.writeBench) {

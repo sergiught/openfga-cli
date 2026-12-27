@@ -81,7 +81,7 @@ func TestOptimizer_NothingToOptimizeFillsThePanel(t *testing.T) {
 		t.Errorf("missing the heading:\n%s", seen(m))
 	}
 	panel := strings.Join(strings.Fields(panelText(m)), " ")
-	if want := "The rules found nothing to change in this model."; !strings.Contains(panel, want) {
+	if want := "Optimize The rules found nothing to change in this model."; !strings.Contains(panel, want) {
 		t.Errorf("panel lacks %q: %q", want, panel)
 	}
 }
@@ -150,7 +150,7 @@ func TestOptimizer_ComparisonFoldsZeroFigures(t *testing.T) {
 	c.After = &bench.Metrics{}
 	m.opt.selBench = &bench.Result{Source: "synthesis", Checks: []bench.CheckResult{c}, Probes: 2}
 	m.opt.selBench.Unstable = []bench.Mismatch{{}}
-	_, card := m.reviewCard(0)
+	_, card := m.reviewCard(0, 40)
 	out := strings.Join(strings.Fields(ansi.Strip(card)), " ")
 	for _, want := range []string{"made-up data", "2 figures without a change", "Answers 2 unchanged", "Some answers differ from run to run."} {
 		if !strings.Contains(out, want) {
