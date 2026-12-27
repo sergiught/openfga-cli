@@ -257,3 +257,59 @@ func TestCostLinesShowTheirKind(t *testing.T) {
 		})
 	}
 }
+
+// A union that reaches one relation in two ways, as "viewer or viewer from
+// parent" does, draws both lines.
+const twoWaysModel = `model
+  schema 1.1
+type user
+type folder
+  relations
+    define parent: [folder]
+    define owner: [user]
+    define viewer: owner or owner from parent`
+
+func TestCostTwoKindsBetweenTwoCardsBothShow(t *testing.T) {
+	g := buildWeightedGraph(dslModel(t, twoWaysModel))
+	boxes, _, edges := g.toBoxes()
+	lines, _, _ := routeCost(boxes, edges)
+	_, body, _ := strings.Cut(ansi.Strip(g.render()), "\n\n")
+	rows := strings.Split(body, "\n")
+	require.Empty(t, wrongCostWays(boxes, edges, lines, rows))
+	for _, kind := range []string{"rewrite", "ttu"} {
+		i := slices.IndexFunc(lines, func(l routedLine) bool { return l.kind == kind && l.to == "folder#owner" })
+		require.GreaterOrEqual(t, i, 0, kind)
+		shown := slices.ContainsFunc(lines[i].path, func(p [2]int) bool { return runeAt(rows, p[1], p[0]) == wgLine[kind][0] })
+		require.True(t, shown, "no stretch is drawn as %s:\n%s", kind, strings.Join(rows, "\n"))
+	}
+}
+
+// A line that steps a row aside and straight back reads as a knot. Lines of one
+// trunk go on along it where another line crosses it.
+func TestCostLinesDoNotHopAside(t *testing.T) {
+	g := costSample(t, "docs")
+	boxes, _, edges := g.toBoxes()
+	lines, _, _ := routeCost(boxes, edges)
+	const near = 6 // columns
+	for _, l := range lines {
+		// Where the line changes rows: the column, and the rows before and after.
+		var steps [][3]int
+		for i := 1; i < len(l.path); i++ {
+			a, b := l.path[i-1], l.path[i]
+			if a[0] != b[0] {
+				continue
+			}
+			if n := len(steps); n > 0 && steps[n-1][0] == a[0] {
+				steps[n-1][2] = b[1]
+				continue
+			}
+			steps = append(steps, [3]int{a[0], a[1], b[1]})
+		}
+		for i := 1; i < len(steps); i++ {
+			out, in := steps[i-1], steps[i]
+			if in[2] == out[1] && abs(out[2]-out[1]) == 1 && in[0]-out[0] <= near {
+				t.Errorf("%s to %s: leaves row %d at column %d and is back at %d", l.from, l.to, out[1], out[0], in[0])
+			}
+		}
+	}
+}

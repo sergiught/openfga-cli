@@ -1210,21 +1210,30 @@ type aStarNode struct {
 // first, which favours the deeper of equally promising states.
 type bucketQueue struct {
 	buckets [][]aStarNode
-	cur, n  int
+	// used are the buckets that have had a state. Among very many lines costs
+	// run into the hundred thousands, and going through all of them for every
+	// line takes seconds.
+	used   []int
+	cur, n int
 }
 
 func (q *bucketQueue) reset() {
-	for i := range q.buckets {
-		q.buckets[i] = q.buckets[i][:0]
+	for _, f := range q.used {
+		q.buckets[f] = q.buckets[f][:0]
 	}
-	q.cur, q.n = 0, 0
+	q.used, q.cur, q.n = q.used[:0], 0, 0
 }
 
 func (q *bucketQueue) push(n aStarNode) {
 	for n.f >= len(q.buckets) {
 		q.buckets = append(q.buckets, nil)
 	}
-	if n.f < q.cur { // cannot happen with a consistent heuristic; stay safe
+	if len(q.buckets[n.f]) == 0 {
+		q.used = append(q.used, n.f)
+	}
+	// An empty queue starts at its first state, not at nothing. Below cur cannot
+	// happen with a consistent heuristic; stay safe.
+	if q.n == 0 || n.f < q.cur {
 		q.cur = n.f
 	}
 	q.buckets[n.f] = append(q.buckets[n.f], n)

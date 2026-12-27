@@ -562,6 +562,14 @@ func wgEdgeTint(kind string) color.Color {
 }
 
 func (g weightedGraph) toBoxes() ([]*nodeBox, map[string]wgBoxStyle, []DiagramEdge) {
+	edges := make([]DiagramEdge, 0, len(g.edges))
+	for _, e := range g.edges {
+		edges = append(edges, DiagramEdge{From: e.from, To: e.to, Kind: e.kind.routeKind(), Via: e.taken})
+	}
+	twice := map[string]bool{}
+	for pair := range twoWays(edges) {
+		twice[pair[0]] = true
+	}
 	boxes := make([]*nodeBox, 0, len(g.nodes))
 	styles := make(map[string]wgBoxStyle, len(g.nodes))
 	taken := map[string]string{}
@@ -589,12 +597,11 @@ func (g weightedGraph) toBoxes() ([]*nodeBox, map[string]wgBoxStyle, []DiagramEd
 			b.innerW = max(b.innerW, len([]rune(b.taken))+1)
 			b.w, b.h = b.innerW+4, 5
 		}
+		if twice[n.id] {
+			b.h = max(b.h, 4) // a row for each of the two lines to one card
+		}
 		boxes = append(boxes, b)
 		styles[n.id] = styleFor(n.kind)
-	}
-	edges := make([]DiagramEdge, 0, len(g.edges))
-	for _, e := range g.edges {
-		edges = append(edges, DiagramEdge{From: e.from, To: e.to, Kind: e.kind.routeKind(), Via: e.taken})
 	}
 	return boxes, styles, edges
 }
@@ -623,11 +630,31 @@ func drawWeightedBox(c *canvas, b *nodeBox, st wgBoxStyle, border color.Color, m
 	}
 }
 
-// The rows of an exclusion's card that its two kinds of line leave from.
+// The rows of an operator's card that not all its lines leave from: an
+// exclusion's two kinds of branch, and the second of two lines to one card.
 const (
 	baseRow  = "base"
 	takenRow = "taken"
+	ttuRow   = "ttu"
 )
+
+// twoWays are the pairs of cards that an implied and an inherited line both
+// join, as "viewer or viewer from parent" does. From one row they would get one
+// way, and only one of them would show.
+func twoWays(edges []DiagramEdge) map[[2]string]bool {
+	implied, out := map[[2]string]bool{}, map[[2]string]bool{}
+	for _, e := range edges {
+		if e.Kind == "rewrite" && e.Via == "" {
+			implied[[2]string{e.From, e.To}] = true
+		}
+	}
+	for _, e := range edges {
+		if pair := [2]string{e.From, e.To}; e.Kind == "ttu" && e.Via == "" && implied[pair] {
+			out[pair] = true
+		}
+	}
+	return out
+}
 
 // routeCost places the cards in columns and gives every line its way. Each
 // leaves its card at the right and points into the left of the one it names,
@@ -643,6 +670,7 @@ func routeCost(boxes []*nodeBox, edges []DiagramEdge) ([]routedLine, int, int) {
 			b.rowY = map[string]int{baseRow: b.y + 2, takenRow: b.y + 3}
 		}
 	}
+	twice := twoWays(edges)
 	lines := make([]line, 0, len(edges))
 	for _, e := range edges {
 		l := line{from: e.From, to: e.To, kind: e.Kind}
@@ -652,6 +680,10 @@ func routeCost(boxes []*nodeBox, edges []DiagramEdge) ([]routedLine, int, int) {
 			if e.Via != "" {
 				l.fromRel = takenRow
 			}
+		}
+		if b := at[e.From]; e.Kind == "ttu" && twice[[2]string{e.From, e.To}] {
+			b.rowY = map[string]int{ttuRow: b.y + 2}
+			l.fromRel = ttuRow
 		}
 		lines = append(lines, l)
 	}
