@@ -65,6 +65,7 @@ type Shell struct {
 	mainFilter   func(w int) string
 	filterTyping bool // keys go to the filter
 	mainActions  []widget.Button
+	saidByButton []string
 	crumb        string // a part of the title that takes a press, as crumbID
 	crumbID      string
 	mainHints    []string // action keys the heading shows when the footer cannot

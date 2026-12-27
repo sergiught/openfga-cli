@@ -8,7 +8,7 @@ import (
 
 // sayNoStore says why a key that needs a store did nothing.
 func (m *Model) sayNoStore() tea.Cmd {
-	text := "Select a store first."
+	text := "Select a store first (press 2)."
 	if m.storeGone {
 		text = m.noStoreReason()
 	}

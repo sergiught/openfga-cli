@@ -613,7 +613,7 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	case o.err != "":
 		wrap(style.Failure.Render(o.err))
 	case o.writeNoGraph != "":
-		wrap(style.Warn.Render(noGraphMsg(o.writeNoGraph) + "; rewrites are proven safe by the rules but not double-checked against answers"))
+		wrap(style.Warn.Render(noGraphMsg(o.writeNoGraph) + ". These changes are safe by the rules. Answers were not compared."))
 	case o.writeBench != nil && len(o.writeBench.Mismatches) > 0:
 		ms := o.writeBench.Mismatches
 		head = append(head, style.Failure.Render(benchfmt.Plural(len(ms), "answer")+" changed, not writing"))
@@ -630,7 +630,7 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 		}
 	}
 	if o.writeBench != nil && len(o.writeBench.Unstable) > 0 && !o.running {
-		head = append(head, style.Faint.Render(benchfmt.Plural(len(o.writeBench.Unstable), "unstable answer")+" differ between runs (engine nondeterminism, not blocking)"))
+		head = append(head, style.Faint.Render("Some answers differ from run to run."))
 	}
 	if !m.modelIsLatest {
 		wrap(style.Warn.Render("! You are viewing an older model version. Writing makes the optimized copy the latest and drops changes made in " + m.newerVersions() + "."))

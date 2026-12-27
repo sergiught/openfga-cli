@@ -56,7 +56,7 @@ func TestQueryEditWithoutStoreAppliesStatus(t *testing.T) {
 	if got.editing {
 		t.Fatal("editing must not start without a store")
 	}
-	if got.status != "Select a store first." {
+	if got.status != "Select a store first (press 2)." {
 		t.Fatalf("status = %q, want the no-store message observable on the returned model", got.status)
 	}
 }

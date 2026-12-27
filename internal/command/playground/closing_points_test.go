@@ -232,13 +232,13 @@ func TestFormRefusalsStartWithACapital(t *testing.T) {
 	}
 }
 
-func TestTheTestsButtonAndFooterSayAdd(t *testing.T) {
+func TestTheTestsButtonSaysAddAndTheFooterLeavesItToIt(t *testing.T) {
 	m, _, _ := newTestSandbox(t)
 	m = sized(t, m, 150, 42)
 	m.selectStore(openfga.Store{ID: "s1", Name: "github"})
 	m = keyed(t, m, "8")
 	v := seen(m)
-	if !strings.Contains(v, "Add file") || strings.Contains(v, "New file") || !strings.Contains(v, "a add") {
+	if !strings.Contains(v, "Add file") || strings.Contains(v, "New file") || strings.Contains(v, "a add") {
 		t.Fatalf("tests:\n%s", v)
 	}
 }

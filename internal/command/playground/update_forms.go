@@ -246,7 +246,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.storeID == "" {
 				// The store can go away while the form is open (a delete landing
 				// behind it); reading with no store id only yields an SDK error.
-				return resume("select a store first")
+				// Digits type into the form, so it is left first.
+				return resume("Select a store first (press esc, then 2).")
 			}
 			// The applied filter is deliberately left alone: it describes the
 			// rows still on screen. The candidate becomes the wanted one — so a

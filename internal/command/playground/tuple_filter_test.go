@@ -553,7 +553,7 @@ func TestTupleHintFilterAware(t *testing.T) {
 		t.Fatalf("filtered empty hint should point at f, got %q", got)
 	}
 	m.storeID = ""
-	if got := ansi.Strip(m.tupleEmptyBody()); got != "Select a store first (press 2)" {
+	if got := ansi.Strip(m.tupleEmptyBody()); got != "Select a store first (press 2)." {
 		t.Fatalf("no-store hint must win, got %q", got)
 	}
 }

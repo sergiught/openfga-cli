@@ -20,7 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 )
 
-const wantHint = "Sandbox with 7 sample stores. 3 see who may do what · 6 ask a question · ? help"
+const wantHint = "Sandbox with 7 sample stores. Press 3 to see the model, 6 to ask a question, ? for help."
 
 // hinted is a sandbox of the given size whose stores have just been listed.
 func hinted(t *testing.T, w, h int, o SandboxOptions, msg func(Model) tea.Msg) Model {
@@ -90,10 +90,10 @@ func TestFirstRunHintIsSeen(t *testing.T) {
 
 func TestFirstRunHintCountsTheStoresThereAre(t *testing.T) {
 	for want, names := range map[string][]string{
-		"Sandbox with 8 stores. 3 see":        {"a", "b", "c", "d", "e", "f", "g", "mine"},
-		"Sandbox with 2 sample stores. 3 see": {"a", "b"},
-		"Sandbox with 1 store. 3 see":         {"mine"},
-		"Sandbox with no stores. 3 see":       {},
+		"Sandbox with 8 stores. Press 3":        {"a", "b", "c", "d", "e", "f", "g", "mine"},
+		"Sandbox with 2 sample stores. Press 3": {"a", "b"},
+		"Sandbox with 1 store. Press 3":         {"mine"},
+		"Sandbox with no stores. Press 3":       {},
 	} {
 		assert.Contains(t, chipWords(t, hinted(t, 120, 40, SandboxOptions{}, storesCalled(names...))), want)
 	}

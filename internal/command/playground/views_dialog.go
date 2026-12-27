@@ -162,36 +162,70 @@ func (m Model) helpRows() (front, global [][2]string) {
 	return front, global
 }
 
-// helpBody renders the ? overlay: what the view is for, its keys, the keys that
-// work from anywhere and what the words mean.
+// helpBody renders the ? overlay, keys first, as it is them a person opens it
+// for: those of the view, those that work from anywhere, then what the view is
+// for and what the words mean.
 func (m Model) helpBody() string {
 	front, global := m.helpRows()
 	width := 0 // not laid out yet
 	if m.sh != nil {
 		width, _ = m.sh.WideDialogSize()
 	}
-	render := func(rows [][2]string) string { return shell.KeyTable(rows, width) }
-	globalRows := render(global)
-	if m.sh != nil {
-		// Two columns when both halves fit the (wide) overlay with a 4-cell gap.
-		half := (len(global) + 1) / 2
-		left, right := render(global[:half]), render(global[half:])
-		if lipgloss.Width(left)+4+lipgloss.Width(right) <= width {
-			globalRows = lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
-		}
-	}
 	idea := m.helpIdea()
 	if width > 0 {
 		idea = lipgloss.NewStyle().Width(width).Render(idea)
 	}
-	body := style.Faint.Render(m.helpTitle()) + "\n" + idea + "\n\n" + render(front) +
-		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
+	body := style.Faint.Render(m.helpTitle())
+	if len(front) > 0 {
+		body += "\n" + keyColumns(front, width)
+	}
+	body += "\n\n" + style.Faint.Render("GLOBAL") + "\n" + keyColumns(global, width) +
+		"\n\n" + style.Faint.Render("ABOUT") + "\n" + idea +
 		"\n\n" + shell.MouseHelp() +
-		"\n\n" + style.Faint.Render("WORDS") + "\n" + render(helpWords) + "\n" + helpMore
+		"\n\n" + style.Faint.Render("WORDS") + "\n" + shell.KeyTable(helpWords, width) + "\n" + helpMore
 	if m.sh != nil {
 		body += "\n\n" + m.sh.VersionsHelp()
 	}
 	return body
+}
+
+// helpColumnMin is the narrowest a description is folded to for the sake of a
+// second column.
+const helpColumnMin = 30
+
+// keyColumns lays rows out in two columns where the descriptions of both stay
+// readable in width, and in one where they would not.
+func keyColumns(rows [][2]string, width int) string {
+	const gap = 4
+	left, right := rows[:(len(rows)+1)/2], rows[(len(rows)+1)/2:]
+	lk, ld := keyWidths(left)
+	rk, rd := keyWidths(right)
+	// What the descriptions share, the two cells after each key taken off.
+	room := width - gap - lk - rk - 4
+	l, r := ld, rd
+	switch {
+	case ld+rd <= room:
+	case rd <= room/2:
+		l = room - rd
+	case ld <= room/2:
+		r = room - ld
+	default:
+		l, r = room/2, room-room/2
+	}
+	if len(right) == 0 || l < min(ld, helpColumnMin) || r < min(rd, helpColumnMin) {
+		return shell.KeyTable(rows, width)
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		shell.KeyTable(left, lk+2+l), strings.Repeat(" ", gap), shell.KeyTable(right, rk+2+r))
+}
+
+// keyWidths are the widest key and the widest description of rows.
+func keyWidths(rows [][2]string) (key, desc int) {
+	for _, r := range rows {
+		key = max(key, lipgloss.Width(icons.ASCII(r[0])))
+		desc = max(desc, lipgloss.Width(icons.ASCII(r[1])))
+	}
+	return key, desc
 }
 
 // helpFooter is the pinned hint line of a help that scrolls; the shell adds its

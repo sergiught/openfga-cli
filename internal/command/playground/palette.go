@@ -335,12 +335,9 @@ func (m Model) sectionCommands() []paletteCmd {
 
 // actionRow is the row of an action of the section on screen.
 func actionRow(sec section, a action, group string) paletteCmd {
-	key := a.shown
-	if key == "" {
-		key = a.key
-	}
+	// a.shown can name two keys at once, and a row of the palette does one thing.
 	return paletteCmd{
-		group: group, title: a.name, keyHint: key, words: a.words,
+		group: group, title: a.name, keyHint: a.key, words: a.words,
 		why: sec == secQuery && a.key == "w",
 		run: func(m Model) (tea.Model, tea.Cmd) { return m.runAction(a) },
 	}

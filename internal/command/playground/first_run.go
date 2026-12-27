@@ -11,7 +11,7 @@ const (
 	// firstRunHint is the one-time startup toast for a new config, and
 	// sandboxHint ends the one for the sandbox.
 	firstRunHint = "1–9 sections · ctrl+k commands · ? help"
-	sandboxHint  = "3 see who may do what · 6 ask a question · ? help"
+	sandboxHint  = "Press 3 to see the model, 6 to ask a question, ? for help."
 
 	hintToast = "first-run"
 	// hintStaysFrom is the screen height from which the hint can stay without
@@ -47,7 +47,10 @@ func (m *Model) firstRunNotice(msg tea.Msg) tea.Cmd {
 	if m.hintNotice != "" {
 		text = m.hintNotice + " " + text
 	}
-	return m.pushHint(icons.ASCII(text))
+	cmd := m.pushHint(icons.ASCII(text))
+	// A bare digit in a sentence does not read as a key without its colour.
+	m.toasts.Light(hintToast, "3", "6", "?")
+	return cmd
 }
 
 // sandboxStores counts the stores listed, calling them samples only when every

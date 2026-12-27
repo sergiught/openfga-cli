@@ -50,10 +50,7 @@ func (m Model) viewString() string {
 		return "\n  " + m.spinner.View() + " starting ofga…"
 	}
 	if m.tooSmall() {
-		msg := "terminal too small, need at least 40×10"
-		if icons.Current() == icons.ModeOff {
-			msg = "terminal too small - need at least 40x10"
-		}
+		msg := "Terminal too small. It needs 40x10."
 		// Wrapped on word boundaries, so a narrow terminal still reads the size.
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
 			style.Faint.Render(ansi.Wrap(msg, max(m.width, 1), "")))
@@ -76,6 +73,8 @@ func (m Model) viewString() string {
 	m.sh.SetMainFilter(nil)
 	m.sh.SetMainHints()
 	m.sh.SetMainActions(m.titleButtons())
+	// "a add" beside the Add button says one thing twice.
+	m.sh.SetSaidByButton("add")
 	if lst := m.sectionList(); lst != nil && !m.detailShown() {
 		// A find being typed keeps its field when its rows go, as with a store
 		// that is deleted: keys still go to it.
@@ -363,7 +362,7 @@ func (m Model) noStoreBody() string {
 	if m.connLost {
 		return style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + ", press r to try again")
 	}
-	return style.Faint.Render("Select a store first (press 2)")
+	return style.Faint.Render("Select a store first (press 2).")
 }
 
 // noModelBody is what a section says of a store that has no model: the same

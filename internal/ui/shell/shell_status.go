@@ -171,6 +171,9 @@ func (s *Shell) renderStatus(w int) string {
 	width := func(hints []string, gap int) int { return lipgloss.Width(s.joinHints(hints, gap)) }
 
 	buttons := s.headButtons()
+	actions = slices.DeleteFunc(slices.Clone(actions), func(a Action) bool {
+		return slices.Contains(s.saidByButton, a.Label) && s.inHeading(buttons, a)
+	})
 	held := len(actions) > 0 && !s.inHeading(buttons, actions[0])
 	others := slices.DeleteFunc(slices.Clone(actions), func(a Action) bool { return s.inHeading(buttons, a) })
 	hints, gap := hintsOf(actions), 3

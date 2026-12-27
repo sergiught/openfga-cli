@@ -19,8 +19,8 @@ import (
 // unwrapped is text with its wrapping undone.
 func unwrapped(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }
 
-// ? says what the view in front is for before it lists a key.
-func TestHelpOpensWithTheIdeaOfTheView(t *testing.T) {
+// ? says what the view in front is for, under its own heading after the keys.
+func TestHelpTellsTheIdeaOfTheViewAfterItsKeys(t *testing.T) {
 	states := walkStates(t)
 	for state, want := range map[string]string{
 		"Profiles":            "A profile is a saved connection",
@@ -44,10 +44,10 @@ func TestHelpOpensWithTheIdeaOfTheView(t *testing.T) {
 			m := states[state](t, size[0], size[1])
 			m.helpOpen = true
 			body := unwrapped(m.helpBody())
-			at := strings.Index(body, want)
+			_, about, _ := strings.Cut(body, "ABOUT ")
+			at := strings.Index(about, want)
 			if assert.GreaterOrEqual(t, at, 0, "%s at %v:\n%s", state, size, body) {
-				// Only the name of the view may stand before it.
-				assert.Less(t, at, 40, "%s at %v: not first:\n%s", state, size, body)
+				assert.Less(t, at, 40, "%s at %v: the prose does not start with it:\n%s", state, size, body)
 			}
 		}
 	}
@@ -414,7 +414,8 @@ func TestTheEditorHasItsOwnHelp(t *testing.T) {
 	}
 	require.True(t, m.helpOpen, "%s", ansi.Strip(m.View().Content))
 	help := unwrapped(m.helpBody())
-	assert.True(t, strings.HasPrefix(help, "MODEL · EDIT DSL (vim keys) This is the model written as text"), help)
+	assert.True(t, strings.HasPrefix(help, "MODEL · EDIT DSL (vim keys) "), help)
+	assert.Contains(t, help, "ABOUT This is the model written as text")
 	keys, _, _ := strings.Cut(help, "WORDS ")
 	for _, w := range []string{"substitute, close, discard", "insert → normal mode", ":help", "ctrl+c"} {
 		assert.Contains(t, keys, w)

@@ -44,9 +44,9 @@ func TestSidebarReloadsStoresAndItsFooterPresses(t *testing.T) {
 	if got := nm.(Model); cmd == nil || got.focus != shell.FocusPanel {
 		t.Errorf("r did not reload: cmd=%v focus=%v", cmd != nil, got.focus)
 	}
-	got, _ := clickFooter(t, sidebarModel(secStores), "a add")
-	if got.formKind != formCreateStore || got.focus != shell.FocusPanel {
-		t.Errorf("click did not add: form=%v focus=%v", got.formKind, got.focus)
+	got, _ := clickFooter(t, sidebarModel(secTuples), "f server filter")
+	if got.formKind != formTupleFilter || got.focus != shell.FocusPanel {
+		t.Errorf("click did not open the filter: form=%v focus=%v", got.formKind, got.focus)
 	}
 }
 
