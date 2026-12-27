@@ -5,7 +5,6 @@ package playground
 
 import (
 	"slices"
-	"strconv"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -98,7 +97,8 @@ func TestAClickOnACardOpensOrSaysWhyNot(t *testing.T) {
 		m.View()
 		i := slices.IndexFunc(m.graphBounds, func(b fga.CardBounds) bool { return b.Type == typ })
 		require.GreaterOrEqual(t, i, 0)
-		x, y := regionAt(t, m, cardID+strconv.Itoa(i))
+		// On the card's name: a relation's row would open that relation.
+		x, y := cardName(t, m, m.graphBounds[i].Type)
 		m = pressAt(t, m, x, y)
 		return feed(t, m, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 	}

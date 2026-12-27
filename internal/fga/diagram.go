@@ -75,6 +75,7 @@ func (g Graph) RenderDiagramWith(opts DiagramOptions) string {
 type CardBounds struct {
 	Type       string
 	X, Y, W, H int
+	cols       string // the width of each relation column, a rune each: bounds stay comparable
 }
 
 // RenderDiagramLayout is RenderDiagramWith that also reports where each type's
@@ -268,7 +269,7 @@ func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
 		headerLines := strings.Count(header, "\n") + 2
 		bounds := make([]CardBounds, 0, len(boxes))
 		for _, b := range boxes {
-			bounds = append(bounds, CardBounds{Type: b.typ, X: b.x, Y: b.y + headerLines, W: b.w, H: b.h})
+			bounds = append(bounds, CardBounds{Type: b.typ, X: b.x, Y: b.y + headerLines, W: b.w, H: b.h, cols: widthString(b.colW)})
 		}
 		sort.Slice(bounds, func(i, j int) bool {
 			if bounds[i].X != bounds[j].X {

@@ -96,7 +96,7 @@ func I() Set { return current }
 // Longer runs come first so "↑↓←→" is not read as four separate keys.
 var asciiKeys = strings.NewReplacer(
 	"↑↓←→", "arrows", "↑ ↓", "up down", "↑↓", "up/down", "←→", "left/right",
-	"↵", "enter", "⏎", "enter", "↑", "up", "↓", "down", "←", "left", "→", "right",
+	"↵", "enter", "⏎", "enter", "⌫", "backspace", "↑", "up", "↓", "down", "←", "left", "→", "right",
 	"⋯", "…", "▸", ">", "▾", "v", "▏", "|", "●", "*", "○", ".", "›", ">", "‹", "<", "–", "-",
 )
 

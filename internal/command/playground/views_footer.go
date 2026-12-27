@@ -286,8 +286,20 @@ func (m Model) restKeys() []string {
 		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
 		return append(keys, "esc back")
 	case m.relationOpen():
-		// The keys that walk the card; the panel's buttons name their own.
-		keys := []string{"↑↓ relation", "tab next type"}
+		// The keys that walk the card, or the panel; its buttons name their own.
+		var back []string
+		if len(m.rel.back) > 0 {
+			back = []string{"⌫ back"}
+		}
+		if m.rel.inside {
+			keys := append([]string{"↑↓ choose", "↵ go there"}, back...)
+			return append(keys, "← back to the card", "esc close")
+		}
+		keys := []string{"↑↓ relation"}
+		if len(m.leads()) > 0 {
+			keys = append(keys, "→ look inside")
+		}
+		keys = append(append(keys, back...), "tab next type")
 		keys = append(keys, m.panelHints()...)
 		return append(keys, "esc close")
 	case m.detailShown():

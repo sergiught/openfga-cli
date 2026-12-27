@@ -183,6 +183,8 @@ func walkStates(t *testing.T) map[string]walkState {
 		"detail Model":            on(walkData, secModel, keys("tab", "tab")),
 		"card expanded":           on(walkData, secModel, keys("tab", "tab", "E")),
 		"relation open elsewhere": on(walkData, secModel, keys("tab", "tab", "enter", "4")),
+		"relation open":           on(walkData, secModel, keys("tab", "tab", "enter")),
+		"relation inside":         on(walkData, secModel, keys("tab", "tab", "enter", "down", "right", "enter")),
 		"editor":                  on(walkData, secModel, keys("e", "esc")),
 		"editor insert":           on(walkData, secModel, keys("e", "i")),
 		"discard the editor?": on(walkData, secModel, keys("e", "i", "z", "esc"), func(t *testing.T, m Model) Model {
@@ -371,7 +373,8 @@ func keyFor(m Model, id string) string {
 		return "tab"
 	case id == fmt.Sprintf("do:tab:%d", (m.apiLogTab+len(apiLogTabs)-1)%len(apiLogTabs)):
 		return "shift+tab"
-	case id == "do:close-panel" && m.splitNarrow():
+	// The relation panel's × is esc at every width.
+	case id == "do:close-panel" && (m.splitNarrow() || m.relationOpen()):
 		return "esc"
 	// In API Logs "v" is for the bodies.
 	case id == "do:close-panel" && m.section == secAPILogs:
@@ -472,6 +475,8 @@ func inert(m Model, id string) string {
 		return "the selected type has nothing to expand"
 	case strings.HasPrefix(id, cardID) && m.graphExpanded[m.graphSel] && cardType(m, id) == m.graphSel:
 		return "the selected card is open, and a press never shuts it"
+	case strings.HasPrefix(id, cardID) && m.relationOpen() && cardType(m, id) == m.graphSel:
+		return "the card of the open relation; only another of its rows changes it"
 	case id == "do:dialog-outside" && m.formNote:
 		return "the form keeps what was typed and already says so"
 	}

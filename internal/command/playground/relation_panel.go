@@ -17,21 +17,26 @@ import (
 )
 
 // panelRow is one row of the relation panel. to is where ↵ or a click leads, "" when nowhere: "team#member".
+// lead is the place, from 1, of the thing the row is part of among those that
+// lead somewhere; to is on the first row of a thing only, lead on all of them.
 type panelRow struct {
 	text string
 	to   string
+	lead int
 }
 
 // relationSheet is the rows being drawn.
 type relationSheet struct {
 	typ   string // the type of the explained relation, not said again
+	self  string // the explained relation, which leads nowhere from its own panel
 	w, at int    // at counts down to the chosen row
+	leads int
 	rows  []panelRow
 }
 
 // relationRows draws an explanation w cells wide. at is the chosen row's place among those with a to, -1 for none. rows is the height there is: Used by shows only what is left.
 func relationRows(e fga.Explanation, w, rows, at int) []panelRow {
-	s := &relationSheet{typ: e.Type, w: w, at: at}
+	s := &relationSheet{typ: e.Type, self: e.Type + "#" + e.Relation, w: w, at: at}
 	s.cost(e)
 	if len(e.Sources) > 0 {
 		s.heading("A tuple can give it to", style.Faintc)
@@ -63,17 +68,22 @@ func relationRows(e fga.Explanation, w, rows, at int) []panelRow {
 // add appends the lines of one thing: the first leads to to, and all of them
 // are filled when it is the chosen one.
 func (s *relationSheet) add(to string, lines ...string) {
-	chosen := false
+	chosen, lead := false, 0
+	if to == s.self {
+		to = ""
+	}
 	if to != "" {
 		chosen = s.at == 0
 		s.at--
+		s.leads++
+		lead = s.leads
 	}
 	for i, line := range lines {
 		line = ansi.Truncate(line, s.w, "…")
 		if chosen {
 			line = chosenRow(line, s.w)
 		}
-		row := panelRow{text: line}
+		row := panelRow{text: line, lead: lead}
 		if i == 0 {
 			row.to = to
 		}
@@ -169,11 +179,7 @@ func (s *relationSheet) cost(e fga.Explanation) {
 		s.add("", head)
 		return
 	}
-	to := e.Cause
-	if to == e.Type+"#"+e.Relation {
-		to = "" // already here
-	}
-	s.add(to, s.beside(head, "", paint(style.Faintc, safeText(e.Cause))+" "+paint(style.Amber, "↻"))...)
+	s.add(e.Cause, s.beside(head, "", paint(style.Faintc, safeText(e.Cause))+" "+paint(style.Amber, "↻"))...)
 }
 
 // sourceName is what a tuple can name, in green or, for everyone, amber.

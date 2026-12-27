@@ -836,7 +836,9 @@ func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
 	assert.Equal(t, m.graphSel, hovered.graphSel)
 
 	compact := m.graphExpanded["organization"]
-	m = clickID(t, m, org)
+	x, y = cardName(t, m, "organization") // a relation's row would open it
+	m.guard = hit.Repeat{}
+	m = pressAt(t, m, x, y)
 	assert.Equal(t, "organization", m.graphSel)
 	assert.Equal(t, compact, m.graphExpanded["organization"])
 	assert.Contains(t, belowDiagram(m), "type organization")

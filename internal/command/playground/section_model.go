@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/dsl"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -229,8 +230,17 @@ func (m *Model) pressEditor(h hit.Hit) {
 	m.editor.SetCursor(vimedit.Pos{Row: row, Col: col})
 }
 
-// modelPress goes to the error pressed under the editor.
+// modelPress follows the panel row pressed, or goes to the error pressed under
+// the editor.
 func modelPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
+	if n, ok := strings.CutPrefix(h.ID, "do:"+leadID); ok && m.relationOpen() {
+		leads := m.leads()
+		if i, err := strconv.Atoi(n); err == nil && i < len(leads) {
+			m.focus = shell.FocusPanel
+			cmd := m.followLead(leads[i])
+			return handled(m, cmd)
+		}
+	}
 	diags := m.shownDiags()
 	if h.ID != "do:editor-error" || len(diags) == 0 {
 		return m, nil, false
@@ -262,8 +272,9 @@ func (m Model) shownDiags() []dsl.Diagnostic {
 // drawn order follows.
 const cardID = "do:card:"
 
-// handleRelease ends a drag. A press on a card that never moved selects it, and
-// on the selected one, or with the panel open, opens a relation of it.
+// handleRelease ends a drag. A press on a card that never moved opens the
+// relation whose row it was; elsewhere on the card it selects it, and on the
+// selected one, or with the panel open, opens a relation of it.
 func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	d := m.drag
 	m.drag = nil
@@ -273,6 +284,13 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	n, ok := strings.CutPrefix(d.card, cardID)
 	if i, err := strconv.Atoi(n); ok && err == nil && i < len(m.graphBounds) {
 		typ := m.graphBounds[i].Type
+		if rel := m.relationAt(m.graphBounds[i], d); rel != "" {
+			if m.relationOpen() && typ == m.graphSel && rel == m.rel.rel {
+				return m, nil
+			}
+			cmd := m.openRelation(typ, rel)
+			return m, cmd
+		}
 		switch {
 		case typ == m.graphSel:
 		case !m.rel.open:
@@ -289,6 +307,19 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// relationAt is the relation whose row of card b was pressed, "" for none.
+func (m Model) relationAt(b fga.CardBounds, d *dragState) string {
+	area, ok := m.sh.Regions().Area(d.x, d.y)
+	if !ok || area.ID != "scroll:graph" {
+		return ""
+	}
+	facts := m.graph.Facts(b.Type)
+	if i := b.RelationAt(area.X+d.panX, area.Y+d.panY); i >= 0 && i < len(facts) {
+		return facts[i].Name
+	}
+	return ""
+}
+
 // modelActions are the Model section's: the diagram's, the editor's and the
 // optimizer's, each behind the mode that takes its key.
 func modelActions() []action {
@@ -302,6 +333,9 @@ func modelActions() []action {
 		{key: "enter", label: "open", name: "Open a relation", words: "card relation panel", help: [2]string{"↵", "open a relation"}, when: func(m Model) bool {
 			return typeSelected(m) && m.hasRelations(m.graphSel) && !m.rel.open
 		}},
+		{help: [2]string{"→ / ←", "look inside the open relation / back to its card"}, when: Model.relationOpen},
+		{help: [2]string{"↵", "go where the chosen row leads"}, when: func(m Model) bool { return m.relationOpen() && m.rel.inside }},
+		{help: [2]string{"⌫", "back to the relation followed from"}, when: func(m Model) bool { return m.relationOpen() && len(m.rel.back) > 0 }},
 		{key: "c", label: "check", title: "Check", name: "Check the open relation", words: "query allowed", quiet: true, at: inPanel, main: true, help: [2]string{"c", "check the open relation"}, when: Model.relationOpen},
 		{key: "w", label: "write tuple", title: "Write a tuple", name: "Write a tuple on the open relation", words: "add grant", quiet: true, at: inPanel, help: [2]string{"w", "write a tuple on it"}, when: func(m Model) bool { return m.relationOpen() && m.tupleCanName() }},
 		{key: "tab", label: "select type", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
@@ -460,10 +494,31 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.relationOpen() {
 		var cmd tea.Cmd
 		switch key {
-		case "up", "k":
-			cmd = m.walkRelation(-1)
-		case "down", "j":
-			cmd = m.walkRelation(1)
+		case "up", "k", "down", "j":
+			delta := 1
+			if key == "up" || key == "k" {
+				delta = -1
+			}
+			if m.rel.inside {
+				m.chooseLead(delta)
+			} else {
+				cmd = m.walkRelation(delta)
+			}
+		case "right", "l":
+			// With nowhere to lead, the key pans the diagram as before.
+			if !m.rel.inside && len(m.leads()) == 0 {
+				return graphKeys(m, msg)
+			}
+			if !m.rel.inside {
+				m.enterPanel("")
+			}
+		case "left", "h":
+			if !m.rel.inside {
+				return graphKeys(m, msg)
+			}
+			m.rel.inside = false
+		case "backspace":
+			cmd = m.goBack()
 		case "tab":
 			cmd = m.walkType(1)
 		case "shift+tab":
@@ -471,7 +526,11 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		case "pgup", "pgdown":
 			rows, _ := m.panelScrollKey(key)
 			m.scrollPanel(rows)
-		case "enter", "E": // it is open, and E's cards are not on show
+		case "enter":
+			if leads := m.leads(); m.rel.inside && m.rel.at < len(leads) {
+				cmd = m.followLead(leads[m.rel.at])
+			}
+		case "E": // its cards are not on show
 		case "c":
 			return handled(m.checkRelation())
 		case "w":

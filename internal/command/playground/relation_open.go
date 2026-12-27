@@ -5,12 +5,15 @@ package playground
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -23,7 +26,7 @@ type relationPanel struct {
 	rel    string
 	inside bool
 	at     int
-	back   []fga.RelationRef //nolint:unused // nothing leads to another relation yet
+	back   []fga.RelationRef
 }
 
 // relationOpen is whether the panel is the Model section's to draw: it stays
@@ -33,23 +36,146 @@ func (m Model) relationOpen() bool {
 	return m.section == secModel && m.rel.open && diagram(m) && len(m.graph.Types) > 0
 }
 
-// relationSidePanel explains the open relation in w by h cells.
+// relationSidePanel explains the open relation in w by h cells. A row that
+// leads somewhere is filled to the panel's width, so the pointer lights all of it.
 func relationSidePanel(m Model, w, h int) *shell.Panel {
+	p, rows := m.relationSheetAt(w)
+	if p == nil {
+		return nil
+	}
+	lines := make([]string, len(rows))
+	for i, row := range rows {
+		lines[i] = row.text
+		if row.lead > 0 {
+			pad := strings.Repeat(" ", max(0, w-lipgloss.Width(row.text)))
+			lines[i] = hit.Mark("do:"+leadID+strconv.Itoa(row.lead-1), row.text+pad)
+		}
+	}
+	p.Body = strings.Join(lines, "\n")
+	return p
+}
+
+// relationSheetAt is the panel of the open relation, without its body, and the
+// rows of that body in w cells; nil when the model has no such relation.
+func (m Model) relationSheetAt(w int) (*shell.Panel, []panelRow) {
 	e, ok := m.graph.Explain(m.graphSel, m.rel.rel)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	at := -1
 	if m.rel.inside {
 		at = m.rel.at
 	}
 	p := &shell.Panel{Title: safeText(e.Type) + "#" + safeText(e.Relation), Foot: m.panelButtons()}
-	var lines []string
-	for _, row := range relationRows(e, w, m.sh.PanelRows(p), at) {
-		lines = append(lines, row.text)
+	return p, relationRows(e, w, m.sh.PanelRows(p), at)
+}
+
+// relationPage is relationSheetAt at the width the panel has.
+func (m Model) relationPage() (*shell.Panel, []panelRow) {
+	w, _ := m.panelSize()
+	return m.relationSheetAt(w)
+}
+
+// leadID begins the region ID of a panel row that leads somewhere; its place
+// among them follows.
+const leadID = "lead:"
+
+// leads is where the open relation's panel leads, in the order of its rows.
+func (m Model) leads() []string {
+	_, rows := m.relationPage()
+	var out []string
+	for _, row := range rows {
+		if row.to != "" {
+			out = append(out, row.to)
+		}
 	}
-	p.Body = strings.Join(lines, "\n")
-	return p
+	return out
+}
+
+// enterPanel puts the keys on the first row that leads to to, or on the first
+// that leads anywhere. With none there is nothing to choose, so they stay on
+// the card.
+func (m *Model) enterPanel(to string) {
+	leads := m.leads()
+	m.rel.inside, m.rel.at = len(leads) > 0, max(0, slices.Index(leads, to))
+	m.revealLead()
+}
+
+// chooseLead moves to the row delta leading rows away, stopping at the ends.
+func (m *Model) chooseLead(delta int) {
+	m.rel.at = max(0, min(m.rel.at+delta, len(m.leads())-1))
+	m.revealLead()
+}
+
+// revealLead scrolls the panel so that the chosen row shows, with the heading
+// over it where there is one. The first and the last bring along what stands
+// before and after them, which the arrows could not otherwise reach.
+func (m *Model) revealLead() {
+	// The panel is another relation's until Update has seen it: without this it
+	// would go back to its top.
+	if item := m.panelItem(); item != m.panelFor {
+		m.panelFor, m.panelOff = item, 0
+	}
+	p := m.sidePanel()
+	if p == nil || !m.rel.inside {
+		return
+	}
+	_, rows := m.relationPage()
+	first, last, leads := -1, -1, 0
+	for i, row := range rows {
+		if row.lead == m.rel.at+1 {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+		leads = max(leads, row.lead)
+	}
+	if first < 0 {
+		return
+	}
+	top, end := max(0, first-2), last
+	if m.rel.at == 0 {
+		top = 0
+	}
+	if m.rel.at == leads-1 {
+		end = len(rows) - 1
+	}
+	off := max(min(p.Scroll, top), end-m.sh.PanelRows(p)+1)
+	m.panelOff = max(0, min(off, first, m.sh.PanelMaxScroll(p)))
+}
+
+// followLead is ↵ or a click on a row that leads somewhere: that relation, with the
+// one left behind to come back to. The keys stay where they were.
+func (m *Model) followLead(to string) tea.Cmd {
+	typ, rel, ok := strings.Cut(to, "#")
+	if !ok || factAt(m.graph.Facts(typ), rel) < 0 {
+		return nil
+	}
+	back := append(slices.Clone(m.rel.back), fga.RelationRef{Type: m.graphSel, Relation: m.rel.rel})
+	inside := m.rel.inside
+	cmd := m.openRelation(typ, rel)
+	m.rel.back = back
+	if inside {
+		m.enterPanel("")
+	}
+	return cmd
+}
+
+// goBack is ⌫: the relation followed from, on the row that led away.
+func (m *Model) goBack() tea.Cmd {
+	n := len(m.rel.back)
+	if n == 0 {
+		return nil
+	}
+	to, back := m.rel.back[n-1], m.rel.back[:n-1]
+	from, inside := m.graphSel+"#"+m.rel.rel, m.rel.inside
+	cmd := m.openRelation(to.Type, to.Relation)
+	m.rel.back = back
+	if inside {
+		m.enterPanel(from)
+	}
+	return cmd
 }
 
 // tupleCanName is whether a tuple can be written on the open relation.
@@ -87,6 +213,11 @@ func factAt(facts []fga.Fact, rel string) int {
 // selected card, on the one that the definition took the place of. A type
 // without relations says so.
 func (m *Model) openCard(typ string) tea.Cmd {
+	// The card of the open relation: there is nothing to open, and nowhere the
+	// way back should be forgotten.
+	if m.relationOpen() && typ == m.graphSel {
+		return nil
+	}
 	facts := m.graph.Facts(typ)
 	if len(facts) == 0 {
 		m.status = safeText(typ) + " has no relations."
@@ -155,6 +286,7 @@ func (m *Model) keepRelation(typ string) {
 		return
 	}
 	m.graphSel = typ
+	m.rel.back = slices.DeleteFunc(m.rel.back, func(r fga.RelationRef) bool { return factAt(m.graph.Facts(r.Type), r.Relation) < 0 })
 }
 
 // dropRelation closes the panel of a relation that is gone with its model.

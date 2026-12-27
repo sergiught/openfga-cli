@@ -163,3 +163,29 @@ func factWords(f Fact, longExcept bool) []scell {
 // RowY is the line of the card's i-th relation, counted as Facts lists them. A
 // tall card has them in columns.
 func (b CardBounds) RowY(i int) int { return b.Y + firstRow + i%(b.H-cardChrome) }
+
+// RelationAt is RowY the other way: the place of the relation drawn at x, y, -1
+// outside the card's rows. In the last column of a tall card it can be past the
+// last relation.
+func (b CardBounds) RelationAt(x, y int) int {
+	j, per := y-b.Y-firstRow, b.H-cardChrome
+	if j < 0 || j >= per || x <= b.X || x >= b.X+b.W-1 {
+		return -1
+	}
+	widths := []rune(b.cols)
+	col, left := 0, b.X+2
+	for col < len(widths)-1 && x >= left+int(widths[col])+1 {
+		left += int(widths[col]) + 2
+		col++
+	}
+	return col*per + j
+}
+
+// widthString is column widths as CardBounds keeps them.
+func widthString(widths []int) string {
+	out := make([]rune, len(widths))
+	for i, w := range widths {
+		out[i] = rune(w) //nolint:gosec // a column is a few dozen cells wide
+	}
+	return string(out)
+}
