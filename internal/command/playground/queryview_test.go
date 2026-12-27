@@ -113,7 +113,7 @@ func TestWideCheckAnswer(t *testing.T) {
 	}{
 		{queryResultMsg{ms: 7}, []string{"DENIED 7ms", "No tuple mentions repo:x. Check the spelling."}},
 		{queryResultMsg{ok: true, path: &accessPath{tooBig: true}}, []string{"ALLOWED", "Not found within 40 checks"}},
-		{queryResultMsg{ok: true, path: &accessPath{failed: true}}, []string{"the path could not be read"}},
+		{queryResultMsg{ok: true, path: &accessPath{failed: true}}, []string{"Could not read the way in. ctrl+s tries again."}},
 		{queryResultMsg{ok: true, path: &accessPath{}}, []string{"depends on context or contextual tuples"}},
 	} {
 		c.msg.vals = vals

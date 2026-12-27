@@ -113,8 +113,15 @@ func find(g *fakeGraph, rel, obj string) accessPath {
 	return findPath(g.client(), "user:anne", rel, obj, pathRequestCap)
 }
 
+// viaParent is a node reached through its "parent" tuple.
+func viaParent(ref string, rels ...string) pathNode {
+	return pathNode{ref: ref, rels: rels, via: "parent"}
+}
+
 func wantPath(t *testing.T, got, want accessPath) {
 	t.Helper()
+	// What the rules ask for besides the chain has tests of its own.
+	got.needs, got.also = nil, nil
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("path = %+v, want %+v", got, want)
 	}
@@ -187,7 +194,7 @@ func TestPathThroughAParentFolder(t *testing.T) {
 		allowed: map[string]bool{"user:anne viewer folder:a": true, "user:anne owner folder:a": true},
 	}
 	wantPath(t, find(g, "viewer", "document:1"),
-		nodes(at("user:anne"), at("folder:a", "owner", "viewer"), at("document:1", "viewer")))
+		nodes(at("user:anne"), at("folder:a", "owner", "viewer"), viaParent("document:1", "viewer")))
 }
 
 func TestPathThroughNestedGroupsWithACycleEnds(t *testing.T) {
@@ -206,7 +213,7 @@ func TestPathThroughNestedGroupsWithACycleEnds(t *testing.T) {
 
 	g.trees["team:b#member"] = users("team:a#member", "user:*")
 	wantPath(t, find(g, "member", "team:a"),
-		nodes(at("user:anne"), at("team:b", "member"), at("team:a", "member")))
+		nodes(at("user:*"), at("team:b", "member"), at("team:a", "member")))
 }
 
 func TestPathWithHundredsOfGroupsStopsAtTheCap(t *testing.T) {
@@ -255,7 +262,7 @@ func TestPathIgnoresTheSubtractedBranch(t *testing.T) {
 	// An intersection follows its first granting child.
 	g.trees["document:1#viewer"] = node(fga.ResIntersection,
 		&fga.ResNode{Computed: "document:1#editor"}, users("user:*"))
-	byWildcard := nodes(at("user:anne"), at("document:1", "viewer"))
+	byWildcard := nodes(pathNode{ref: "user:*", conditional: true}, at("document:1", "viewer"))
 	byWildcard.borrowed = true
 	wantPath(t, find(g, "viewer", "document:1"), byWildcard)
 }
@@ -315,7 +322,7 @@ func TestPathDrawsOnlyWhatGrants(t *testing.T) {
 	viaEng := nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer"))
 	viaOps := nodes(at("user:anne"), at("team:ops", "member"), at("document:1", "viewer"))
 	viaFolder := func(f string) accessPath {
-		return nodes(at("user:anne"), at(f, "viewer"), at("document:1", "viewer"))
+		return nodes(at("user:anne"), at(f, "viewer"), viaParent("document:1", "viewer"))
 	}
 	eng2 := map[string]bool{eng + " viewer document:1": true, ops + " viewer document:1": false}
 	for name, tc := range map[string]struct {
@@ -356,7 +363,7 @@ func TestPathDrawsOnlyWhatGrants(t *testing.T) {
 		"conditioned wildcard that grants": {
 			users("user:*", eng),
 			map[string]bool{"user:* viewer document:1": true, eng + " viewer document:1": false},
-			nil, accessPath{nodes: viewer.nodes, borrowed: true},
+			nil, accessPath{nodes: []pathNode{{ref: "user:*", conditional: true}, viewer.nodes[1]}, borrowed: true},
 		},
 		"two conditioned candidates": {
 			users(eng, ops),
@@ -490,6 +497,12 @@ func (s *pathStub) client(t *testing.T) *openfga.Client {
 	return cl
 }
 
+// withAdded is p as found by a check asked with tuples of its own.
+func withAdded(p accessPath) accessPath {
+	p.added = true
+	return p
+}
+
 // A contextual tuple for the question itself answers without a request; the
 // other requests carry the question's context and contextual tuples.
 func TestPathUsesAContextualTuple(t *testing.T) {
@@ -502,14 +515,14 @@ func TestPathUsesAContextualTuple(t *testing.T) {
 	}
 	model := dslGraph(t, groupModel)
 	msg := findPathCmd(t.Context(), cl, "s", "m", model, q, qc, 7)().(pathFoundMsg)
-	wantPath(t, msg.path, nodes(at("user:anne"), at("document:1", "viewer")))
+	wantPath(t, msg.path, withAdded(nodes(at("user:anne"), at("document:1", "viewer"))))
 	if len(s.bodies) != 0 || msg.gen != 7 || msg.storeID != "s" || msg.modelID != "m" {
 		t.Errorf("requests %q, msg %+v", s.bodies, msg)
 	}
 
 	qc.contextual = []openfga.TupleKey{{User: "user:anne", Relation: "member", Object: "team:eng"}}
 	msg = findPathCmd(t.Context(), cl, "s", "m", model, q, qc, 8)().(pathFoundMsg)
-	wantPath(t, msg.path, nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer")))
+	wantPath(t, msg.path, withAdded(nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer"))))
 	for _, b := range s.bodies {
 		if !strings.Contains(b, "/read ") && !strings.Contains(b, "contextual_tuples") {
 			t.Errorf("request without the contextual tuples: %s", b)
@@ -556,7 +569,7 @@ func card(m Model) string { return ansi.Strip(shownAnswer(m)) }
 var pathLines = []string{
 	"finding the path…",
 	"Not found within 40 checks",
-	"the path could not be read",
+	"Could not read the way in. ctrl+s tries again.",
 	"no path to draw: the answer depends on context or contextual tuples",
 }
 

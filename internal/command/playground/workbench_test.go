@@ -277,7 +277,7 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 		Explain: &modeltest.Explain{
 			Verdict:     false,
 			Tree:        &modeltest.ExplainNode{Label: "document:roadmap#viewer", Result: false},
-			NearestMiss: "add user:eve owner document:roadmap",
+			NearestMiss: "This tuple would allow it: user:eve owner document:roadmap",
 		},
 	}}
 
@@ -288,7 +288,7 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 	tm, _ = tm.Update(key("down"))
 	m := tm.(Model)
 	body := stripANSIView(m.viewString())
-	if strings.Contains(body, "nearest miss") {
+	if strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("explanation should be hidden by default; got:\n%s", body)
 	}
 
@@ -298,14 +298,14 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 		t.Fatalf("v should turn wbVerbose on")
 	}
 	body = stripANSIView(m.viewString())
-	if !strings.Contains(body, "nearest miss") {
-		t.Fatalf("body should render the failed assertion's nearest-miss explanation; got:\n%s", body)
+	if !strings.Contains(body, "This tuple would allow") {
+		t.Fatalf("body should render the tuple that would allow the failed assertion; got:\n%s", body)
 	}
 	if !strings.Contains(body, "document:roadmap#viewer") {
 		t.Fatalf("body should render the failed assertion's resolution tree; got:\n%s", body)
 	}
 	treeIdx := strings.Index(body, "stranger-denied") // the selected test's row in the tree
-	explainIdx := strings.Index(body, "nearest miss")
+	explainIdx := strings.Index(body, "This tuple would allow")
 	if treeIdx < 0 || explainIdx < 0 || treeIdx >= explainIdx {
 		t.Fatalf("explanation should render BELOW the tree (tree at %d, explanation at %d); got:\n%s", treeIdx, explainIdx, body)
 	}
@@ -316,7 +316,7 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 		t.Fatalf("v should turn wbVerbose back off")
 	}
 	body = stripANSIView(m.viewString())
-	if strings.Contains(body, "nearest miss") {
+	if strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("explanation should be hidden after toggling v again; got:\n%s", body)
 	}
 }
@@ -357,7 +357,7 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 		Explain: &modeltest.Explain{
 			Verdict:     false,
 			Tree:        &modeltest.ExplainNode{Label: "document:roadmap#viewer", Result: false},
-			NearestMiss: "add user:eve owner document:roadmap",
+			NearestMiss: "This tuple would allow it: user:eve owner document:roadmap",
 		},
 	}}
 
@@ -377,7 +377,7 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 		t.Fatal("enter on a test node should turn wbVerbose on")
 	}
 	body := stripANSIView(m.viewString())
-	if !strings.Contains(body, "nearest miss") {
+	if !strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("body should render the explanation after enter; got:\n%s", body)
 	}
 
@@ -387,7 +387,7 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 		t.Fatal("enter again on a test node should turn wbVerbose back off")
 	}
 	body = stripANSIView(m.viewString())
-	if strings.Contains(body, "nearest miss") {
+	if strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("explanation should be hidden after toggling enter again; got:\n%s", body)
 	}
 
@@ -754,7 +754,7 @@ func TestWorkbenchLongExplanationScrolls(t *testing.T) {
 			Explain: &modeltest.Explain{
 				Verdict:     false,
 				Tree:        &modeltest.ExplainNode{Label: "document:roadmap#viewer", Result: false},
-				NearestMiss: "add user:eve owner document:roadmap",
+				NearestMiss: "This tuple would allow it: user:eve owner document:roadmap",
 			},
 		})
 	}

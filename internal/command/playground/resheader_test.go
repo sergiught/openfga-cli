@@ -194,7 +194,7 @@ func TestResHeaderHasNoKeyHints(t *testing.T) {
 			name := fmt.Sprintf("%d columns, note=%v", width, cut)
 			m := Model{sh: shell.New(), section: secQuery, showRes: true, resCut: cut}
 			m.sh.SetSize(width, 30)
-			m.resTree = &fga.ResNode{Name: object + "#viewer"}
+			m.resTree = &fga.ResNode{Name: object + "#viewer", Granted: true}
 			m.result.vals = [3]string{user, "viewer", object}
 			w, _ := m.contentSize()
 			head, regions := hit.Scan(m.resHeader(), "", nil)
@@ -250,7 +250,7 @@ func TestResolutionHasOneBlankRowAbove(t *testing.T) {
 		mm := m.(Model)
 		mm.section = secQuery
 		mm.showRes = true
-		mm.resTree = &fga.ResNode{Name: "doc:1#viewer", Users: []string{"user:anne"}}
+		mm.resTree = &fga.ResNode{Name: "doc:1#viewer", Users: []string{"user:anne"}, Granted: true}
 		mm.result.vals = [3]string{"user:anne", "viewer", "doc:1"}
 		mm.resize()
 		mm.refreshResVP()
@@ -405,10 +405,11 @@ func TestResizeKeepsAWideResolutionTreesPlace(t *testing.T) {
 // off, it doesn't say what it means.
 func TestNoGrantingPathSentenceFitsTheWindow(t *testing.T) {
 	denied := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:carl"}}
+	denied.NotDenied = true // the path view is not offered on a denied check
 	for _, width := range []int{120, 60, 40} {
 		m := resizeTo(resolutionAt(t, 130, denied, true), width)
 		shown := strings.Join(strings.Fields(ansi.Strip(m.resVP.View())), " ")
-		if want := "no granting path: this relation doesn't resolve to the user"; shown != want {
+		if want := "no path to draw here"; shown != want {
 			t.Errorf("at %d columns the pane says %q, want %q", width, shown, want)
 		}
 	}

@@ -138,11 +138,11 @@ func nearestMissCandidates(g fga.Graph, r CheckReq) []nearestMissCandidate {
 				continue
 			}
 			if u := directProbeUser(targetRel.Edges, userType, r.User); u != "" {
-				linkObject := parentType + ":nearest-miss"
+				linkObject := parentType + ":example"
 				link := &openfgav1.TupleKey{User: linkObject, Relation: via, Object: r.Object}
 				grant := &openfgav1.TupleKey{User: u, Relation: target, Object: linkObject}
 				describe := fmt.Sprintf(
-					"tuples (%s, %s, %s) and (%s, %s, %s) would grant it",
+					"These tuples would allow it: %s %s %s and %s %s %s",
 					linkObject, via, r.Object, u, target, linkObject,
 				)
 				add(nearestMissCandidate{tuples: []*openfgav1.TupleKey{link, grant}, describe: describe}, via+"|"+target)
@@ -158,7 +158,7 @@ func nearestMissCandidates(g fga.Graph, r CheckReq) []nearestMissCandidate {
 func directCandidate(user, relation, object string) nearestMissCandidate {
 	return nearestMissCandidate{
 		tuples:   []*openfgav1.TupleKey{{User: user, Relation: relation, Object: object}},
-		describe: fmt.Sprintf("a tuple (%s, %s, %s) would grant it", user, relation, object),
+		describe: fmt.Sprintf("This tuple would allow it: %s %s %s", user, relation, object),
 	}
 }
 
@@ -246,7 +246,7 @@ func RenderExplainMarked(w io.Writer, ar AssertionResult, mark func(result, take
 		// Unexpected false: show every dead-ended branch, then the suggestion.
 		renderExplainTree(w, flooredRoot(ar.Explain.Tree, ar.Explain.Verdict), "", "", false, mark)
 		if ar.Explain.NearestMiss != "" {
-			_, _ = fmt.Fprintf(w, "nearest miss: %s\n", style.SanitizeTerminal(ar.Explain.NearestMiss))
+			_, _ = fmt.Fprintf(w, "%s\n", style.SanitizeTerminal(ar.Explain.NearestMiss))
 		}
 	case kindListObjects, kindListUsers:
 		if ar.Explain.SetDiff != nil {

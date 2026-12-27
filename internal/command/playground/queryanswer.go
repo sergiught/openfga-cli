@@ -9,6 +9,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -17,11 +18,44 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
+// resDenied reports whether the open tree is of a denied check.
+func (m Model) resDenied() bool {
+	return m.resTree != nil && !m.resTree.Granted && !m.resTree.NotDenied
+}
+
+// noneLine says the answer above the tree of a denied check, whose boxes alone
+// do not. It is "" where not every branch was checked, which settles nothing.
+func (m Model) noneLine(w int) string {
+	if !m.resDenied() || m.resCut {
+		return ""
+	}
+	user, relation := m.result.vals[0], m.result.vals[1]
+	say := func(s string) string { return viz.Fg(style.Muted, s) }
+	who := viz.Fg(style.TupleUser, safeText(user))
+	line := who + say(" is in none of these.")
+	if inSomeBranch(m.resTree, user) {
+		line = say("None of these branches gives ") + who + " " +
+			viz.Fg(style.TupleRelation, safeText(relation)) + say(".")
+	}
+	return ansi.Truncate(line, max(w, 0), "…")
+}
+
+// inSomeBranch reports whether some part of the tree holds user or lists them,
+// which a failing condition or the other side of an "and" can leave them in.
+func inSomeBranch(n *fga.ResNode, user string) bool {
+	return n.Granted ||
+		slices.ContainsFunc(n.Users, func(entry string) bool { return entry == user || isWildcardFor(entry, user) }) ||
+		slices.ContainsFunc(n.Children, func(c *fga.ResNode) bool { return inSomeBranch(c, user) })
+}
+
 // resHeader builds the resolution-view header line: the checked tuple, the two
 // views as tabs and, at the right edge, the way out.
 func (m Model) resHeader() string {
-	views := hit.Mark("do:path:full", widget.Tab(resToggleFull, !m.resPathOnly)) +
-		hit.Mark("do:path:acl", widget.Tab(resTogglePath, m.resPathOnly))
+	views := hit.Mark("do:path:full", widget.Tab(resToggleFull, !m.resPathOnly))
+	// A denied check has no granting path to offer.
+	if !m.resDenied() {
+		views += hit.Mark("do:path:acl", widget.Tab(resTogglePath, m.resPathOnly))
+	}
 	cross := "×"
 	if icons.Current() == icons.ModeOff {
 		cross = "x"

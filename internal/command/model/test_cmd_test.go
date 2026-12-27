@@ -229,10 +229,14 @@ func TestModelTestHumanOutputShowsWhy(t *testing.T) {
 	if clierr.Code(err) != clierr.CodeTestFailed {
 		t.Fatalf("clierr.Code(err) = %d, want %d (err=%v)", clierr.Code(err), clierr.CodeTestFailed, err)
 	}
-	if !strings.Contains(out, "nearest miss:") {
+	if !strings.Contains(out, "This tuple would allow it:") {
 		t.Fatalf("expected human output to contain a nearest-miss explanation; got %q", out)
 	}
 }
+
+// renderedSuggestion is the suggestion as a line of its own, not as the value of
+// a JSON field.
+var renderedSuggestion = regexp.MustCompile(`(?m)^\s*This tuple would allow it:`)
 
 func TestModelTestJSONStdoutDoesNotContainRenderedTree(t *testing.T) {
 	manifestPath := writeDenialWorkspace(t)
@@ -241,7 +245,7 @@ func TestModelTestJSONStdoutDoesNotContainRenderedTree(t *testing.T) {
 	if clierr.Code(err) != clierr.CodeTestFailed {
 		t.Fatalf("clierr.Code(err) = %d, want %d (err=%v)", clierr.Code(err), clierr.CodeTestFailed, err)
 	}
-	if strings.Contains(out, "├─") || strings.Contains(out, "└─") || strings.Contains(out, "nearest miss:") {
+	if strings.Contains(out, "├─") || strings.Contains(out, "└─") || renderedSuggestion.MatchString(out) {
 		t.Fatalf("stdout in --json mode should not contain rendered explanation text: %s", out)
 	}
 	var res map[string]any

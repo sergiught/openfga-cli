@@ -277,7 +277,7 @@ func (f *facts) cause(user, object, relation string) string {
 		}
 	}
 	if len(branches) == 1 && branches[0].rule.Intersection != nil {
-		if s := f.lacking(user, object, branches[0]); s != "" {
+		if s, behind := f.lacking(user, object, branches[0]); s != "" || behind {
 			return s
 		}
 	}
@@ -289,52 +289,133 @@ func (f *facts) cause(user, object, relation string) string {
 			continue
 		}
 		if f.eval(user, object, k.Relation) == pathYes {
-			return u + " is " + safeText(k.Relation) + " of " + o + ", not " + r + "."
+			return u + " is " + asRelation(safeText(k.Relation)) + " of " + o + ", not " + r + "."
 		}
 	}
 	return ""
 }
 
-// conditionedRoute is a way to a tuple of the user's own that has a condition,
-// with the "but not" rules it has to pass.
-type conditionedRoute struct {
-	relation, condition string
-	unless              []branch
+// asRelation is a relation as a sentence says someone is it: "an owner". A
+// "can_view" or a "banned" is not a thing to be one of, so it stands bare.
+func asRelation(relation string) string {
+	if strings.HasPrefix(relation, "can_") || strings.HasSuffix(relation, "ed") {
+		return relation
+	}
+	return withArticle(relation)
 }
 
-// conditional is the sentence for a tuple of the user's own that would be
-// enough, were its condition true. held says there is such a tuple; the
+// conditionedRoute is a way to a tuple that has a condition and that the user
+// would pass by, with the "but not" rules it has to pass. Everything else on the way is proven.
+type conditionedRoute struct {
+	object, relation, condition string
+	// subject is who the tuple with the condition names: the user, everyone of
+	// the type, a group or a parent.
+	subject string
+	unless  []objectBranch
+	// needs says which side of the asked relation's "and" the tuple is for,
+	// "" when the way goes through none.
+	needs string
+	// choice says that the way went through an "or", so no "and" further on
+	// is one the asked relation needs.
+	choice bool
+}
+
+// objectBranch is a branch and the object it is judged on.
+type objectBranch struct {
+	object string
+	branch
+}
+
+// conditional is the sentence for a tuple that would be enough, were its condition true. held says there is such a tuple; the
 // sentence is "" when neither the condition nor what takes it away is proven.
 func (f *facts) conditional(user, object, relation string) (sentence string, held bool) {
 	var routes []conditionedRoute
 	on := map[string]bool{}
-	var walk func(string, openfga.Userset, []branch)
-	follow := func(rel string, unless []branch) {
-		if rule, ok := f.rule(object, rel); ok && !on[rel] {
-			on[rel] = true
-			walk(rel, rule, unless)
-			delete(on, rel)
+	steps := denialSteps
+	top := f.branches(object, relation)
+	var walk func(openfga.Userset, conditionedRoute)
+	follow := func(way conditionedRoute) {
+		ref := way.object + "#" + way.relation
+		if rule, ok := f.rule(way.object, way.relation); ok && !on[ref] && steps > 0 {
+			steps--
+			on[ref] = true
+			walk(rule, way)
+			delete(on, ref)
 		}
 	}
-	walk = func(rel string, rule openfga.Userset, unless []branch) {
+	// keep records a way that ends at the condition of k.
+	keep := func(way conditionedRoute, k openfga.TupleKey) {
+		way.subject, way.condition = k.User, k.Condition.Name
+		routes = append(routes, way)
+	}
+	walk = func(rule openfga.Userset, way conditionedRoute) {
 		switch {
 		case rule.This != nil:
-			for _, k := range f.rows[object+"#"+rel] {
-				if k.User == user && k.Condition != nil {
-					routes = append(routes, conditionedRoute{rel, k.Condition.Name, unless})
+			for _, k := range f.rows[way.object+"#"+way.relation] {
+				group, member, isGroup := strings.Cut(k.User, "#")
+				switch {
+				case (k.User == user || isWildcardFor(k.User, user)) && k.Condition != nil:
+					keep(way, k)
+				case isGroup && k.Condition == nil:
+					next := way
+					next.object, next.relation = group, member
+					follow(next)
+				case isGroup && f.eval(user, group, member) == pathYes:
+					keep(way, k)
 				}
 			}
 		case rule.ComputedUserset != nil:
-			follow(rule.ComputedUserset.Relation, unless)
+			next := way
+			next.relation = rule.ComputedUserset.Relation
+			follow(next)
+		case rule.TupleToUserset != nil:
+			for _, k := range f.rows[way.object+"#"+rule.TupleToUserset.Tupleset.Relation] {
+				switch rel := rule.TupleToUserset.ComputedUserset.Relation; {
+				case k.Condition == nil:
+					next := way
+					next.object, next.relation = k.User, rel
+					follow(next)
+				case f.eval(user, k.User, rel) == pathYes:
+					link := way
+					link.relation = rule.TupleToUserset.Tupleset.Relation
+					keep(link, k)
+				}
+			}
 		case rule.Union != nil:
+			way.choice = true
 			for _, c := range rule.Union.Child {
-				walk(rel, c, unless)
+				walk(c, way)
+			}
+		case rule.Intersection != nil:
+			// The condition decides only when every other side holds.
+			kids := rule.Intersection.Child
+			var unmet []int
+			for i, c := range kids {
+				if f.judge(user, way.object, way.relation, c) != pathYes {
+					unmet = append(unmet, i)
+				}
+			}
+			for i, c := range kids {
+				if len(unmet) > 1 || len(unmet) == 1 && unmet[0] != i {
+					continue
+				}
+				next := way
+				// Only an "and" that is the one way to the asked relation is
+				// needed. A direct side would read as "x needs x".
+				if next.needs == "" && !way.choice && len(top) == 1 && way.object == object && way.relation == top[0].relation && c.This == nil {
+					if side := sideName(c); side != "" {
+						next.needs = safeText(way.relation) + " needs " + side + "."
+					}
+				}
+				walk(c, next)
 			}
 		case rule.Difference != nil:
-			walk(rel, rule.Difference.Base, append(slices.Clip(unless), branch{rel, rule}))
+			next := way
+			next.unless = append(slices.Clip(way.unless), objectBranch{way.object, branch{way.relation, rule}})
+			walk(rule.Difference.Base, next)
 		}
 	}
-	follow(relation, nil)
+	follow(conditionedRoute{object: object, relation: relation})
 
 	u, o := safeText(user), safeText(object)
 	var taken string
@@ -342,15 +423,15 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 		alone := true
 		for _, b := range route.unless {
 			d := b.rule.Difference
-			switch f.judge(user, object, b.relation, d.Subtract) {
+			switch f.judge(user, b.object, b.relation, d.Subtract) {
 			case pathYes:
 				alone = false
-				if def := definition(f.m.modelDSL, typeOf(object), b.relation); def != "" && taken == "" {
+				if def := definition(f.m.modelDSL, typeOf(b.object), b.relation); def != "" && taken == "" {
 					// A condition may be false, so only a grant without one
 					// is said to be given.
 					r := safeText(relation)
 					taken = "The rule takes " + r + " on " + o + " away from " + u + ": " + safeText(def) + "."
-					if f.judge(user, object, b.relation, d.Base) == pathYes {
+					if f.judge(user, b.object, b.relation, d.Base) == pathYes {
 						taken = u + " is given " + r + " on " + o + ", but the rule takes it away: " + safeText(def) + "."
 					}
 				}
@@ -358,48 +439,101 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 				alone = false
 			}
 		}
-		// The check is denied and nothing takes it away: the condition is false.
-		if alone {
-			return u + " is " + safeText(route.relation) + " of " + o + " only while " +
-				safeText(route.condition) + " holds, and it does not with this Context.", true
+		if !alone {
+			continue
 		}
+		// The check is denied and nothing takes it away: the condition is false.
+		rel, cond := safeText(route.relation), safeText(route.condition)
+		who, of := safeText(route.subject), " of "+safeText(route.object)
+		if typ, public := strings.CutSuffix(who, ":*"); public && route.subject != user {
+			who = "Every " + typ
+		}
+		if route.needs == "" {
+			return who + " is " + asRelation(rel) + of + " only while " + cond + " holds. The condition is false for this Context.", true
+		}
+		if route.object == object && route.subject == user {
+			of = ""
+		}
+		return who + " is " + asRelation(rel) + of + " only while " + cond + " holds, and it does not. " + route.needs, true
 	}
 	return taken, len(routes) > 0
 }
 
-// lacking names the side of an "and" that is not met: one proven so, or the only
-// one not proven to hold, as the check is denied.
-func (f *facts) lacking(user, object string, b branch) string {
+// sideName is the short name of one side of a rule, "" when it has none.
+func sideName(c openfga.Userset) string {
+	switch {
+	case c.ComputedUserset != nil:
+		return safeText(c.ComputedUserset.Relation)
+	case c.TupleToUserset != nil:
+		return safeText(c.TupleToUserset.ComputedUserset.Relation + " from " + c.TupleToUserset.Tupleset.Relation)
+	case c.Union != nil:
+		var names []string
+		for _, kid := range c.Union.Child {
+			name := sideName(kid)
+			if name == "" {
+				return ""
+			}
+			names = append(names, name)
+		}
+		return "(" + strings.Join(names, " or ") + ")"
+	}
+	return ""
+}
+
+// lacking names every side of an "and" that is not met: those proven so, or the
+// only one not proven to hold, as the check is denied. behind says that the one
+// has its tuples and waits on a condition, so it is not missing.
+func (f *facts) lacking(user, object string, b branch) (sentence string, behind bool) {
 	def := definition(f.m.modelDSL, typeOf(object), b.relation)
 	if def == "" {
-		return ""
+		return "", false
 	}
 	kids := b.rule.Intersection.Child
-	truths := make([]pathTruth, len(kids))
-	open := 0
+	var absent, open []int
 	for i, c := range kids {
-		if truths[i] = f.judge(user, object, b.relation, c); truths[i] != pathYes {
-			open++
+		switch f.judge(user, object, b.relation, c) {
+		case pathNo:
+			absent, open = append(absent, i), append(open, i)
+		case pathMaybe:
+			open = append(open, i)
 		}
 	}
-	i := slices.Index(truths, pathNo)
-	if i < 0 && open == 1 {
-		i = slices.Index(truths, pathMaybe)
+	if len(absent) == 0 && len(open) == 1 {
+		f.reach = true
+		behind = f.judge(user, object, b.relation, kids[open[0]]) == pathYes
+		f.reach = false
+		if !behind {
+			absent = open
+		}
 	}
-	if i < 0 {
-		return ""
+	if len(absent) == 0 {
+		return "", behind
 	}
 	u, rel, o := safeText(user), safeText(b.relation), safeText(object)
-	var side string
-	switch c := kids[i]; {
-	case c.ComputedUserset != nil:
-		side = safeText(c.ComputedUserset.Relation)
-	case c.TupleToUserset != nil:
-		side = safeText(c.TupleToUserset.ComputedUserset.Relation + " from " + c.TupleToUserset.Tupleset.Relation)
-	default:
-		return u + " does not meet one side of the rule for " + rel + " on " + o + ": " + safeText(def) + "."
+	var sides []string
+	for _, i := range absent {
+		side := sideName(kids[i])
+		if kids[i].This != nil {
+			side = "a " + rel + " tuple"
+		}
+		if side == "" {
+			part := "the rule"
+			if len(absent) == 1 {
+				part = "one side of the rule"
+			}
+			return u + " does not meet " + part + " for " + rel + " on " + o + ": " + safeText(def) + ".", false
+		}
+		sides = append(sides, side)
 	}
-	return u + " does not have " + side + " on " + o + ", and " + rel + " needs it: " + safeText(def) + "."
+	switch last := len(sides) - 1; last {
+	case 0:
+		return u + " does not have " + sides[0] + " on " + o + ", and " + rel + " needs it: " + safeText(def) + ".", false
+	case 1:
+		return u + " has neither " + sides[0] + " nor " + sides[1] + " on " + o + ". " + rel + " needs both.", false
+	default:
+		return u + " has none of " + strings.Join(sides[:last], ", ") + " and " + sides[last] + " on " + o + ". " +
+			rel + " needs all of them.", false
+	}
 }
 
 // blockers holds the relations of object that take away from some relation of

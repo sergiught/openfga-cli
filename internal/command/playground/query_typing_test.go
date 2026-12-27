@@ -250,7 +250,7 @@ func onButton(t *testing.T, m Model, id, tab string) (Model, []string) {
 }
 
 const (
-	whyID  = "do:action:Why: show the resolution"
+	whyID  = "do:action:Why it was answered this way"
 	saveID = "do:action:Save as assertion"
 )
 

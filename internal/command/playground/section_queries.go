@@ -78,8 +78,13 @@ func (m Model) queryLayout() (body string, formTop int) {
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
 		head := m.resHeader()
-		_, h := m.sh.MainSize()
-		return head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resView()), -1
+		w, h := m.sh.MainSize()
+		gap := strings.Repeat("\n", resGap(h))
+		// The answer takes the blank row, so the tree keeps all of its own.
+		if line := m.noneLine(w); line != "" && gap != "" {
+			gap = line + "\n"
+		}
+		return head + "\n" + gap + hit.Area("scroll:res", m.resView()), -1
 	}
 
 	// Every query mode is a tab of one strip; `tab` cycles between them while no
@@ -321,7 +326,7 @@ const runAction = "Run the query"
 
 // whyAction and saveAction are what can be done with a check's answer.
 const (
-	whyAction  = "Why: show the resolution"
+	whyAction  = "Why it was answered this way"
 	saveAction = "Save as assertion"
 )
 
@@ -350,7 +355,7 @@ func queryActions() []action {
 		{help: [2]string{"↑↓ pgup/pgdn home/end", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},
 		{help: [2]string{"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, when: func(m Model) bool { return queryForm(m) && len(m.graph.Types) > 0 }},
 		formRows("ctrl+w", "why, while editing"),
-		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why it was answered this way"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
 		{key: "t", label: "write tuple", name: writeAction, title: "Write tuple", words: "add allow fix grant", help: [2]string{"t", "write the tuple that would allow a denied check"}, run: Model.writeOffered, when: func(m Model) bool { return queryForm(m) && m.offeredTuple() != nil }},
 		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the check as an assertion: opens a form with the answer filled in"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
@@ -364,8 +369,8 @@ func queryActions() []action {
 		{key: "m", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"[ ]  m", "previous / next query mode (not while editing)"}, panelKey: true, when: queryFormWithStore},
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "scroll"}, when: func(m Model) bool { return treeOpen(m) && (graphTall(m.resVP) || graphWide(m.resVP)) }},
 		{key: "w", label: "close", name: "Close the tree", quiet: true, help: [2]string{"w", "close the tree"}, run: onAnswer("w"), when: treeOpen},
-		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
-		{key: "p", label: "full tree", name: "Show the full tree", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
+		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resDenied() && !m.resPathOnly }},
+		{key: "p", label: "full tree", name: "Show the full tree", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resDenied() && m.resPathOnly }},
 		{key: "esc", label: "close", help: [2]string{"esc", "close the tree"}, when: treeOpen},
 	}
 }
@@ -491,7 +496,9 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		case "w":
 			m.closeRes()
 		case "p":
-			m.setResPathOnly(!m.resPathOnly)
+			if !m.resDenied() {
+				m.setResPathOnly(!m.resPathOnly)
+			}
 		case "left", "h":
 			m.resVP.ScrollLeft(4)
 		case "right", "l":

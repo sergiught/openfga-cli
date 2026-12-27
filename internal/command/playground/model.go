@@ -1348,21 +1348,20 @@ func (m *Model) refreshResVP() {
 	// vals carry the query the resolution ran for: [user, relation, object].
 	user, relation, object := m.result.vals[0], m.result.vals[1], m.result.vals[2]
 	if p := m.result.path; p != nil {
-		fga.AddChain(m.resTree, p.chain())
+		fga.AddChain(m.resTree, p.chain(user))
 	}
 	tree := m.resTree
 	if m.resPathOnly {
 		tree = fga.GrantedPath(tree)
 	}
-	none := "no granting path: this relation doesn't resolve to the user"
-	// A search that stopped short, or an allowed check, can't say there is none.
+	// A denied check is never on the path view, so this says only why an allowed
+	// one has nothing to draw.
+	none := "no path to draw here"
 	switch p := m.result.path; {
 	case p != nil && p.tooBig:
 		none = notFoundWords()
 	case m.resCut:
 		none = "not every branch was checked"
-	case m.result.ok:
-		none = "no path to draw here"
 	}
 	body := lipgloss.Wrap(style.Faint.Render(none), m.resVP.Width(), "")
 	m.resFocus = [2]int{}

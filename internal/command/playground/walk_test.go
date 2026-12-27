@@ -148,7 +148,9 @@ func walkStates(t *testing.T) map[string]walkState {
 			m.qform.SetValues(longQuestion[:])
 			m = withAnswer(m, queryResultMsg{vals: longQuestion, ok: true, ms: 14, path: &longPath})
 			m = press(t, m, "w")
-			return feed(t, m, resolutionMsg{storeID: m.storeID, modelID: m.modelID, gen: m.resGen, root: node(0, users("user:anne"), users("team:eng#member"))})
+			root := node(0, users("user:anne"), users("team:eng#member"))
+			root.NotDenied = true // as the reply to an allowed check says
+			return feed(t, m, resolutionMsg{storeID: m.storeID, modelID: m.modelID, gen: m.resGen, root: root})
 		}),
 		"history picker": on(walkData, secQuery, func(t *testing.T, m Model) Model {
 			m = answered(m, "list-objects", [3]string{"user:anne", "viewer", "document"}, queryCtx{}, "document:a").(Model)

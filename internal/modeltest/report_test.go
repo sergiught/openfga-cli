@@ -172,7 +172,7 @@ func TestJUnitFailureMessageUsesExplain(t *testing.T) {
 						Got:      false,
 						Passed:   false,
 						Explain: &Explain{
-							NearestMiss: "a tuple (user:anne, owner, document:1) would grant it",
+							NearestMiss: "This tuple would allow it: user:anne owner document:1",
 						},
 					},
 				},
@@ -194,7 +194,7 @@ func TestJUnitFailureMessageUsesExplain(t *testing.T) {
 	if failure == nil {
 		t.Fatal("want a <failure> element on the failing assertion")
 	}
-	want := "a tuple (user:anne, owner, document:1) would grant it"
+	want := "This tuple would allow it: user:anne owner document:1"
 	if !strings.Contains(failure.Message, want) {
 		t.Fatalf("want failure message to contain %q, got %q", want, failure.Message)
 	}
