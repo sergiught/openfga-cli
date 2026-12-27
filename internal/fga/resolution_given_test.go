@@ -88,3 +88,28 @@ func TestMarkGrantedReadsADirectBoxFromTheTuplesUnderAnAnd(t *testing.T) {
 	assert.True(t, root.Children[0].Granted, "the tuple is there")
 	assert.False(t, root.Children[1].Granted, "paid is what is missing")
 }
+
+// The check of the whole relation says no for a group that is itself taken
+// away, and that says nothing about the first side of the "but not".
+func TestMarkGrantedDoesNotJudgeAGroupThatIsTakenAway(t *testing.T) {
+	const ref = "document:roadmap#viewer"
+	for name, banned := range map[string]bool{"banned": true, "not banned": false} {
+		root := &ResNode{Name: ref, Op: ResExclusion, Children: []*ResNode{
+			{Name: ref, Users: []string{"team:a#member"}},
+			{Name: ref, Computed: "document:roadmap#banned"},
+		}}
+		check := func(_, rel, _ string) bool { return rel == "member" || rel == "banned" && banned }
+		// The group's tuple has a condition, and the check of the group says no.
+		missed := 0
+		link := func(_, _, _ string, part bool) bool {
+			if part {
+				missed++
+			}
+			return false
+		}
+		granted := MarkGranted(root, "user:anne", GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }})
+		assert.False(t, granted, name)
+		assert.Equal(t, banned, root.Children[1].Granted, name)
+		assert.Equal(t, banned, root.Children[0].Unchecked, name)
+	}
+}

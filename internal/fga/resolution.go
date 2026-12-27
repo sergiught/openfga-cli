@@ -235,11 +235,13 @@ func markGranted(root *ResNode, user string, r GrantResolver, part bool) bool {
 		}
 	case ResExclusion:
 		base, sub := false, false
-		if len(root.Children) > 0 {
-			base = markGranted(root.Children[0], user, r, part)
-		}
 		if len(root.Children) > 1 {
 			sub = markGranted(root.Children[1], user, r, true)
+		}
+		// Where the second side takes it away, a no for the whole relation
+		// does not judge the first.
+		if len(root.Children) > 0 {
+			base = markGranted(root.Children[0], user, r, part || sub)
 		}
 		root.Granted = base && !sub
 	}
