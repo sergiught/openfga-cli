@@ -90,6 +90,7 @@ type Shell struct {
 	dialogWide              bool        // the dialog spans the terminal instead of half of it
 	dialogButtons           []widget.Button
 	toast                   string
+	toastByList             bool   // it stands left of a panel beside the list
 	message                 string // on the status row, in place of the toast
 
 	navGlide      float64 // fractional bar row; -1 = at the active item
@@ -248,6 +249,10 @@ func (s *Shell) SetStatus(st Status) { s.status = st }
 // SetToast sets (or clears, when empty) the bottom-right toast slot.
 func (s *Shell) SetToast(view string) { s.toast = view }
 
+// SetToastClearOfPanel stands the toast under the list, left of a panel beside
+// it, so that it does not cover what the panel says.
+func (s *Shell) SetToastClearOfPanel(on bool) { s.toastByList = on }
+
 // SetMessage sets (or clears, when empty) a one-row message at the right end of
 // the status row. It takes the place of the toast.
 func (s *Shell) SetMessage(line string) { s.message = line }
@@ -330,6 +335,10 @@ func (s *Shell) View() string {
 	if s.toast != "" && s.message == "" {
 		tw, th := lipgloss.Width(s.toast), lipgloss.Height(s.toast)
 		tx := max(s.width-tw-2, 0)
+		if s.toastByList && s.panel != nil && s.SideBySide() {
+			list, _ := s.ListSize()
+			tx = max(s.sideWidth()+s.startMargin()+list-tw, 0)
+		}
 		ty := max(s.height-th-bottomRows, 0)
 		if s.toastIn < 1 {
 			tx += int((1 - max(s.toastIn, 0)) * float64(tw+2))

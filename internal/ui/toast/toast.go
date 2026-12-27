@@ -98,6 +98,11 @@ func (m *Model) Light(key string, keys ...string) {
 	}
 }
 
+// Has reports whether a toast with key is showing.
+func (m Model) Has(key string) bool {
+	return slices.ContainsFunc(m.items, func(t entry) bool { return t.key == key })
+}
+
 // Drop removes the live toast with key, if any.
 func (m *Model) Drop(key string) {
 	if key == "" {

@@ -97,7 +97,7 @@ func TestStatusRowLeavesAddToItsButton(t *testing.T) {
 // status row does.
 func TestFirstMessageShowsItsKeys(t *testing.T) {
 	m := hinted(t, 141, 38, SandboxOptions{}, storesCalled("a", "b", "c"))
-	assert.Equal(t, "Sandbox with 3 sample stores. Press 3 to see the model, 6 to ask a question, ? for help.", chipWords(t, m))
+	assert.Equal(t, firstMessage, chipWords(t, m))
 	on, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Primary).Render("x"), "x")
 	chip := m.toasts.View()
 	for _, key := range []string{"3", "6", "?"} {

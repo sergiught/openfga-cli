@@ -144,6 +144,8 @@ func (m Model) viewString() string {
 		m.sh.SetDialog("", "")
 	}
 	m.sh.SetToast(m.toasts.View())
+	// The first message stays until a key, so it must not lie on the panel's text.
+	m.sh.SetToastClearOfPanel(m.toasts.Has(hintToast))
 	m.sh.SetMessage(m.toasts.Line())
 	m.sh.SetToastMotion(m.clock.Progress("toast"))
 	if m.clock.Moving("nav") {
