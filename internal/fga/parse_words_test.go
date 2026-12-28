@@ -1,9 +1,11 @@
 package fga
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	transformer "github.com/openfga/language/pkg/go/transformer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -143,5 +145,17 @@ func TestATypeOfAnotherModuleIsSaidPlainly(t *testing.T) {
 	want := `Type "folder" is not declared here. The editor reads this module file alone.`
 	if len(got) != 1 || got[0].Msg != want || got[0].Line != 5 || got[0].Word != len("folder") {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// The parser cuts a line at " #" inside a quoted text too, so such a model does
+// not load and the editor must say so.
+func TestModelDiagnosticsReadAHashInQuotesAsTheParserDoes(t *testing.T) {
+	const model = "model\n  schema 1.1\ntype user\ntype document\n  relations\n    define viewer: [user with tagged]\ncondition tagged(tag: string) {\n  tag == %q\n}\n"
+	for text, loads := range map[string]bool{"#important": true, " #important": false} {
+		dsl := fmt.Sprintf(model, text)
+		_, err := transformer.TransformDSLToProto(dsl)
+		require.Equal(t, loads, err == nil, "%q: %v", text, err)
+		require.Equal(t, loads, len(ModelDiagnostics(dsl)) == 0, "%q", text)
 	}
 }

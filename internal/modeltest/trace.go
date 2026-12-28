@@ -206,27 +206,29 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 		}
 		return byUser, err
 	}
-	// certain judges the tuple subject -> object#relation alone, which no Check
-	// of the whole relation can: it holds, it does not, or (known false) there is
-	// no telling.
-	certain := func(subject, relation, object string) (holds, known bool) {
-		var cond *openfgav1.RelationshipCondition
+	// condition is the one on the tuple subject -> object#relation, if any.
+	condition := func(subject, relation, object string) (cond *openfgav1.RelationshipCondition, known bool) {
 		// A tuple sent with the request replaces the stored one.
 		sent := slices.IndexFunc(r.ContextualTuples, func(t *openfgav1.TupleKey) bool {
 			return t.GetUser() == subject && t.GetRelation() == relation && t.GetObject() == object
 		})
 		if sent >= 0 {
-			cond = r.ContextualTuples[sent].GetCondition()
-		} else {
-			byUser, err := conditions(object, relation)
-			if err != nil {
-				recordErr(fmt.Errorf("read conditions %s#%s: %w", object, relation, err))
-				return false, false
-			}
-			cond = byUser[subject]
+			return r.ContextualTuples[sent].GetCondition(), true
 		}
-		if cond.GetName() == "" {
-			return true, true
+		byUser, err := conditions(object, relation)
+		if err != nil {
+			recordErr(fmt.Errorf("read conditions %s#%s: %w", object, relation, err))
+			return nil, false
+		}
+		return byUser[subject], true
+	}
+	// certain judges the tuple subject -> object#relation alone, which no Check
+	// of the whole relation can: it holds, it does not, or (known false) there is
+	// no telling.
+	certain := func(subject, relation, object string) (holds, known bool) {
+		cond, known := condition(subject, relation, object)
+		if !known || cond.GetName() == "" {
+			return known, known
 		}
 		return cache.conditionHolds(ctx, lm, cond, r.Context)
 	}
@@ -245,18 +247,18 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	}
 	fga.MarkGranted(root, r.User, resolver)
 
-	// condFor reports the ABAC condition name(s) on the direct tuple(s) of entries
-	// (the user, the public wildcard for its type) to object#relation, so coverage
-	// can credit the specific condition branch exercised.
-	condFor := func(object, relation string, entries []string) []string {
-		byUser, err := conditions(object, relation)
-		if err != nil {
-			recordErr(fmt.Errorf("read conditions %s#%s: %w", object, relation, err))
-		}
+	// condFor reports the ABAC condition name(s) on the direct tuple(s) that make
+	// the user a member of object#relation — reading both the literal user and the
+	// public wildcard for its type — whose outcome is held, so coverage can credit
+	// the specific condition branch exercised.
+	condFor := func(object, relation string, held bool) []string {
 		var names []string
-		for _, u := range entries {
-			if name := byUser[u].GetName(); name != "" {
-				names = append(names, name)
+		for _, u := range []string{r.User, idType(r.User) + ":*"} {
+			cond, _ := condition(u, relation, object)
+			if name := cond.GetName(); name != "" {
+				if holds, known := certain(u, relation, object); known && holds == held {
+					names = append(names, name)
+				}
 			}
 		}
 		return names
@@ -269,7 +271,8 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	search := newUsersetSearch(r, resolver, expand, ask, read, certain)
 	followUsersets(root, verdict && follow, bounded || search.short, search)
 	traceErr = failed
-	tree := toExplainNode(root, r.User, condFor)
+	linked := func(subject, relation, object string) bool { return resolver.Link(subject, relation, object, false) }
+	tree := toExplainNode(root, r.User, linked, condFor)
 	if traceErr != nil {
 		return nil, traceErr
 	}
@@ -515,8 +518,9 @@ func protoTreeToMap(tree *openfgav1.UsersetTree) (map[string]any, error) {
 // toExplainNode converts a resolved fga.ResNode tree into an ExplainNode tree.
 // user is the queried subject, used to mark direct-member leaves (see
 // ExplainNode.DirectMember) so coverage can distinguish a condition denial
-// from a plain no-tuple denial.
-func toExplainNode(n *fga.ResNode, user string, condFor func(object, relation string, entries []string) []string) *ExplainNode {
+// from a plain no-tuple denial. linked judges a parent link: below one that does
+// not hold, condFor is not asked for conditions.
+func toExplainNode(n *fga.ResNode, user string, linked func(subject, relation, object string) bool, condFor func(object, relation string, held bool) []string) *ExplainNode {
 	if n == nil {
 		return nil
 	}
@@ -529,18 +533,18 @@ func toExplainNode(n *fga.ResNode, user string, condFor func(object, relation st
 		Reason:       nodeReason(n),
 		DirectMember: directMember,
 	}
-	if directMember {
+	if directMember && condFor != nil {
 		if obj, relation, ok := strings.Cut(n.Name, "#"); ok {
-			entries := []string{user, idType(user) + ":*"}
-			if n.Granted {
-				// Only the entry that grants had its condition hold.
-				entries = slices.DeleteFunc(entries, func(e string) bool { return e != n.Via })
-			}
-			node.Conditions = condFor(obj, relation, entries)
+			node.Conditions = condFor(obj, relation, n.Granted)
 		}
 	}
+	from, tupleset, _ := strings.Cut(n.TTUFrom, "#")
 	for _, c := range n.Children {
-		node.Children = append(node.Children, toExplainNode(c, user, condFor))
+		below := condFor
+		if parent, _, ok := strings.Cut(c.Name, "#"); ok && n.TTUFrom != "" && !linked(parent, tupleset, from) {
+			below = nil // No condition there decided anything.
+		}
+		node.Children = append(node.Children, toExplainNode(c, user, linked, below))
 	}
 	// A grant through a userset goes on to the user (see followUsersets). These
 	// nodes carry no Rel, so coverage does not see them.

@@ -523,12 +523,15 @@ func (r *router) prefix(path [][2]int, to [2]int) [][2]int {
 
 // withoutLoops is the way with what lies between two visits of a cell left out.
 func withoutLoops(path [][2]int) [][2]int {
-	var out [][2]int
-	for _, p := range path {
-		if i := slices.Index(out, p); i >= 0 {
-			out = out[:i]
-		}
-		out = append(out, p)
+	last := make(map[[2]int]int, len(path))
+	for i, p := range path {
+		last[p] = i
+	}
+	out := make([][2]int, 0, len(path))
+	// What follows the last visit cannot come back before it.
+	for i := 0; i < len(path); i++ {
+		i = last[path[i]]
+		out = append(out, path[i])
 	}
 	return out
 }

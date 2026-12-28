@@ -121,3 +121,57 @@ condition in_hours(hour: int) {
 		})
 	}
 }
+
+// A condition is covered only where it decided something, and only by the outcome
+// it had.
+func TestAConditionIsCoveredByItsOwnOutcomeOnly(t *testing.T) {
+	at := func(tuple func() *openfgav1.TupleKey, hour float64) *openfgav1.TupleKey {
+		k := inHours(tuple())
+		k.Condition.Context = &structpb.Struct{Fields: map[string]*structpb.Value{"hour": structpb.NewNumberValue(hour)}}
+		return k
+	}
+	const head = "model\n  schema 1.1\n\ntype user\n\n"
+	const folder = head + `type folder
+  relations
+    define viewer: [user with in_hours]
+
+type document
+  relations
+    define parent: [folder, folder with in_hours]
+    define viewer: viewer from parent
+`
+	const both = head + `type document
+  relations
+    define editor: [user]
+    define viewer: [user with in_hours] and editor
+`
+	const tail = "\ncondition in_hours(hour: int) {\n  hour > 8 && hour < 18\n}\n"
+	parent := func() *openfgav1.TupleKey { return tk("folder:x", "parent", "document:1") }
+	viewer := func() *openfgav1.TupleKey { return tk("user:anne", "viewer", "folder:x") }
+	for name, tc := range map[string]struct {
+		model, rel          string
+		tuples              []*openfgav1.TupleKey
+		condTrue, condFalse bool
+	}{
+		"parent link fails, tuple holds": {folder, "folder#viewer", []*openfgav1.TupleKey{at(parent, 20), at(viewer, 10)}, false, false},
+		"parent link fails, tuple fails": {folder, "folder#viewer", []*openfgav1.TupleKey{at(parent, 20), at(viewer, 20)}, false, false},
+		"parent link holds, tuple holds": {folder, "folder#viewer", []*openfgav1.TupleKey{at(parent, 10), at(viewer, 10)}, true, false},
+		"plain parent, tuple fails":      {folder, "folder#viewer", []*openfgav1.TupleKey{parent(), at(viewer, 20)}, false, true},
+		"parameter missing": {
+			both, "document#viewer", []*openfgav1.TupleKey{inHours(tk("user:anne", "viewer", "document:1"))}, false, false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exp, _, _, _, _ := traceModel(t, tc.model+tail, CheckReq{User: "user:anne", Relation: "viewer", Object: "document:1"}, tc.tuples...)
+			seen := map[string]*relOutcome{}
+			resolvedRelations(exp, seen)
+			out := seen[tc.rel]
+			if out == nil {
+				out = &relOutcome{}
+			}
+			if out.condTrue["in_hours"] != tc.condTrue || out.condFalse["in_hours"] != tc.condFalse {
+				t.Errorf("condition seen true %v, false %v, want %v, %v", out.condTrue, out.condFalse, tc.condTrue, tc.condFalse)
+			}
+		})
+	}
+}

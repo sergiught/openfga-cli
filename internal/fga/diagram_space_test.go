@@ -64,3 +64,17 @@ func TestNoLineIsLeftOutOfACrowdedModel(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutLoopsLeavesOutWhatLiesBetweenTwoVisits(t *testing.T) {
+	cells := func(names string) (out [][2]int) {
+		for _, r := range names {
+			out = append(out, [2]int{int(r), 0})
+		}
+		return out
+	}
+	for path, want := range map[string]string{
+		"": "", "abc": "abc", "abcbd": "abd", "abcad": "ad", "abcbdbe": "abe", "abcdbecf": "abecf", "abcdcbe": "abe",
+	} {
+		require.Equal(t, fmt.Sprint(cells(want)), fmt.Sprint(withoutLoops(cells(path))), path)
+	}
+}
