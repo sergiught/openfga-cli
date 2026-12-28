@@ -58,6 +58,20 @@ are your data.
 
 ---
 
+## Retries and URLs
+
+A request the server turns away with `429`, or one that never reached it, is
+sent again by itself. After a server error or a cut connection only reads are:
+a write may already have arrived, so check before you run it again. A request
+that runs into `--timeout` is not sent again.
+
+In an API URL or an OAuth token URL, write an `@` in the path or the query as
+`%40`. A raw one is refused when it could be the end of a password. In a password written inside a URL
+(`https://user:password@host`), write `/`, `?`, `#`, `@` and spaces as `%2F`,
+`%3F`, `%23`, `%40` and `%20`.
+
+---
+
 ## Searching the OpenFGA docs
 
 `ofga docs` searches and reads the OpenFGA documentation from the terminal. It needs no profile, store or API URL. Queries are sent to openfga.dev.

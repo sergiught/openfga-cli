@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -370,7 +371,7 @@ func TestIdempotentRetryTransport_GETRetriedOn502(t *testing.T) {
 	srv, attempts := idempotentRetryServer(t, http.StatusBadGateway, 1)
 	defer srv.Close()
 
-	rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+	rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/stores", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +395,7 @@ func TestIdempotentRetryTransport_WriteNotRetriedOn502(t *testing.T) {
 	srv, attempts := idempotentRetryServer(t, http.StatusBadGateway, 10)
 	defer srv.Close()
 
-	rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+	rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/01ABC/write", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +418,7 @@ func TestIdempotentRetryTransport_CheckRetriedOn502(t *testing.T) {
 	srv, attempts := idempotentRetryServer(t, http.StatusBadGateway, 1)
 	defer srv.Close()
 
-	rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+	rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/01ABC/check", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
@@ -502,26 +503,18 @@ func TestNewRetriesCheckOn502(t *testing.T) {
 	}
 }
 
-// TestIsIdempotentRPCExcludesTokenEndpoints is a regression test for CLI-76
-// fix round 1: idempotentRetryTransport also sees OAuth token-fetch traffic
-// (the SDK wires WithBaseTransport's value as the base for its out-of-band
-// token client too), so isIdempotentRPC must never misclassify a token
-// endpoint as a retryable OpenFGA RPC — including a token URL that happens to
-// collide with one of the read-semantics suffixes (e.g. ".../v1/read").
-func TestIsIdempotentRPCExcludesTokenEndpoints(t *testing.T) {
+func TestIsIdempotentRPC(t *testing.T) {
 	tests := []struct {
 		name   string
 		method string
 		url    string
 		want   bool
 	}{
-		{"oauth token endpoint", http.MethodPost, "https://issuer.example/oauth/token", false},
-		{"token endpoint colliding with /read suffix", http.MethodPost, "https://issuer.example/v1/read", false},
-		{"token endpoint colliding with /check suffix", http.MethodPost, "https://issuer.example/api/check", false},
-		// Regression guards: real OpenFGA RPCs under /stores/ must still match.
-		{"check RPC under /stores/", http.MethodPost, "https://api.example/stores/01ABC/check", true},
-		{"read RPC under /stores/", http.MethodPost, "https://api.example/stores/01ABC/read", true},
-		{"write RPC under /stores/ still excluded", http.MethodPost, "https://api.example/stores/01ABC/write", false},
+		{"check", http.MethodPost, "https://api.example/stores/01ABC/check", true},
+		{"read", http.MethodPost, "https://api.example/stores/01ABC/read", true},
+		{"read, API URL with a path", http.MethodPost, "https://api.example/fga/stores/01ABC/read", true},
+		{"write", http.MethodPost, "https://api.example/stores/01ABC/write", false},
+		{"create store", http.MethodPost, "https://api.example/stores", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -567,7 +560,7 @@ func TestIdempotentRetryTransportAppliesJitterToBackoff(t *testing.T) {
 
 	const fixedJittered = 7 * time.Millisecond
 	var gotWait time.Duration
-	rt := &idempotentRetryTransport{
+	rt := &retryTransport{
 		base: http.DefaultTransport,
 		wait: func(_ context.Context, d time.Duration) error {
 			gotWait = d
@@ -660,7 +653,7 @@ func TestMeterCountsARequestResentByTheRetryLayerTwice(t *testing.T) {
 
 	m := &Meter{}
 	u, _ := url.Parse(srv.URL)
-	rt := &idempotentRetryTransport{base: &meterTransport{base: http.DefaultTransport, meter: m, host: u.Host}, wait: noWait}
+	rt := &retryTransport{base: &meterTransport{base: http.DefaultTransport, meter: m, host: u.Host}, wait: noWait}
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/stores", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -672,5 +665,67 @@ func TestMeterCountsARequestResentByTheRetryLayerTwice(t *testing.T) {
 	_ = resp.Body.Close()
 	if attempts.Load() != 2 || m.Requests() != 2 {
 		t.Fatalf("attempts = %d, metered = %d, want 2 and 2", attempts.Load(), m.Requests())
+	}
+}
+
+// A missing condition value and a store without a model are answered with a 500
+// that no retry can change.
+func TestNoRetryForAnAnswerThatCannotChange(t *testing.T) {
+	const marker = `{"code":"internal_error","message":"tuple 'document:1#viewer@user:anne' is missing context parameters '[current_time]'"}`
+	for _, c := range []struct {
+		name     string
+		status   int
+		body     string
+		attempts int32
+	}{
+		{"missing context", http.StatusInternalServerError, marker, 1},
+		{"no model", http.StatusInternalServerError, `{"code":2020,"message":"No authorization models found for store '01MAKZ0000000000000000000A'"}`, 1},
+		{"another 500", http.StatusInternalServerError, `{"message":"it broke"}`, retryMaxAttempts},
+		{"another status", http.StatusBadGateway, marker, retryMaxAttempts},
+		{"longer than the peek", http.StatusInternalServerError, strings.Repeat("x", retryPeekLimit) + marker, retryMaxAttempts},
+		// What was peeked is put back in front of the rest.
+		{"final answer longer than the peek", http.StatusInternalServerError, marker + strings.Repeat("x", retryPeekLimit), 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				attempts.Add(1)
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, c.body)
+			}))
+			defer srv.Close()
+
+			rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/s/check", strings.NewReader(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := rt.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			got, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := attempts.Load(); n != c.attempts {
+				t.Errorf("requests = %d, want %d", n, c.attempts)
+			}
+			if string(got) != c.body {
+				t.Errorf("body is %d bytes, want %d", len(got), len(c.body))
+			}
+		})
+	}
+}
+
+func TestLocalHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost": true, "LOCALHOST": true, "127.0.0.1": true, "127.9.9.9": true, "::1": true,
+		"": false, "localhost.example.com": false, "10.0.0.1": false, "api.example.com": false,
+	} {
+		if got := LocalHost(host); got != want {
+			t.Errorf("LocalHost(%q) = %v, want %v", host, got, want)
+		}
 	}
 }

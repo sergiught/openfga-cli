@@ -694,7 +694,7 @@ func failedTuplesIn(t *testing.T, path string) []tupleInput {
 
 // TestBulkWriteUnreachableServerExitsNetwork covers the scripting contract
 // documented in the guide: an unreachable server is exit code 4, not 1, and the
-// multi-line "cannot reach" hint is printed once rather than once per tuple.
+// multi-line "could not reach" hint is printed once rather than once per tuple.
 // The remaining tuples are not attempted — the server will not be up by the
 // next chunk — but are still accounted for as failures.
 func TestBulkWriteUnreachableServerExitsNetwork(t *testing.T) {
@@ -718,7 +718,7 @@ func TestBulkWriteUnreachableServerExitsNetwork(t *testing.T) {
 	if !strings.Contains(errOut.String(), "wrote 0, failed 4 of 4") {
 		t.Errorf("every tuple must be accounted for, got %q", errOut.String())
 	}
-	if n := strings.Count(errOut.String(), "cannot reach the OpenFGA server"); n != 1 {
+	if n := strings.Count(errOut.String(), "could not reach the OpenFGA server"); n != 1 {
 		t.Errorf("the network hint appeared %d times, want exactly 1: %q", n, errOut.String())
 	}
 	if n := strings.Count(errOut.String(), "not attempted"); n != 3 {

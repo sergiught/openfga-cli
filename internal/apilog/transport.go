@@ -1,6 +1,7 @@
 package apilog
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,7 +59,7 @@ func redactBody(b []byte) []byte {
 }
 
 // Transport returns an http.RoundTripper that records each attempt into rec.
-// It sits beneath the SDK's auth/retry chain (installed via WithBaseTransport),
+// It sits beneath the SDK's auth chain (installed via WithBaseTransport),
 // so it sees the fully-decorated request and the raw response, and re-wraps both
 // body streams so the SDK's own reads are never disturbed.
 //
@@ -90,10 +91,14 @@ type roundTripper struct {
 	rec               Sink
 	apiHost           string
 	configuredHeaders []string
+}
 
-	mu      sync.Mutex
-	lastURL string
-	attempt int
+type attemptKey struct{}
+
+// WithAttempt says which attempt of its call a request sent with ctx is, counted
+// from 1. Only the layer that sends a request again knows.
+func WithAttempt(ctx context.Context, n int) context.Context {
+	return context.WithValue(ctx, attemptKey{}, n)
 }
 
 func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -106,6 +111,10 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		Method:     req.Method,
 		URL:        RedactURL(req.URL),
 		ReqHeaders: redactHeaders(req.Header, rt.configuredHeaders),
+		Attempt:    1,
+	}
+	if n, ok := req.Context().Value(attemptKey{}).(int); ok {
+		e.Attempt = n
 	}
 	var reqCapture *bodyCapture
 	if req.Body != nil {
@@ -116,7 +125,6 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := rt.base.RoundTrip(req)
 	e.Elapsed = time.Since(start)
-	e.Attempt = rt.nextAttempt(e.URL)
 	if reqCapture != nil {
 		e.ReqBody = reqCapture.body()
 	}
@@ -154,7 +162,10 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// bodyCapture has a lock because net/http may still be reading a request's body
+// when the answer is in.
 type bodyCapture struct {
+	mu    sync.Mutex
 	data  []byte
 	total int64
 }
@@ -164,6 +175,8 @@ func newBodyCapture() *bodyCapture {
 }
 
 func (c *bodyCapture) add(p []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.total += int64(len(p))
 	remaining := maxBodyBytes - len(c.data)
 	if remaining > 0 {
@@ -172,6 +185,8 @@ func (c *bodyCapture) add(p []byte) {
 }
 
 func (c *bodyCapture) body() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	out := redactBody(append([]byte(nil), c.data...))
 	if c.total > maxBodyBytes {
 		out = append(out, []byte(fmt.Sprintf("\n… [truncated, %d bytes total]", c.total))...)
@@ -210,20 +225,6 @@ func (r *recordingBody) Close() error {
 	err := r.ReadCloser.Close()
 	r.once.Do(r.finish)
 	return err
-}
-
-// nextAttempt returns 1 for a fresh URL and increments for consecutive
-// RoundTrips of the same URL, so back-to-back SDK retries roll up as attempts.
-func (rt *roundTripper) nextAttempt(url string) int {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if url == rt.lastURL {
-		rt.attempt++
-	} else {
-		rt.lastURL = url
-		rt.attempt = 1
-	}
-	return rt.attempt
 }
 
 // redactHeaders clones h and masks credentials and session material commonly

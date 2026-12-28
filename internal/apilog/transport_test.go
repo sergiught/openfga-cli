@@ -1,12 +1,14 @@
 package apilog
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -299,6 +301,24 @@ func TestRedactHeadersMasksCredentialsAndCookies(t *testing.T) {
 	}
 }
 
+// The same call made again is a new one, whatever came of the one before it.
+func TestAttemptIsWhatTheRetryLayerSays(t *testing.T) {
+	rec := NewRecorder(4)
+	rt := Transport(&stubRT{err: errors.New("connection reset")}, rec, "https://api.example", nil)
+	ctx := context.Background()
+	for _, ctx := range []context.Context{ctx, ctx, WithAttempt(ctx, 2)} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example/stores", nil)
+		if _, err := rt.RoundTrip(req); err == nil { //nolint:bodyclose // the stub returns no response
+			t.Fatal("want the stub's error")
+		}
+	}
+	for i, want := range []int{1, 1, 2} {
+		if got := rec.Snapshot()[i].Attempt; got != want {
+			t.Errorf("call %d: attempt = %d, want %d", i, got, want)
+		}
+	}
+}
+
 func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
 	for _, name := range []string{"apikey", "api_key", "key", "secret", "password", "signature", "sig", "code"} {
 		u, err := url.Parse("https://api.example/stores?" + name + "=s3cret&page_size=1&continuation_token=abc")
@@ -308,4 +328,32 @@ func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
 		assert.Contains(t, got, "page_size=1", name)
 		assert.Contains(t, got, "continuation_token=abc", name)
 	}
+}
+
+// earlyAnswer answers before it has read the request's body, and goes on
+// reading it, as net/http does when a server answers early.
+type earlyAnswer struct{ read chan struct{} }
+
+func (e earlyAnswer) RoundTrip(req *http.Request) (*http.Response, error) {
+	go func() {
+		defer close(e.read)
+		_, _ = io.Copy(io.Discard, iotest.OneByteReader(req.Body))
+	}()
+	return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody}, nil
+}
+
+// Meaningful under -race.
+func TestTransport_BodyStillBeingReadWhenTheAnswerIsIn(t *testing.T) {
+	base := earlyAnswer{read: make(chan struct{})}
+	rt := Transport(base, NewRecorder(4), "http://api.test", nil)
+	req, err := http.NewRequest(http.MethodPost, "http://api.test/stores", strings.NewReader(strings.Repeat("x", 4096)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	<-base.read
 }
