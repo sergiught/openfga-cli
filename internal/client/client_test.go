@@ -503,26 +503,18 @@ func TestNewRetriesCheckOn502(t *testing.T) {
 	}
 }
 
-// TestIsIdempotentRPCExcludesTokenEndpoints is a regression test for CLI-76
-// fix round 1: retryTransport also sees OAuth token-fetch traffic
-// (the SDK wires WithBaseTransport's value as the base for its out-of-band
-// token client too), so isIdempotentRPC must never misclassify a token
-// endpoint as a retryable OpenFGA RPC — including a token URL that happens to
-// collide with one of the read-semantics suffixes (e.g. ".../v1/read").
-func TestIsIdempotentRPCExcludesTokenEndpoints(t *testing.T) {
+func TestIsIdempotentRPC(t *testing.T) {
 	tests := []struct {
 		name   string
 		method string
 		url    string
 		want   bool
 	}{
-		{"oauth token endpoint", http.MethodPost, "https://issuer.example/oauth/token", false},
-		{"token endpoint colliding with /read suffix", http.MethodPost, "https://issuer.example/v1/read", false},
-		{"token endpoint colliding with /check suffix", http.MethodPost, "https://issuer.example/api/check", false},
-		// Regression guards: real OpenFGA RPCs under /stores/ must still match.
-		{"check RPC under /stores/", http.MethodPost, "https://api.example/stores/01ABC/check", true},
-		{"read RPC under /stores/", http.MethodPost, "https://api.example/stores/01ABC/read", true},
-		{"write RPC under /stores/ still excluded", http.MethodPost, "https://api.example/stores/01ABC/write", false},
+		{"check", http.MethodPost, "https://api.example/stores/01ABC/check", true},
+		{"read", http.MethodPost, "https://api.example/stores/01ABC/read", true},
+		{"read, API URL with a path", http.MethodPost, "https://api.example/fga/stores/01ABC/read", true},
+		{"write", http.MethodPost, "https://api.example/stores/01ABC/write", false},
+		{"create store", http.MethodPost, "https://api.example/stores", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

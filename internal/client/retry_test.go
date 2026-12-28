@@ -3,11 +3,13 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -224,80 +226,91 @@ func TestCancelEndsTheRetryWait(t *testing.T) {
 	}
 }
 
-// Token requests share the base transport: one attempt, and the request is
-// handed on as it came, body unread.
-func TestTokenRequestsAreLeftAlone(t *testing.T) {
-	for name, answer := range map[string]func() (*http.Response, error){
-		"429": func() (*http.Response, error) {
-			return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
-		},
-		"EOF": func() (*http.Response, error) { return nil, io.EOF },
-		"refused dial": func() (*http.Response, error) {
-			return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			req, err := http.NewRequest(http.MethodPost, "https://issuer.example/oauth/token", io.NopCloser(strings.NewReader("grant_type=client_credentials")))
+// tokenAnswer is an issuer's answer with a token that is good for lifetime.
+func tokenAnswer(w http.ResponseWriter, token string, lifetime int) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":%d}`, token, lifetime)
+}
+
+// A call that is sent again asks for its token again: the one it had may have
+// expired during the wait.
+func TestARetryRefreshesAnExpiredToken(t *testing.T) {
+	for _, method := range []string{config.AuthClientCredentials, config.AuthPrivateKeyJWT} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel() // each waits out a real Retry-After
+			var tokens atomic.Int32
+			issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				// oauth2 takes a token for expired 10 seconds early.
+				tokenAnswer(w, fmt.Sprintf("t%d", tokens.Add(1)), 11)
+			}))
+			defer issuer.Close()
+			var sent []string
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent = append(sent, r.Header.Get("Authorization"))
+				if len(sent) == 1 {
+					w.Header().Set("Retry-After", "2")
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				_, _ = io.WriteString(w, `{}`)
+			}))
+			defer api.Close()
+			cl, err := New(config.Resolved{APIURL: api.URL, Auth: config.Auth{Method: method, TokenURL: issuer.URL, ClientID: "id", ClientSecret: "s", PrivateKey: genTestRSAKeyPEM(t), SigningMethod: "RS256"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			body, calls := req.Body, 0
-			rt := &retryTransport{wait: noWait, base: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-				calls++
-				if r != req || r.Body != body {
-					t.Error("the request was copied or its body buffered")
-				}
-				return answer()
-			})}
-			resp, _ := rt.RoundTrip(req)
-			if resp != nil {
-				_ = resp.Body.Close()
+			if _, err := cl.Stores.Get(context.Background(), retryStore); err != nil {
+				t.Fatal(err)
 			}
-			if calls != 1 {
-				t.Errorf("attempts = %d, want 1", calls)
+			if want := []string{"Bearer t1", "Bearer t2"}; !slices.Equal(sent, want) {
+				t.Errorf("sent %q, want %q", sent, want)
 			}
 		})
 	}
 }
 
-// A token request is sent again only when nothing of it was sent: a signed
-// client assertion may be good for one use.
-func TestATokenRequestIsSentAgainOnlyAfterAFailedDial(t *testing.T) {
+// What went wrong with the token request decides whether the call is made
+// again. Each time, a new assertion is signed: one may be good for one use.
+func TestACallWhoseTokenRequestFailed(t *testing.T) {
 	pem := genTestRSAKeyPEM(t)
 	for _, c := range []struct {
-		name    string
-		refused int // dials of the token endpoint that fail first
-		step    string
-		ok      bool
+		name   string
+		refuse error // what the first two token requests fail with, unsent
+		step   string
+		write  bool
+		tokens int32
+		ok     bool
 	}{
-		{"refused twice", 2, "", true},
-		{"cut", 0, "cut", false},
-		{"429", 0, "429", false},
-		{"502", 0, "502", false},
+		{name: "refused twice", refuse: &net.OpError{Op: "dial", Err: errors.New("connection refused")}, write: true, tokens: 1, ok: true},
+		{name: "read, cut", step: "cut", tokens: 2, ok: true},
+		{name: "write, cut", step: "cut", write: true, tokens: 1},
+		{name: "429", step: "429", tokens: 1},
+		{name: "502", step: "502", tokens: 1},
+		{name: "unknown certificate", refuse: errors.New("x509: certificate signed by unknown authority")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var tokens atomic.Int32
+			assertions := map[string]bool{}
 			issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if c.step != "" {
-					scriptHandler(&tokens, c.step, c.step, c.step).ServeHTTP(w, r)
-					return
-				}
-				tokens.Add(1)
 				if err := r.ParseForm(); err != nil || r.PostForm.Get("client_assertion") == "" {
 					t.Errorf("the token request arrived without its body: %v", err)
 				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{"access_token":"a","token_type":"Bearer","expires_in":60}`)
+				assertions[r.PostForm.Get("client_assertion")] = true
+				if c.step != "" && tokens.Load() == 0 {
+					scriptHandler(&tokens, c.step).ServeHTTP(w, r)
+					return
+				}
+				tokens.Add(1)
+				tokenAnswer(w, "a", 60)
 			}))
 			defer issuer.Close()
 			api, _ := scriptServer(t)
 
-			dials := 0
+			tries := 0
 			base := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 				if r.URL.Host == strings.TrimPrefix(issuer.URL, "http://") {
-					if dials++; dials <= c.refused {
-						return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+					if tries++; tries <= 2 && c.refuse != nil {
+						return nil, c.refuse
 					}
 				}
 				return http.DefaultTransport.RoundTrip(r)
@@ -306,16 +319,23 @@ func TestATokenRequestIsSentAgainOnlyAfterAFailedDial(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cl, err := openfga.NewClient(api.URL, auth, openfga.WithoutRetry(), openfga.WithBaseTransport(&retryTransport{base: base, wait: noWait}))
+			inner, err := openfga.NewClient(api.URL, auth, openfga.WithoutRetry(), openfga.WithBaseTransport(base))
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = cl.Stores.Get(context.Background(), retryStore)
+			path := "/check"
+			if c.write {
+				path = "/write"
+			}
+			_, err = post(t, context.Background(), &retryTransport{base: inner.Transport(), wait: noWait}, api.URL+"/stores/s"+path)
 			if (err == nil) != c.ok {
 				t.Errorf("error = %v, want success %v", err, c.ok)
 			}
-			if n := tokens.Load(); n != 1 {
-				t.Errorf("token requests received = %d, want 1", n)
+			if n := tokens.Load(); n != c.tokens || len(assertions) != int(n) {
+				t.Errorf("token requests received = %d with %d assertions, want %d of each", n, len(assertions), c.tokens)
+			}
+			if c.refuse != nil && !c.ok && tries != 1 {
+				t.Errorf("token requests made = %d, want 1", tries)
 			}
 		})
 	}
@@ -355,21 +375,31 @@ func TestTheLogNumbersEveryAttempt(t *testing.T) {
 	}
 }
 
-// --timeout is how long the user waits for a server that hangs, not a third of it.
+// --timeout is how long the user waits for a server that hangs, not a third of
+// it, also when it hangs in the middle of an answer that would be asked again.
 func TestATimedOutRequestIsSentOnce(t *testing.T) {
-	var arrived atomic.Int32
-	hang := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		arrived.Add(1)
-		<-hang
-	}))
-	defer srv.Close()
-	defer close(hang)
-	rt := &retryTransport{wait: noWait, base: baseTransport(50 * time.Millisecond)}
-	if _, err := post(t, context.Background(), rt, srv.URL+"/stores/s/check"); err == nil {
-		t.Error("want an error")
-	}
-	if n := arrived.Load(); n != 1 {
-		t.Errorf("requests = %d, want 1", n)
+	for _, status := range []int{0, http.StatusInternalServerError, http.StatusBadGateway, http.StatusTooManyRequests} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var arrived atomic.Int32
+			hang := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				arrived.Add(1)
+				if status != 0 {
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"code":`)
+					w.(http.Flusher).Flush()
+				}
+				<-hang
+			}))
+			defer srv.Close()
+			defer close(hang)
+			rt := &retryTransport{wait: noWait, base: baseTransport(50 * time.Millisecond)}
+			if _, err := post(t, context.Background(), rt, srv.URL+"/stores/s/check"); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("error = %v, want the timeout", err)
+			}
+			if n := arrived.Load(); n != 1 {
+				t.Errorf("requests = %d, want 1", n)
+			}
+		})
 	}
 }

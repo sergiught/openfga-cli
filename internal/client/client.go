@@ -195,9 +195,8 @@ var idempotentRetryStatus = map[int]bool{
 //   - a failed dial: every API request, since nothing was sent.
 //   - 5xx and other network errors: only what isIdempotentRPC names.
 //
-// It is below the SDK's auth layer, and token requests pass through it too.
-// Those are sent again after a failed dial only, since a signed client
-// assertion may be good for one use.
+// It is around the SDK's auth layer, so each attempt gets a token that is still
+// good. A token request that fails is a failed attempt at the API request.
 type retryTransport struct {
 	base http.RoundTripper
 	// wait is injectable for tests; nil uses the real timer/select wait.
@@ -208,13 +207,8 @@ type retryTransport struct {
 }
 
 // RoundTrip sends an API request up to retryMaxAttempts times in all, whatever
-// the mix of failures. A token request without GetBody goes out once, as it
-// came: its body is not kept here.
+// the mix of failures.
 func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	token := isTokenRequest(req)
-	if token && req.GetBody == nil {
-		return t.base.RoundTrip(req)
-	}
 	getBody, err := replayableBody(req)
 	if err != nil {
 		return nil, err
@@ -250,8 +244,6 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				return resp, err
 			}
 			d = jitterFn(retryBackoff(attempt))
-		case token:
-			return resp, nil
 		case resp.StatusCode == http.StatusTooManyRequests:
 			// The server refused the request, so a write is safe to repeat.
 			if d = min(retryAfter(resp), retryMaxWait); d <= 0 {
@@ -264,8 +256,11 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if err == nil {
 			// Drain and close the discarded response before retrying.
-			_, _ = io.Copy(io.Discard, resp.Body)
+			_, derr := io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
+			if outOfTime(derr) {
+				return nil, derr
+			}
 		}
 		if werr := waitFn(req.Context(), d); werr != nil {
 			return nil, werr
@@ -276,25 +271,31 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // mayResend reports whether a request that got no answer may be sent again. A
 // dial that failed sent nothing. Anything later may have reached the server, so
-// only a read goes out again. A canceled request never does, nor one that used
-// up its timeout: that is how long the user agreed to wait.
+// only a read goes out again.
 func mayResend(req *http.Request, err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if outOfTime(err) {
 		return false
+	}
+	// A token request's error is in one of these, which is a net.Error whatever
+	// it holds, a certificate that is not trusted included.
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
 	}
 	var op *net.OpError
 	if errors.As(err, &op) && op.Op == "dial" {
 		return true
 	}
 	var netErr net.Error
-	return !isTokenRequest(req) && isIdempotentRPC(req) && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return isIdempotentRPC(req) && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.As(err, &netErr))
 }
 
-// isTokenRequest tells an OAuth token request, a posted form, from an API
-// request, which is JSON or has no body.
-func isTokenRequest(req *http.Request) bool {
-	return strings.HasPrefix(req.Header.Get("Content-Type"), "application/x-www-form-urlencoded")
+// outOfTime reports a request that was canceled or used up its timeout, also in
+// the middle of the answer. It never goes out again: the timeout is how long the
+// user agreed to wait.
+func outOfTime(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // retryAfter is the server's Retry-After, in seconds or as a date; 0 if it has
@@ -319,31 +320,35 @@ var finalAnswers = [][]byte{
 }
 
 // answerCannotChange reports a 500 that is not worth repeating. What is read to
-// find out is put back for the caller.
+// find out is put back for the caller, an error included.
 func answerCannotChange(resp *http.Response) bool {
 	if resp.StatusCode != http.StatusInternalServerError {
 		return false
 	}
-	head, _ := io.ReadAll(io.LimitReader(resp.Body, retryPeekLimit))
+	head, err := io.ReadAll(io.LimitReader(resp.Body, retryPeekLimit))
+	rest := io.Reader(resp.Body)
+	if err != nil {
+		rest = failedReader{err}
+	}
 	resp.Body = struct {
 		io.Reader
 		io.Closer
-	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	}{io.MultiReader(bytes.NewReader(head), rest), resp.Body}
 	return slices.ContainsFunc(finalAnswers, func(said []byte) bool { return bytes.Contains(head, said) })
 }
 
+// failedReader repeats the error of a read, which a body need not do itself.
+type failedReader struct{ err error }
+
+func (r failedReader) Read([]byte) (int, error) { return 0, r.err }
+
 // isIdempotentRPC reports whether req may be sent again when it may have
-// reached the server: a GET or HEAD, or a POST that only reads. The /stores/
-// segment keeps out a token URL that ends like one of these.
+// reached the server: a GET or HEAD, or a POST that only reads.
 func isIdempotentRPC(req *http.Request) bool {
 	switch req.Method {
 	case http.MethodGet, http.MethodHead:
 		return true
 	case http.MethodPost:
-		// Contains, since the API URL may have a path of its own.
-		if !strings.Contains(req.URL.Path, "/stores/") {
-			return false
-		}
 		for _, suffix := range []string{"/check", "/expand", "/list-objects", "/list-users", "/batch-check", "/read"} {
 			if strings.HasSuffix(req.URL.Path, suffix) {
 				return true
@@ -464,7 +469,6 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if o.capture != nil {
 		base = apilog.Transport(base, o.capture, r.APIURL, headerNames(hdrs))
 	}
-	base = &retryTransport{base: base}
 
 	opts2 := []openfga.Option{
 		openfga.WithUserAgent("ofga-cli"),
@@ -515,7 +519,9 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 		// don't double-wrap them with an internal-sounding prefix.
 		return nil, err
 	}
-	return c, nil
+	// The same client again, with the retries around the transport it built.
+	return openfga.NewClient(r.APIURL, append(opts2,
+		openfga.WithHTTPClient(&http.Client{Transport: &retryTransport{base: c.Transport()}}))...)
 }
 
 // checkAddress refuses an address that a request's error would quote with its
