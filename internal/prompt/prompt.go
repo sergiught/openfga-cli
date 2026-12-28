@@ -209,6 +209,10 @@ func readSecret(r io.Reader) (string, error) {
 			}
 			return 0, err
 		}
+		// Here and not below, so that it also counts inside an escape sequence.
+		if buf[0] == 3 {
+			return 0, errInterrupted
+		}
 		return buf[0], nil
 	}
 	for {
@@ -219,8 +223,6 @@ func readSecret(r io.Reader) (string, error) {
 		switch {
 		case c == '\r' || c == '\n':
 			return string(out), nil
-		case c == 3:
-			return "", errInterrupted
 		case c == 4 && len(out) == 0:
 			return "", ErrAborted
 		case c == 0x7f || c == '\b':

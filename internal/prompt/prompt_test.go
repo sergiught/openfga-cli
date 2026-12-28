@@ -106,6 +106,8 @@ func TestReadSecret(t *testing.T) {
 		{"SS3 arrow skipped", "ab\x1bOBcd\r", "abcd", nil},
 		{"parameterised sequence skipped", "a\x1b[1;5Cb\r", "ab", nil},
 		{"ctrl+c cancels", "ab\x03", "", errInterrupted},
+		{"ctrl+c after esc cancels", "ab\x1b\x03\r", "", errInterrupted},
+		{"ctrl+c inside a sequence cancels", "ab\x1b[1;\x03A\r", "", errInterrupted},
 		{"lone esc keeps next byte", "a\x1bxb\r", "axb", nil},
 		{"ctrl+d on empty aborts", "\x04", "", ErrAborted},
 		{"ctrl+d after input ignored", "ab\x04\r", "ab", nil},

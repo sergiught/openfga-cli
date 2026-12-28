@@ -172,9 +172,9 @@ func main() {
 			// the CodeUsage classification rather than RanCommand.
 			code = clierr.CodeUsage
 			output.Hintf(root.ErrWriter(), "run '%s --help' for usage", cmd.CommandPath())
-		} else if !errors.Is(err, prompt.ErrAborted) && logger.GetLevel() > log.DebugLevel {
-			// A deliberate abort has nothing more to show under debug logging;
-			// only hint for
+		} else if !errors.Is(err, prompt.ErrAborted) && code != clierr.CodeCanceled && logger.GetLevel() > log.DebugLevel {
+			// A deliberate abort or cancel has nothing more to show under debug
+			// logging; only hint for
 			// genuine failures where extra detail could help.
 			output.Hintf(root.ErrWriter(), "run with -d/--debug for more detail")
 		}
