@@ -18,7 +18,7 @@ import (
 )
 
 // testsMsgs runs cmd (and the batches in it) and returns the badge results it
-// produced; timers such as the spinner's are dropped at the deadline.
+// produced; timers such as the spinner's are dropped.
 func testsMsgs(cmd tea.Cmd) []testsRunMsg {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
