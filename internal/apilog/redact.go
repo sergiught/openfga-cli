@@ -9,13 +9,14 @@ import (
 )
 
 var (
-	// querySegment is one "&"-separated piece of a query or a fragment. A quote belongs
-	// to it unless nothing but punctuation follows up to a space, "&", "#" or the end,
-	// which is how the quote closing a quoted URL looks.
-	querySegment = regexp.MustCompile(`([?&#])((?:[^&#\s"']|["'][.,:;!?)\]}'"]*[^&#\s"'.,:;!?)\]}])*)`)
+	// querySegment is one "&"-separated piece of a query or a fragment. Nothing else
+	// ends it: a second "#" or "?" may be part of a secret. A quote belongs to it
+	// unless nothing but punctuation follows up to a space, "&" or the end, which is
+	// how the quote closing a quoted URL looks.
+	querySegment = regexp.MustCompile(`[?&#](?:[^&\s"']|["'][.,:;!?)\]}'"]*[^&\s"'.,:;!?)\]}])*`)
 	// rawSegment is querySegment for a text that is a URL and nothing else, where
 	// spaces and quotes are part of a value.
-	rawSegment = regexp.MustCompile(`([?&#])([^&#]*)`)
+	rawSegment = regexp.MustCompile(`[?&#][^&]*`)
 	// quotedURL is an address in double quotes, as an error quotes one: a URL, or
 	// a text such as a path that has no space up to its "?" or "#".
 	quotedURL = regexp.MustCompile(`"(?:[A-Za-z][A-Za-z0-9+.-]*://|[^\s"\\]*[?#])(?:\\.|[^"\\])*"`)
@@ -33,8 +34,8 @@ var (
 // UnreadableUserinfo reports an address that may hold a password where none can
 // be told apart: it has an "@" and no "://", doesn't parse, or has the "@" after
 // the server, as "https://u:12/x@host" does, which reads with u:12 as the
-// server. An "@" in a query value behind a server with no port is data. Such an address is not to be quoted, and neither is its parse error,
-// which quotes it.
+// server. An "@" in a query value behind a server with no port is data. Such an
+// address is not to be quoted, and neither is its parse error, which quotes it.
 func UnreadableUserinfo(raw string) bool {
 	if !strings.Contains(raw, "@") {
 		return false
@@ -52,13 +53,13 @@ func UnreadableUserinfo(raw string) bool {
 			}
 		}
 	}
-	// Without a host, the "://" was not the one after a scheme.
+	// Without a scheme and a host, the "://" was one further on.
 	u, err := url.Parse(raw)
-	return err != nil || u.Host == ""
+	return err != nil || u.Scheme == "" || u.Host == ""
 }
 
 // MaskQuery hides the secrets among a URL's query values and leaves the rest of
-// the text as it was, unlike redactURL, which encodes the query again.
+// the text as it was.
 func MaskQuery(s string) string { return maskSegments(querySegment, s) }
 
 // MaskURL is MaskQuery for a text that is a URL and nothing else.
@@ -99,6 +100,10 @@ func maskSegment(before, seg string) string {
 			// The rest of the piece goes too: it may be part of the value.
 			return seg[:i+1+len(name)+1] + "******"
 		}
+		// An address that is itself a value, such as a "next" page, is encoded.
+		if decoded, err := url.QueryUnescape(value); err == nil && decoded != value && MaskURL(decoded) != decoded {
+			return seg[:i+1+len(name)+1] + "******"
+		}
 	}
 	return seg
 }
@@ -112,7 +117,7 @@ func inURL(text string) bool {
 // MaskUserinfo is u with its secret replaced by mask: the password, or, when
 // there is none or an empty one, the user, which is then a token.
 func MaskUserinfo(u *url.Userinfo, mask string) *url.Userinfo {
-	if password, _ := u.Password(); password != "" {
+	if password, _ := u.Password(); isPassword(password) {
 		return url.UserPassword(u.Username(), mask)
 	}
 	if u.Username() == "" {
@@ -120,6 +125,10 @@ func MaskUserinfo(u *url.Userinfo, mask string) *url.Userinfo {
 	}
 	return url.User(mask)
 }
+
+// isPassword reports whether password is one: net/http's errors show an empty
+// password as "***".
+func isPassword(password string) bool { return password != "" && password != "***" }
 
 // RedactText hides the passwords and secret query values of the URLs in s, such
 // as an error message that quotes the request.
@@ -129,7 +138,7 @@ func RedactText(s string) string {
 		if info == "" {
 			return m
 		}
-		if user, password, _ := strings.Cut(info, ":"); password != "" {
+		if user, password, _ := strings.Cut(info, ":"); isPassword(password) {
 			return "://" + user + ":xxxxx@"
 		}
 		return "://xxxxx@"

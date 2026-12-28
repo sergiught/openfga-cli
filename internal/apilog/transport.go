@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -105,7 +104,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	e := Entry{
 		Time:       time.Now(),
 		Method:     req.Method,
-		URL:        redactURL(req.URL),
+		URL:        RedactURL(req.URL),
 		ReqHeaders: redactHeaders(req.Header, rt.configuredHeaders),
 	}
 	var reqCapture *bodyCapture
@@ -257,31 +256,12 @@ func redactHeaders(h http.Header, configured []string) http.Header {
 	return c
 }
 
-func redactURL(u *url.URL) string {
+// RedactURL is u as text with its password and secret query values hidden.
+func RedactURL(u *url.URL) string {
 	if u == nil {
 		return ""
 	}
-	copy := *u
-	// url.URL.String() writes userinfo out in full, so an API URL configured
-	// with basic-auth credentials (http://user:pass@host) would otherwise print
-	// its password on every traced line.
-	// A user with no password is often a token, so it is masked whole.
-	if copy.User != nil {
-		copy.User = MaskUserinfo(copy.User, "******")
-	}
-	query := copy.Query()
-	for key := range query {
-		if slices.Contains(secretNames, strings.ToLower(key)) {
-			query.Set(key, "******")
-		}
-	}
-	copy.RawQuery = query.Encode()
-	// A redirect puts its token in the fragment. The query before it is already
-	// masked and encoded, so only the masked fragment is taken back.
-	s := copy.String()
-	if at := strings.IndexByte(s, '#'); at >= 0 {
-		masked := MaskURL(s)
-		s = s[:at] + masked[strings.IndexByte(masked, '#'):]
-	}
-	return s
+	masked := *u
+	masked.User = MaskUserinfo(u.User, "******")
+	return MaskURL(masked.String())
 }

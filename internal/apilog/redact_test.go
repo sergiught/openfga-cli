@@ -42,8 +42,8 @@ func TestRedactURLHidesAUserThatIsAToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := redactURL(u); strings.Contains(got, "tok") {
-		t.Fatalf("redactURL = %q", got)
+	if got := RedactURL(u); strings.Contains(got, "tok") {
+		t.Fatalf("RedactURL = %q", got)
 	}
 }
 
@@ -72,8 +72,8 @@ func TestRedactURLMatchesQueryNamesInAnyCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := redactURL(u); strings.Contains(got, "SEC") || !strings.Contains(got, "Page=2") {
-		t.Fatalf("redactURL = %q", got)
+	if got := RedactURL(u); strings.Contains(got, "SEC") || !strings.Contains(got, "Page=2") {
+		t.Fatalf("RedactURL = %q", got)
 	}
 }
 
@@ -114,33 +114,40 @@ func TestUnreadableUserinfoAllowsAnAtInAQueryValue(t *testing.T) {
 // Without a scheme in front, a "://" in the query leaves "admin:" to be read as
 // one, and the password as an opaque address.
 func TestUnreadableUserinfoSeesAnOpaqueAddress(t *testing.T) {
-	const raw = "admin:SEC@h:8080/path?next=https://example.com"
-	if !UnreadableUserinfo(raw) {
-		t.Fatalf("UnreadableUserinfo(%q) = false", raw)
+	for _, raw := range []string{
+		"admin:SEC@h:8080/path?next=https://example.com",
+		"//admin:SEC@h/path?next=https://example.com",
+	} {
+		if !UnreadableUserinfo(raw) {
+			t.Errorf("UnreadableUserinfo(%q) = false", raw)
+		}
 	}
 }
 
 // "TOKEN:@h" names a user that is a token, with an empty password.
 func TestAnEmptyPasswordDoesNotLeaveTheUser(t *testing.T) {
-	if got, want := RedactText(`Get "https://SEC:@h/x": EOF`), `Get "https://xxxxx@h/x": EOF`; got != want {
-		t.Errorf("RedactText = %q, want %q", got, want)
+	// net/http writes the empty password as "***".
+	for _, in := range []string{`Get "https://SEC:@h/x": EOF`, `Get "https://SEC:***@h/x": EOF`} {
+		if got, want := RedactText(in), `Get "https://xxxxx@h/x": EOF`; got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
+		}
 	}
 	u, err := url.Parse("https://SEC:@h/x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := redactURL(u); strings.Contains(got, "SEC") {
-		t.Errorf("redactURL = %q", got)
+	if got := RedactURL(u); strings.Contains(got, "SEC") {
+		t.Errorf("RedactURL = %q", got)
 	}
 }
 
 func TestRedactURLMasksTheFragment(t *testing.T) {
-	u, err := url.Parse("https://h/x?token=SEC1#access_token=SEC2&state=1")
+	u, err := url.Parse("https://h/x?page=2#access_token=SEC&state=1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := redactURL(u); strings.Contains(got, "SEC") || !strings.HasSuffix(got, "#access_token=******&state=1") {
-		t.Fatalf("redactURL = %q", got)
+	if got := RedactURL(u); strings.Contains(got, "SEC") || !strings.HasSuffix(got, "?page=2#access_token=******&state=1") {
+		t.Fatalf("RedactURL = %q", got)
 	}
 }
 
@@ -163,8 +170,8 @@ func TestRedactURLMasksAFragmentOfPunctuation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := redactURL(u); !strings.HasSuffix(got, "=******") {
-			t.Errorf("redactURL(%q) = %q", raw, got)
+		if got := RedactURL(u); !strings.HasSuffix(got, "=******") {
+			t.Errorf("RedactURL(%q) = %q", raw, got)
 		}
 	}
 }
@@ -182,6 +189,28 @@ func TestRedactTextStopsAtTheEndOfTheAddress(t *testing.T) {
 	} {
 		if got := RedactText(s); got != s {
 			t.Errorf("RedactText(%q) = %q, want it as it was", s, got)
+		}
+	}
+}
+
+// Only "&" ends a value: what follows a second "#" or "?" may still be secret,
+// and an address that is a value of its own may hold one.
+func TestASecretEndsOnlyAtTheNextParameter(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://h/cb#access_token=PRE#SEC":                        "https://h/cb#access_token=******",
+		"https://h/cb?token=PRE#SEC":                               "https://h/cb?token=******",
+		"https://h/cb?token=PRE?SEC&page=2":                        "https://h/cb?token=******&page=2",
+		"https://h/in?next=https%3A%2F%2Fa%2F%3Ftoken%3DSEC&p=2":   "https://h/in?next=******&p=2",
+		"https://h/in?next=https%3A%2F%2Fa%2F%3Fpage%3D2#section2": "https://h/in?next=https%3A%2F%2Fa%2F%3Fpage%3D2#section2",
+	} {
+		u, err := url.Parse(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, got := range map[string]string{"MaskURL": MaskURL(in), "RedactText": RedactText(in), "RedactURL": RedactURL(u)} {
+			if got != want {
+				t.Errorf("%s(%q) = %q, want %q", name, in, got, want)
+			}
 		}
 	}
 }

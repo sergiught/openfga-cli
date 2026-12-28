@@ -27,7 +27,7 @@ func TestAParameterNamedInASentenceIsLeftAlone(t *testing.T) {
 		"nothing after localhost:8080?key=":                 "nothing after localhost:8080?key=******",
 		"set &password=!!!!":                                "set &password=******",
 		"set &password=..........":                          "set &password=******",
-		"two: a=1&password=!@#$":                            "two: a=1&password=******#$",
+		"two: a=1&password=!@#$":                            "two: a=1&password=******",
 	} {
 		if got := RedactText(in); got != want {
 			t.Errorf("RedactText(%q) = %q, want %q", in, got, want)

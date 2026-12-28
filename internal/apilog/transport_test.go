@@ -238,12 +238,12 @@ func TestCaptureRedactsTruncatedAndEscapedSecrets(t *testing.T) {
 func TestRedactURLMasksSensitiveQueryValues(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet,
 		"https://api.example/stores?token=secret&continuation_token=safe", nil)
-	got := redactURL(req.URL)
-	if strings.Contains(got, "token=secret") || !strings.Contains(got, "token=%2A%2A%2A%2A%2A%2A") {
-		t.Fatalf("redactURL() = %q", got)
+	got := RedactURL(req.URL)
+	if strings.Contains(got, "token=secret") || !strings.Contains(got, "token=******") {
+		t.Fatalf("RedactURL() = %q", got)
 	}
 	if !strings.Contains(got, "continuation_token=safe") {
-		t.Fatalf("redactURL removed non-sensitive query: %q", got)
+		t.Fatalf("RedactURL removed non-sensitive query: %q", got)
 	}
 }
 
@@ -251,12 +251,12 @@ func TestRedactURLMasksSensitiveQueryValues(t *testing.T) {
 // password on every traced line.
 func TestRedactURLMasksUserinfoPassword(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "https://alice:s3cret@api.example/stores", nil)
-	got := redactURL(req.URL)
+	got := RedactURL(req.URL)
 	if strings.Contains(got, "s3cret") {
-		t.Fatalf("redactURL() = %q, want the password masked", got)
+		t.Fatalf("RedactURL() = %q, want the password masked", got)
 	}
 	if !strings.Contains(got, "alice") {
-		t.Errorf("redactURL() = %q, want the username kept for context", got)
+		t.Errorf("RedactURL() = %q, want the username kept for context", got)
 	}
 }
 
@@ -307,7 +307,7 @@ func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
 	for _, name := range []string{"apikey", "api_key", "key", "secret", "password", "signature", "sig", "code"} {
 		u, err := url.Parse("https://api.example/stores?" + name + "=s3cret&page_size=1&continuation_token=abc")
 		require.NoError(t, err)
-		got := redactURL(u)
+		got := RedactURL(u)
 		assert.NotContains(t, got, "s3cret", name)
 		assert.Contains(t, got, "page_size=1", name)
 		assert.Contains(t, got, "continuation_token=abc", name)
