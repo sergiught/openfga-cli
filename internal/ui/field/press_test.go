@@ -575,11 +575,24 @@ func TestASentenceInAnotherOrder(t *testing.T) {
 	assert.Equal(t, 30-4, f.fields[1].in.Width(), "the object is drawn last")
 	assert.Equal(t, 10-4, f.fields[2].in.Width(), "the relation is drawn second")
 
-	for _, want := range []int{2, 1} {
+	for i, want := range []int{2, 1} {
 		f.Update(enter)
 		assert.Equal(t, want, f.focus)
+		at, of := f.Position()
+		assert.Equal(t, []int{i + 2, 3}, []int{at, of})
 		assert.False(t, f.Completed())
 	}
 	f.Update(enter)
 	assert.True(t, f.Completed(), "enter on the field drawn last submits")
+}
+
+func TestAPressOnACompletionKeepsItsHiddenCharacter(t *testing.T) {
+	f := NewForm(NewSuggested("User", ""))
+	f.SetWidth(60)
+	f.SetName("f")
+	f.SetSuggestions(0, []string{"user:anne\u200b", "user:bob"})
+	f.Init()
+	_, ok := f.Press(hit.Hit{ID: "fill:f:0"})
+	assert.True(t, ok)
+	assert.Equal(t, "user:anne\u200b", f.Values()[0])
 }

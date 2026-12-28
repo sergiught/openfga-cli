@@ -66,6 +66,9 @@ func connStatus(t *TopBar, short bool) string {
 		words = " " + t.ConnLabel
 	}
 	if style.Active.Name == "mono" {
+		if t.Conn == ConnPending {
+			mark = icons.ASCII("○") // no amber to tell it from online
+		}
 		return lipgloss.NewStyle().Bold(true).Render(mark) + words
 	}
 	return lipgloss.NewStyle().Foreground(fg).Render(mark) + lipgloss.NewStyle().Foreground(style.Muted).Render(words)

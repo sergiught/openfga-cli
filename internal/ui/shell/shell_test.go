@@ -1323,6 +1323,18 @@ func TestTheConnectionColoursItsMarkPerState(t *testing.T) {
 	if styletest.ColourSGR.MatchString(got) || !strings.Contains(stripAnsi(got), "● connected") {
 		t.Errorf("mono connection must be plain text: %q", got)
 	}
+	// Without colour or words, the mark alone tells the states apart.
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	for _, mode := range []icons.Mode{icons.ModeUnicode, icons.ModeOff} {
+		icons.Apply(mode)
+		seen := map[string]bool{}
+		for _, st := range []ConnState{ConnOnline, ConnPending, ConnOffline} {
+			seen[connStatus(&TopBar{Conn: st}, true)] = true
+		}
+		if len(seen) != 3 {
+			t.Errorf("mono marks = %v, want one for each state", seen)
+		}
+	}
 }
 
 // The online dot breathes and never goes out.

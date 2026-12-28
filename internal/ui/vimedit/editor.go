@@ -332,11 +332,12 @@ func (e *Editor) InsertText(s string) {
 // pasteOver replaces the selection with s, as "p" does in Visual mode: what
 // was selected goes to the unnamed register.
 func (e *Editor) pasteOver(s string) {
-	if e.mode == VisualLine {
+	whole := e.mode == VisualLine
+	if whole {
 		// Whole lines go, so the last newline of s ends no extra line.
 		s = strings.TrimSuffix(s, "\n")
 	}
-	e.reg = register{text: s}
+	e.reg = register{text: s, linewise: whole}
 	e.visualPut()
 	e.cancel()
 	e.dot = dotRec{}

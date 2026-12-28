@@ -54,8 +54,8 @@ func (f *Form) Press(h hit.Hit) (tea.Cmd, bool) {
 	}
 	switch kind {
 	case "fill":
-		if c := f.Completions(); n < len(c) {
-			f.take(c[n])
+		if n < len(f.Completions()) {
+			f.take(f.fields[f.focus].matches()[n])
 			return nil, true
 		}
 	case "field":
@@ -282,7 +282,8 @@ func (f *Form) Dirty() bool {
 	return false
 }
 
-// Completions lists the candidates the focused field offers for what it holds.
+// Completions lists the candidates the focused field offers for what it holds,
+// as they are drawn.
 func (f *Form) Completions() []string {
 	if len(f.fields) == 0 {
 		return nil

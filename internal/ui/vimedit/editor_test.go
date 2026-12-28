@@ -1066,6 +1066,7 @@ func TestPasteOverASelectionReplacesIt(t *testing.T) {
 		{"ggVG", "new\ntext\n", "new\ntext", "one two\nthree"},
 		{"ggVG", "new", "new", "one two\nthree"},
 		{"ggV", "new\n", "new\nthree", "one two"},
+		{"ggV", "\n", "\nthree", "one two"}, // as in vim, an empty line
 		{"ggwve", "2", "one 2\nthree", "two"},
 		{"ggv$", "x\ny", "x\ny\nthree", "one two"},
 	} {

@@ -1231,15 +1231,15 @@ func (f *Form) Visible(i int) bool {
 	return f.visible[i]
 }
 
-// Position is the focused field's place among the visible ones, 1-based, and
-// how many fields are visible.
+// Position is the focused field's place among the visible ones as they are
+// drawn, 1-based, and how many fields are visible.
 func (f *Form) Position() (at, of int) {
 	for i := range f.fields {
 		if !f.Visible(i) {
 			continue
 		}
 		of++
-		if i <= f.focus {
+		if f.placeOf(i) <= f.placeOf(f.focus) {
 			at++
 		}
 	}
@@ -1736,16 +1736,12 @@ func (f *Form) countedView() string {
 		s := f.stack()
 		above, below = 0, 0
 		for i := range s.blocks {
-			fields := 1
-			if i == 0 && f.inRow(0) {
-				fields = len(f.shares)
-			}
 			switch input := s.starts[i] + s.labelRows[i]; {
 			case s.blocks[i] == nil:
 			case input < f.start:
-				above += fields
+				above++
 			case input >= f.start+f.height:
-				below += fields
+				below++
 			}
 		}
 		if min(above, 1)+min(below, 1) <= marks {

@@ -66,3 +66,17 @@ func TestTheWheelReachesBothEndsOfACountedForm(t *testing.T) {
 	assert.Equal(t, "One", labels[0])
 	assert.Zero(t, above)
 }
+
+func TestFieldsSideBySideAreCountedOnce(t *testing.T) {
+	f := NewForm(New("One", ""), New("Two", ""), New("Three", ""), New("Four", ""))
+	f.SetRow(1, 1)
+	f.SetWidth(40)
+	f.CountHidden()
+	f.SetHeight(4)
+	f.Init()
+	_, above, below := shown(strings.Split(ansi.Strip(f.View()), "\n"))
+	assert.Equal(t, []int{0, 2}, []int{above, below})
+	f.FocusIndex(3)
+	_, above, below = shown(strings.Split(ansi.Strip(f.View()), "\n"))
+	assert.Equal(t, []int{3, 0}, []int{above, below})
+}
