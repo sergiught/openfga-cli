@@ -38,8 +38,8 @@ func advise(m *Model) []Finding {
 		typ := td.GetType()
 		for rel, us := range td.GetRelations() {
 			wts := JSONWeights(w[typ+"#"+rel])
-			add := func(dst *[]Finding, id string, tier Tier, reason string) {
-				*dst = append(*dst, Finding{ID: id, Type: typ, Relation: rel, Reason: reason, Tier: tier, Weights: wts})
+			add := func(dst *[]Finding, id string, tier Tier, title, reason string) {
+				*dst = append(*dst, Finding{ID: id, Type: typ, Relation: rel, Title: "`" + rel + "` " + title, Reason: reason, Tier: tier, Weights: wts})
 			}
 			inf := hasInfinite(w[typ+"#"+rel]) || infinite[typ+"#"+rel]
 			// T1 is reported only where the relation's own definition leads
@@ -48,18 +48,18 @@ func advise(m *Model) []Finding {
 			ownRecursion := inf && introducesRecursion(m, deps, typ, rel, us)
 			switch {
 			case us.GetIntersection() != nil && inf && hasRecursiveOperand(m, deps, cyclic, typ, rel, us.GetIntersection().GetChild()):
-				add(&caller, "C1", TierCaller, "Recursive operand inside an intersection: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the intersection or cap depth in callers.")
+				add(&caller, "C1", TierCaller, "uses `and` on nested data.", "Recursive operand inside an intersection: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the intersection or cap depth in callers.")
 			case us.GetDifference() != nil && inf && hasRecursiveOperand(m, deps, cyclic, typ, rel, []*openfgav1.Userset{us.GetDifference().GetBase(), us.GetDifference().GetSubtract()}):
-				add(&caller, "C1", TierCaller, "Recursive operand inside an exclusion: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the exclusion or cap depth in callers.")
+				add(&caller, "C1", TierCaller, "uses `but not` on nested data.", "Recursive operand inside an exclusion: a Check may evaluate it fully, so a deep graph is expensive; keep the recursion out of the exclusion or cap depth in callers.")
 			}
 			if us.GetDifference() != nil {
-				add(&caller, "C2", TierCaller, "Exclusion present: the subtracted side is always evaluated, so a Check on this relation costs an extra datastore read, and an extra dispatch when the subtracted side is not a direct relation.")
+				add(&caller, "C2", TierCaller, "has a `but not`, which every Check reads too.", "Exclusion present: the subtracted side is always evaluated, so a Check on this relation costs an extra datastore read, and an extra dispatch when the subtracted side is not a direct relation.")
 			}
 			if ownRecursion {
-				add(&tuple, "T1", TierTuple, "Relation introduces recursion: each nesting level in the tuple data costs one more datastore read and one more dispatch; keep nesting shallow.")
+				add(&tuple, "T1", TierTuple, "is nested: each level of data makes a Check read more.", "Relation introduces recursion: each nesting level in the tuple data costs one more datastore read and one more dispatch; keep nesting shallow.")
 			}
 			if u := us.GetUnion(); u != nil && len(u.GetChild()) >= minWideUnion {
-				add(&tuple, "T2", TierTuple, fmt.Sprintf("Union with %d operands: each computed or tuple-to-userset operand is a separate dispatch; a Check that misses evaluates all of them. Consider consolidating roles.", len(u.GetChild())))
+				add(&tuple, "T2", TierTuple, "has many ways in, and a Check that finds none tries all of them.", fmt.Sprintf("Union with %d operands: each computed or tuple-to-userset operand is a separate dispatch; a Check that misses evaluates all of them. Consider consolidating roles.", len(u.GetChild())))
 			}
 		}
 	}

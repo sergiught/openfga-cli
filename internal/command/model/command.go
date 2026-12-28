@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/cmdmeta"
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/output"
 	"github.com/sergiught/openfga-cli/internal/readlimit"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -140,6 +141,7 @@ func (c *Command) writeCmd() *cobra.Command {
 // format or the .fga DSL. The format is chosen by file extension; extensionless
 // or stdin input is sniffed by its first non-space byte ('{' => JSON, else DSL).
 func modelInputToJSON(data []byte, path string) ([]byte, error) {
+	data = modeltest.TrimBOM(data)
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".json":
 		return data, nil

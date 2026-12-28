@@ -16,6 +16,9 @@ type Diagnostic struct {
 	Line int
 	Col  int
 	Msg  string
+	// Word is the length of the name a diagnostic is about, which starts at
+	// Col; 0 when it is about no single name.
+	Word int
 }
 
 // diagRe extracts positions from the library's error string, formatted as

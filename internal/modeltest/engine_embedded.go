@@ -6,6 +6,8 @@ import (
 	"math"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+	"github.com/openfga/openfga/pkg/gateway"
+	"github.com/openfga/openfga/pkg/logger"
 	"github.com/openfga/openfga/pkg/server"
 	"github.com/openfga/openfga/pkg/storage"
 	"github.com/openfga/openfga/pkg/storage/memory"
@@ -58,6 +60,8 @@ func buildEmbeddedEngine(ds storage.OpenFGADatastore, srvOpts []server.OpenFGASe
 	// after) still wins.
 	base := []server.OpenFGAServiceV1Option{
 		server.WithDatastore(ds),
+		// Carries the status a call asks for (201, 204) to the HTTP gateway.
+		server.WithTransport(gateway.NewRPCTransport(logger.NewNoopLogger())),
 		server.WithListObjectsMaxResults(defaultListMaxResults),
 		server.WithListUsersMaxResults(defaultListMaxResults),
 	}

@@ -116,14 +116,17 @@ func (c *Command) optimizeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if len(bytes.TrimSpace(data)) == 0 {
+			// The mark is read past, and put back only where the file itself is
+			// saved again.
+			text := modeltest.TrimBOM(data)
+			if len(bytes.TrimSpace(text)) == 0 {
 				if stdin {
 					return usageHint("pipe a model in, or pass a model file", errors.New("model from stdin is empty"))
 				}
 				return usageHint("pass a non-empty .fga or .json model file", fmt.Errorf("model file is empty: %s", path))
 			}
 			format := "dsl"
-			if isJSONModel(data) {
+			if isJSONModel(text) {
 				format = "json"
 			}
 			if write && format == "json" {
@@ -172,7 +175,7 @@ func (c *Command) optimizeCmd() *cobra.Command {
 				default:
 					// Diff the bytes the user has, so the preview applies to
 					// their file (comments, relation order and all).
-					before = string(data)
+					before = string(text)
 				}
 				reformats := (format == "dsl" && !stdin && before != normalizedBefore) || sameFile(outPath, path)
 				if reformats {
@@ -316,7 +319,11 @@ func (c *Command) optimizeCmd() *cobra.Command {
 			if dest == "" {
 				return nil
 			}
-			if err := writeFileAtomic(dest, out.Rewrite.DSL); err != nil {
+			rewritten := out.Rewrite.DSL
+			if len(text) < len(data) && sameFile(dest, path) {
+				rewritten = string(data[:len(data)-len(text)]) + rewritten
+			}
+			if err := writeFileAtomic(dest, rewritten); err != nil {
 				return err
 			}
 			output.Successf(cmd.ErrOrStderr(), "wrote rewritten model to %s", dest)
