@@ -83,7 +83,7 @@ exit code is unchanged. `--quiet` does not suppress it.
 | `network` | The server could not be reached | 4 |
 | `test_failed` | `model test`, `assertions test` or a coverage gate failed, or `model diff` found a breaking change (or a cost increase with `--fail-on-cost`) | 3 |
 | `partial_failure` | A bulk write/delete or `mappings apply` finished with some failures. When the server became unreachable partway, the code is `network` and the exit code 4 | 1 |
-| `canceled` | Interrupted by Ctrl-C or SIGTERM | 130 |
+| `canceled` | Interrupted by Ctrl-C, SIGTERM or SIGHUP | 130 |
 | `error` | Anything else, including a config file that will not load | 1 |
 
 ## Agent mode
