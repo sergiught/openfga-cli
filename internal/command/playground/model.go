@@ -164,6 +164,7 @@ type Model struct {
 	modelIsLatest bool // current model is the store's newest
 	profile       string
 	apiURL        string
+	profileURL    string // the profile's own address when we connected; see profileMoved
 
 	section section
 	focus   shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
@@ -486,9 +487,11 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 
 	profile := cli.Config.Active
 	apiURL := config.DefaultAPIURL
+	profileURL := ""
 	if r, err := cli.Resolve(); err == nil {
 		profile = r.Profile
 		apiURL = r.APIURL
+		profileURL = r.ProfileURL
 	}
 
 	m := Model{
@@ -507,6 +510,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		modelID:        modelID,
 		profile:        profile,
 		apiURL:         apiURL,
+		profileURL:     profileURL,
 		graphSpring:    graphSpring,
 		graphCache:     &fga.DiagramCache{},
 		loading:        true,
@@ -667,6 +671,8 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 				cli.Config.Set(active, p)
 				if err := cli.SaveConfig(); err != nil {
 					cli.Logger.Warn("failed to clear invalid pinned model id", "error", err)
+				} else if fresh, err := cli.Resolve(); err == nil {
+					r = fresh // the save may have taken in another program's changes
 				}
 			}
 		}
@@ -1462,6 +1468,9 @@ func (m *Model) persistStore() error {
 	if p.StoreID == m.storeID && p.ModelID == "" {
 		return nil
 	}
+	if m.profileMoved() {
+		return m.profileMovedErr()
+	}
 	prev := p
 	p.StoreID = m.storeID
 	p.ModelID = ""
@@ -1473,6 +1482,18 @@ func (m *Model) persistStore() error {
 		return err
 	}
 	return nil
+}
+
+// profileMoved reports that the profile has a new server address since we
+// connected, which a save takes over when another program changed it. The store
+// and model on screen are the old server's and mean nothing to the new one.
+func (m *Model) profileMoved() bool {
+	p, ok := m.cli.Config.Get(m.profile)
+	return ok && p.APIURL != m.profileURL
+}
+
+func (m *Model) profileMovedErr() error {
+	return fmt.Errorf("profile %q now belongs to another server; select it in Profiles to connect there", m.profile)
 }
 
 // persistModel records the loaded model id on the active profile and saves.
@@ -1492,6 +1513,9 @@ func (m *Model) persistModel() error {
 	}
 	if p.ModelID == m.modelID {
 		return nil
+	}
+	if m.profileMoved() {
+		return m.profileMovedErr()
 	}
 	prev := p
 	p.ModelID = m.modelID
@@ -1577,7 +1601,7 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		}
 		return m.switchToEphemeral()
 	}
-	if name == m.profile && name == m.cli.Config.Active {
+	if name == m.profile && name == m.cli.Config.Active && !m.profileMoved() {
 		m.status = "already on profile " + name
 		return nil
 	}
@@ -1662,6 +1686,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.client = cl
 	m.profile = r.Profile
 	m.apiURL = r.APIURL
+	m.profileURL = r.ProfileURL
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.storeID = r.StoreID

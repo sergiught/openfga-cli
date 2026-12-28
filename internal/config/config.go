@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -66,6 +67,11 @@ type Auth struct {
 	// stored in the OS keyring (config carries the sentinel). key_file remains
 	// the on-disk-path alternative.
 	PrivateKey string `toml:"private_key,omitempty" json:"-"` // secret; never serialized to JSON output
+
+	// SecretRevision is a random value renewed with every secret put into the
+	// keyring. The file looks the same before and after without it, and another
+	// program could not tell that the secret is a different one.
+	SecretRevision string `toml:"secret_revision,omitempty" json:"-"`
 }
 
 // Validate reports incomplete authentication settings before the SDK turns
@@ -189,7 +195,10 @@ type CredentialCleanup struct {
 type Resolved struct {
 	Profile string
 	APIURL  string
-	StoreID string
+	// ProfileURL is the profile's own address, which a flag or an environment
+	// variable may have replaced in APIURL.
+	ProfileURL string
+	StoreID    string
 	// StoreIDSource names the layer StoreID came from ("--store-id", an
 	// environment variable, or a profile), so an error about a bad value can
 	// point at the place that needs fixing rather than leaving the user to
@@ -634,6 +643,7 @@ func (c *Config) writeLocked() error {
 				profile: name, field: sf.name, original: original, old: old, hadOld: hadOld,
 			})
 			*sf.ptr = keyringSentinel
+			auth.SecretRevision = rand.Text()
 		}
 		p.Auth = auth
 		c.Profiles[name] = p
@@ -977,7 +987,8 @@ func (c *Config) Resolve(o Overrides) (Resolved, error) {
 	p, ok := c.Profiles[name]
 	if !ok {
 		err := c.noProfileErr(name)
-		if o.Profile == "" && name == c.Active && len(c.Profiles) > 0 {
+		picked := o.Profile != "" || firstEnv("OPENFGA_PROFILE", "FGA_PROFILE") != ""
+		if !picked && len(c.Profiles) > 0 {
 			err = fmt.Errorf("%w; pick one with `ofga profiles use <name>`", err)
 		}
 		return Resolved{}, err
@@ -986,6 +997,7 @@ func (c *Config) Resolve(o Overrides) (Resolved, error) {
 	r := Resolved{
 		Profile:       name,
 		APIURL:        p.APIURL,
+		ProfileURL:    p.APIURL,
 		StoreID:       p.StoreID,
 		StoreIDSource: fmt.Sprintf("profile %q", name),
 		ModelID:       p.ModelID,

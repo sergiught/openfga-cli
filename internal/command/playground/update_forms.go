@@ -320,6 +320,7 @@ func preserveProfileSecrets(next *config.Auth, previous config.Auth) {
 	if next.PrivateKey == "" && (next.KeyFile == "" || next.KeyFile == previous.KeyFile) {
 		next.PrivateKey = previous.PrivateKey
 	}
+	next.SecretRevision = previous.SecretRevision
 }
 
 func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {

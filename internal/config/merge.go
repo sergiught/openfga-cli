@@ -62,6 +62,16 @@ func decodeConfig(data []byte) (*Config, error) {
 	if cfg.Active == "" {
 		cfg.Active = "default"
 	}
+	// An empty list says the same as no list, and is written as none.
+	for name, p := range cfg.Profiles {
+		if len(p.Headers) == 0 {
+			p.Headers = nil
+		}
+		if len(p.Auth.Scopes) == 0 {
+			p.Auth.Scopes = nil
+		}
+		cfg.Profiles[name] = p
+	}
 	return cfg, nil
 }
 
@@ -108,8 +118,7 @@ func (c *Config) merged(current []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Ours as it would read back: an empty list is written like no list, and
-	// must not count as a change.
+	// Ours as it would read back, to compare like with like.
 	var written bytes.Buffer
 	if err := toml.NewEncoder(&written).Encode(c); err != nil {
 		return nil, fmt.Errorf("encode config: %w", err)
