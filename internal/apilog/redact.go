@@ -9,9 +9,10 @@ import (
 )
 
 var (
-	// querySegment is one "&"-separated piece of a query or a fragment. A "'" belongs to it
-	// only inside a word, so that the quote closing a quoted URL does not.
-	querySegment = regexp.MustCompile(`([?&#])((?:[^&#\s"']|'[A-Za-z0-9])*)`)
+	// querySegment is one "&"-separated piece of a query or a fragment. A quote belongs
+	// to it unless nothing but punctuation follows up to a space, "&", "#" or the end,
+	// which is how the quote closing a quoted URL looks.
+	querySegment = regexp.MustCompile(`([?&#])((?:[^&#\s"']|["'][.,:;!?)\]}'"]*[^&#\s"'.,:;!?)\]}])*)`)
 	// urlUserinfo takes all up to the last "@" of the authority, since a
 	// password may hold one. It ends at "|", a quote or a backslash: no address
 	// that parses has them there, and what follows is often somebody's name.

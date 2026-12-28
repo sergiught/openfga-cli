@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -269,15 +270,8 @@ func redactURL(u *url.URL) string {
 		copy.User = MaskUserinfo(copy.User, "******")
 	}
 	query := copy.Query()
-	for _, key := range sensitiveBodyFields {
-		if query.Has(key) {
-			query.Set(key, "******")
-		}
-	}
-	// Names masked in the query only: a body uses some of them for ordinary
-	// data, such as the "code" of an error response.
-	for _, key := range []string{"token", "api_key", "apikey", "key", "secret", "password", "signature", "sig", "code"} {
-		if query.Has(key) {
+	for key := range query {
+		if slices.Contains(secretNames, strings.ToLower(key)) {
 			query.Set(key, "******")
 		}
 	}

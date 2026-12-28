@@ -47,6 +47,36 @@ func TestRedactURLHidesAUserThatIsAToken(t *testing.T) {
 	}
 }
 
+func TestRedactTextHidesAValueThatHoldsAQuote(t *testing.T) {
+	for _, value := range []string{"ab'_SEC", "ab''SEC", "ab'.SEC", "ab'-'SEC", `ab"SEC`, `ab\"SEC`} {
+		in := `Post "https://h?client_secret=` + value + `": refused`
+		want := `Post "https://h?client_secret=******": refused`
+		if got := RedactText(in); got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// The quote that closes a quoted address stays.
+	for in, want := range map[string]string{
+		"see 'https://h?token=SEC'.":       "see 'https://h?token=******'.",
+		"(at 'https://h?token=SEC'), then": "(at 'https://h?token=******'), then",
+		`{"url":"https://h?token=SEC"}`:    `{"url":"https://h?token=******"}`,
+	} {
+		if got := RedactText(in); got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRedactURLMatchesQueryNamesInAnyCase(t *testing.T) {
+	u, err := url.Parse("https://h/x?apiKey=SEC1&API_KEY=SEC2&Client_Secret=SEC3&Page=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := redactURL(u); strings.Contains(got, "SEC") || !strings.Contains(got, "Page=2") {
+		t.Fatalf("redactURL = %q", got)
+	}
+}
+
 // An "@" further along is somebody's name, not the end of a password.
 func TestRedactTextStopsAtTheEndOfTheAddress(t *testing.T) {
 	for _, s := range []string{
