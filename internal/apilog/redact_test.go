@@ -144,6 +144,31 @@ func TestRedactURLMasksTheFragment(t *testing.T) {
 	}
 }
 
+// An error quotes a path, or an address with no scheme, as it does a full URL.
+func TestRedactTextHidesASpacedSecretInAQuotedPath(t *testing.T) {
+	for in, want := range map[string]string{
+		`parse "/bad%zz?client_secret=PRE SEC": invalid URL escape`: `parse "/bad%zz?client_secret=******": invalid URL escape`,
+		`Post "/token?client_secret=PRE SEC": unsupported protocol`: `Post "/token?client_secret=******": unsupported protocol`,
+		`Post "idp/token?client_secret=PRE SEC": refused`:           `Post "idp/token?client_secret=******": refused`,
+	} {
+		if got := RedactText(in); got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRedactURLMasksAFragmentOfPunctuation(t *testing.T) {
+	for _, raw := range []string{"https://h/#access_token=...", "https://h/#client_secret=AbCd'!?"} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := redactURL(u); !strings.HasSuffix(got, "=******") {
+			t.Errorf("redactURL(%q) = %q", raw, got)
+		}
+	}
+}
+
 // An "@" further along is somebody's name, not the end of a password.
 func TestRedactTextStopsAtTheEndOfTheAddress(t *testing.T) {
 	for _, s := range []string{

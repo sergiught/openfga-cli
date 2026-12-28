@@ -277,10 +277,11 @@ func redactURL(u *url.URL) string {
 	}
 	copy.RawQuery = query.Encode()
 	// A redirect puts its token in the fragment. The query before it is already
-	// masked and encoded, so only the fragment is read again.
+	// masked and encoded, so only the masked fragment is taken back.
 	s := copy.String()
 	if at := strings.IndexByte(s, '#'); at >= 0 {
-		s = s[:at] + MaskQuery(s[at:])
+		masked := MaskURL(s)
+		s = s[:at] + masked[strings.IndexByte(masked, '#'):]
 	}
 	return s
 }

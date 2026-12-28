@@ -16,8 +16,9 @@ var (
 	// rawSegment is querySegment for a text that is a URL and nothing else, where
 	// spaces and quotes are part of a value.
 	rawSegment = regexp.MustCompile(`([?&#])([^&#]*)`)
-	// quotedURL is a URL in double quotes, as an error quotes one.
-	quotedURL = regexp.MustCompile(`"[A-Za-z][A-Za-z0-9+.-]*://(?:\\.|[^"\\])*"`)
+	// quotedURL is an address in double quotes, as an error quotes one: a URL, or
+	// a text such as a path that has no space up to its "?" or "#".
+	quotedURL = regexp.MustCompile(`"(?:[A-Za-z][A-Za-z0-9+.-]*://|[^\s"\\]*[?#])(?:\\.|[^"\\])*"`)
 	// urlUserinfo takes all up to the last "@" of the authority, since a
 	// password may hold one. It ends at "|", a quote or a backslash: no address
 	// that parses has them there, and what follows is often somebody's name.
