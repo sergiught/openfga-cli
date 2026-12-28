@@ -185,7 +185,7 @@ func TestWizardKeepsTheLogoWhenNarrow(t *testing.T) {
 }
 
 func TestWizardLogoGivesWay(t *testing.T) {
-	configtest.Isolate(t)
+	t.Parallel()
 	mark := markRows()
 	for name, open := range map[string]func(*wizardModel){
 		"welcome": func(*wizardModel) {},
@@ -194,39 +194,42 @@ func TestWizardLogoGivesWay(t *testing.T) {
 			send(m, key("enter"))
 		},
 	} {
-		m := newTestWizard(&fakeProber{})
-		open(m)
 		for w := 44; w <= 120; w++ {
-			for h := 16; h <= 50; h++ {
-				size := fmt.Sprintf("%s %dx%d", name, w, h)
-				out := sized(m, w, h)
-				lines := strings.Split(out, "\n")
-				if len(lines) != h {
-					t.Fatalf("%s: frame is %d rows\n%s", size, len(lines), out)
-				}
-				for _, l := range lines {
-					if lipgloss.Width(l) != w {
-						t.Fatalf("%s: row %q is %d wide\n%s", size, l, lipgloss.Width(l), out)
+			t.Run(fmt.Sprintf("%s %d", name, w), func(t *testing.T) {
+				t.Parallel()
+				m := newTestWizard(&fakeProber{})
+				open(m)
+				for h := 16; h <= 50; h++ {
+					size := fmt.Sprintf("%s %dx%d", name, w, h)
+					out := sized(m, w, h)
+					lines := strings.Split(out, "\n")
+					if len(lines) != h {
+						t.Fatalf("%s: frame is %d rows\n%s", size, len(lines), out)
+					}
+					for _, l := range lines {
+						if lipgloss.Width(l) != w {
+							t.Fatalf("%s: row %q is %d wide\n%s", size, l, lipgloss.Width(l), out)
+						}
+					}
+					if !strings.Contains(out, "╰") || !strings.Contains(out, "esc") {
+						t.Fatalf("%s: card or footer clipped\n%s", size, out)
+					}
+					if strings.Contains(out, mark[0]) {
+						assertMark(t, size, out)
+					}
+					// The body is whole wherever the tightest header, a title row
+					// alone, leaves room for it: under 5 rows of card and footer.
+					body := m.stepBody(m.contentWidth()-2, 0)
+					if lipgloss.Height(body) > h-6 {
+						continue
+					}
+					for _, b := range strings.Split(ansi.Strip(body), "\n") {
+						if !strings.Contains(out, strings.TrimRight(b, " ")) {
+							t.Fatalf("%s: body row %q is missing\n%s", size, b, out)
+						}
 					}
 				}
-				if !strings.Contains(out, "╰") || !strings.Contains(out, "esc") {
-					t.Fatalf("%s: card or footer clipped\n%s", size, out)
-				}
-				if strings.Contains(out, mark[0]) {
-					assertMark(t, size, out)
-				}
-				// The body is whole wherever the tightest header, a title row
-				// alone, leaves room for it: under 5 rows of card and footer.
-				body := m.stepBody(m.contentWidth()-2, 0)
-				if lipgloss.Height(body) > h-6 {
-					continue
-				}
-				for _, b := range strings.Split(ansi.Strip(body), "\n") {
-					if !strings.Contains(out, strings.TrimRight(b, " ")) {
-						t.Fatalf("%s: body row %q is missing\n%s", size, b, out)
-					}
-				}
-			}
+			})
 		}
 	}
 }

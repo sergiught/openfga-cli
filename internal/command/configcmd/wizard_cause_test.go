@@ -41,6 +41,7 @@ func flat(m *wizardModel) string {
 }
 
 func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
+	t.Parallel()
 	closed := httptest.NewServer(nil)
 	closed.Close()
 	ok := answering(t, 200, `{"stores":[]}`)
@@ -78,6 +79,7 @@ func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 		"server fault": {answering(t, 500, `{"code":"internal","message":"boom"}`), config.Auth{}, []string{"✗ Couldn't connect", "500 boom"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel() // most of it is the wait before a request is sent again
 			m := probed(t, tc.url, tc.auth)
 			view := flat(m)
 			for _, want := range append(tc.wants, "Retry", "↵ retry", "finish setup") {
@@ -104,26 +106,31 @@ func TestWizardNamesAnAddressThatDoesNotResolve(t *testing.T) {
 }
 
 func TestWizardRetriesTheConnectionTest(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"r", "button"} {
-		m := probed(t, "http://127.0.0.1:1", config.Auth{})
-		var cmd tea.Cmd
-		if how == "r" {
-			_, cmd = m.Update(key("r"))
-		} else {
-			cmd = press(t, m, "key:r")
-		}
-		if m.probed || !strings.Contains(drawn(m), "Connecting to") {
-			t.Fatalf("%s did not test again:\n%s", how, drawn(m))
-		}
-		m.Update(reply(t, cmd))
-		if !strings.Contains(drawn(m), "Connection refused") {
-			t.Fatalf("after %s:\n%s", how, drawn(m))
-		}
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			m := probed(t, "http://127.0.0.1:1", config.Auth{})
+			var cmd tea.Cmd
+			if how == "r" {
+				_, cmd = m.Update(key("r"))
+			} else {
+				cmd = press(t, m, "key:r")
+			}
+			if m.probed || !strings.Contains(drawn(m), "Connecting to") {
+				t.Fatalf("did not test again:\n%s", drawn(m))
+			}
+			m.Update(reply(t, cmd))
+			if !strings.Contains(drawn(m), "Connection refused") {
+				t.Fatalf("not refused again:\n%s", drawn(m))
+			}
+		})
 	}
 }
 
 // The cause and the way on stay on the smallest card.
 func TestWizardFailedTestFitsTheSmallestTerminal(t *testing.T) {
+	t.Parallel()
 	m := probed(t, "http://127.0.0.1:1", config.Auth{})
 	m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
 	view := drawn(m)
