@@ -113,9 +113,9 @@ func TestTraceFollowsAGroupToTheUser(t *testing.T) {
 			[]string{"group:eng#member", "group:web#member", "user:*"}},
 		{"computed userset", 0, []*openfgav1.TupleKey{viaEng, tk("user:anne", "owner", "group:eng")},
 			[]string{"group:eng#member", "group:eng#owner", "user:anne"}},
-		// The condition holds, but "or owner" could have let her in.
+		// "or owner" could have let her in, but the condition itself holds.
 		{"conditional membership beside another way", 9, []*openfgav1.TupleKey{viaEng, inHours(tk("user:anne", "member", "group:eng"))},
-			nil},
+			[]string{"group:eng#member", "user:anne"}},
 		// a contains b and b contains a; anne is only in c.
 		{"groups that contain each other", 0, []*openfgav1.TupleKey{
 			tk("group:a#member", "viewer", "document:1"),
@@ -323,9 +323,8 @@ func pathCases() []pathCase {
 		{name: "a group rejected deep down is tried again nearer", model: doc("    define viewer: [group#member]\n"),
 			tuples: longAndShort(),
 			want:   []string{"group:a#member", "group:x#member", "group:y#member", "user:anne"}},
-		// Banned for real, but through a condition Check cannot pin on the tuple:
-		// the way past "but not" must not be drawn, the one through owner is.
-		{name: "an uncertain ban", model: group(bans), hour: 9,
+		// The way past "but not" must not be drawn, the one through owner is.
+		{name: "a ban beside another way to be banned", model: group(bans), hour: 9,
 			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"),
 				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "member", "group:bad")},
 			want: []string{"group:eng#member", "group:eng#owner", "user:anne"}},
@@ -338,13 +337,12 @@ func pathCases() []pathCase {
 			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"),
 				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "owner", "group:bad")},
 			want: []string{"group:eng#member", "group:eng#owner", "user:anne"}},
-		// "banned" is itself an exclusion, so a no for the group does not say
-		// that its tuple fails: it is the group that is pardoned, not anne.
-		{name: "a ban a no cannot clear", model: group(pardons), hour: 9,
+		// The ban's condition holds, and the pardon of the same group lifts it.
+		{name: "a ban that a pardon lifts", model: group(pardons), hour: 9,
 			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"),
 				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "owner", "group:bad"),
 				tk("group:bad#member", "pardoned", "group:eng")},
-			want: []string{"group:eng#member", "group:eng#owner", "user:anne"}},
+			want: direct},
 		{name: "a ban the budget cannot reach", model: group(bans),
 			tuples: append(subgroups("banned", "group:eng", traceSearchBudget+10),
 				viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"))},

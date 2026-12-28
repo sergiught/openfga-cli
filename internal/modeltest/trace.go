@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+	"github.com/openfga/openfga/pkg/typesystem"
 	protojson "google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
@@ -29,15 +33,45 @@ var traceSearchBudget = 128
 type traceCache struct {
 	expands    map[string]*openfgav1.UsersetTree
 	reads      map[string][]string
-	conditions map[string]map[string][]string
+	conditions map[string]map[string]*openfgav1.RelationshipCondition
+	types      *typesystem.TypeSystem // the model's conditions, compiled
 }
 
 func newTraceCache() *traceCache {
 	return &traceCache{
 		expands:    map[string]*openfgav1.UsersetTree{},
 		reads:      map[string][]string{},
-		conditions: map[string]map[string][]string{},
+		conditions: map[string]map[string]*openfgav1.RelationshipCondition{},
 	}
+}
+
+// conditionHolds evaluates cond as OpenFGA does, with the tuple's own context
+// over the request's. known is false when it cannot be evaluated, as for want of
+// a parameter.
+func (c *traceCache) conditionHolds(ctx context.Context, lm *LoadedModel, cond *openfgav1.RelationshipCondition, request map[string]any) (holds, known bool) {
+	if c.types == nil {
+		types, err := typesystem.New(lm.Proto)
+		if err != nil {
+			return false, false
+		}
+		c.types = types
+	}
+	compiled, ok := c.types.GetCondition(cond.GetName())
+	if !ok {
+		return false, false
+	}
+	given, err := toStruct(request)
+	if err != nil {
+		return false, false
+	}
+	params := map[string]*structpb.Value{}
+	maps.Copy(params, given.GetFields())
+	maps.Copy(params, cond.GetContext().GetFields())
+	result, err := compiled.Evaluate(ctx, params)
+	if err != nil || len(result.MissingParameters) > 0 {
+		return false, false
+	}
+	return result.ConditionMet, true
 }
 
 // trace produces a resolution narrative for a Check assertion. It fetches the
@@ -159,22 +193,9 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 		return cerr == nil && ok
 	}
 
-	resolver := fga.GrantResolver{
-		// Opt into condition-aware direct-leaf checking: an ABAC-conditioned direct
-		// tuple must be evaluated against the request context, not trusted as bare
-		// membership, or the tree would disagree with the engine's verdict.
-		CheckDirectLeaves: true,
-		Check:             check,
-		Tupleset:          tupleset,
-	}
-	fga.MarkGranted(root, r.User, resolver)
-
-	// condFor reports the ABAC condition name(s) on the direct tuple(s) that make
-	// user a direct member of object#relation — reading both the literal user and
-	// the public wildcard for its type — so coverage can credit the specific
-	// condition branch exercised. Reads are memoized per object#relation since a
-	// tree can revisit the same node.
-	conditions := func(object, relation string) (map[string][]string, error) {
+	// conditions is the condition on each user's tuple to object#relation. Reads
+	// are memoized since a tree can revisit the same node.
+	conditions := func(object, relation string) (map[string]*openfgav1.RelationshipCondition, error) {
 		key := object + "#" + relation
 		if byUser, ok := cache.conditions[key]; ok {
 			return byUser, nil
@@ -185,20 +206,67 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 		}
 		return byUser, err
 	}
-	condFor := func(object, relation, user string) []string {
+	// certain judges the tuple subject -> object#relation alone, which no Check
+	// of the whole relation can: it holds, it does not, or (known false) there is
+	// no telling.
+	certain := func(subject, relation, object string) (holds, known bool) {
+		var cond *openfgav1.RelationshipCondition
+		// A tuple sent with the request replaces the stored one.
+		sent := slices.IndexFunc(r.ContextualTuples, func(t *openfgav1.TupleKey) bool {
+			return t.GetUser() == subject && t.GetRelation() == relation && t.GetObject() == object
+		})
+		if sent >= 0 {
+			cond = r.ContextualTuples[sent].GetCondition()
+		} else {
+			byUser, err := conditions(object, relation)
+			if err != nil {
+				recordErr(fmt.Errorf("read conditions %s#%s: %w", object, relation, err))
+				return false, false
+			}
+			cond = byUser[subject]
+		}
+		if cond.GetName() == "" {
+			return true, true
+		}
+		return cache.conditionHolds(ctx, lm, cond, r.Context)
+	}
+
+	resolver := fga.GrantResolver{
+		// Opt into condition-aware direct-leaf checking: an ABAC-conditioned direct
+		// tuple must be evaluated against the request context, not trusted as bare
+		// membership, or the tree would disagree with the engine's verdict.
+		CheckDirectLeaves: true,
+		Check:             check,
+		Tupleset:          tupleset,
+		Link: func(subject, relation, object string, _ bool) bool {
+			holds, _ := certain(subject, relation, object)
+			return holds
+		},
+	}
+	fga.MarkGranted(root, r.User, resolver)
+
+	// condFor reports the ABAC condition name(s) on the direct tuple(s) of entries
+	// (the user, the public wildcard for its type) to object#relation, so coverage
+	// can credit the specific condition branch exercised.
+	condFor := func(object, relation string, entries []string) []string {
 		byUser, err := conditions(object, relation)
 		if err != nil {
 			recordErr(fmt.Errorf("read conditions %s#%s: %w", object, relation, err))
 		}
-		out := append([]string(nil), byUser[user]...)
-		return append(out, byUser[idType(user)+":*"]...)
+		var names []string
+		for _, u := range entries {
+			if name := byUser[u].GetName(); name != "" {
+				names = append(names, name)
+			}
+		}
+		return names
 	}
 
-	arms, subtract := computeArmGrants(root, r.User, check)
+	arms, subtract := computeArmGrants(root, r.User, resolver)
 	// The search below only adds to what is shown: a lookup that fails there
 	// ends a path early and must not cost the explanation or the coverage.
 	failed := traceErr
-	search := newUsersetSearch(r, resolver, expand, ask, read, conditions)
+	search := newUsersetSearch(r, resolver, expand, ask, read, certain)
 	followUsersets(root, verdict && follow, bounded || search.short, search)
 	traceErr = failed
 	tree := toExplainNode(root, r.User, condFor)
@@ -219,14 +287,14 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 // queried user, which the resolution tree does not reliably hold. It draws a
 // step only when the step's own tuple is certain to hold (see certain).
 type usersetSearch struct {
-	user       string
-	resolver   fga.GrantResolver // a copy with budgeted checks and judged links
-	expand     fga.Expander
-	ask        func(user, relation, object string) (bool, error)
-	conditions func(object, relation string) (map[string][]string, error)
-	contextual []*openfgav1.TupleKey
-	answers    map[[3]string]bool
-	budget     int // checks and expansions left, shared by the whole explanation
+	user     string
+	resolver fga.GrantResolver // a copy with budgeted checks and judged links
+	expand   fga.Expander
+	ask      func(user, relation, object string) (bool, error)
+	// certain judges one tuple by itself.
+	certain func(subject, relation, object string) (holds, known bool)
+	answers map[[3]string]bool
+	budget  int // checks and expansions left, shared by the whole explanation
 	// short is set, for good, once a lookup is refused for want of budget or
 	// fails, and from the start when tuples came with the request, which no
 	// expansion holds. From then on no chain goes through a "but not": whatever
@@ -243,12 +311,16 @@ func newUsersetSearch(
 	expand fga.Expander,
 	ask func(user, relation, object string) (bool, error),
 	read func(object, relation string) ([]string, error),
-	conditions func(object, relation string) (map[string][]string, error),
+	certain func(subject, relation, object string) (holds, known bool),
 ) *usersetSearch {
 	s := &usersetSearch{
-		user: r.User, resolver: resolver, expand: expand, ask: ask, conditions: conditions,
-		contextual: r.ContextualTuples, answers: map[[3]string]bool{},
+		user: r.User, resolver: resolver, expand: expand, ask: ask, answers: map[[3]string]bool{},
 		budget: traceSearchBudget, short: len(r.ContextualTuples) > 0,
+	}
+	s.certain = func(subject, relation, object string) (holds, known bool) {
+		holds, known = certain(subject, relation, object)
+		s.short = s.short || !known
+		return holds, known
 	}
 	s.resolver.Check = func(user, relation, object string) bool {
 		ok, known := s.check(user, relation, object)
@@ -299,77 +371,6 @@ func (s *usersetSearch) expandWithin(object, relation string) *fga.ResNode {
 	n := s.expand(object, relation)
 	s.short = s.short || n == nil
 	return n
-}
-
-// certain judges the tuple subject -> object#relation: it holds, it does not, or
-// (known false) there is no telling. An unconditioned tuple holds. Check answers
-// for a whole relation: its yes speaks for a conditioned tuple only when nothing
-// else could have admitted the subject, its no only when nothing in the rule
-// could have shut the subject out.
-func (s *usersetSearch) certain(subject, relation, object string) (holds, known bool) {
-	byUser, err := s.conditions(object, relation)
-	if err != nil {
-		s.short = true
-		return false, false
-	}
-	conditioned := len(byUser[subject]) > 0
-	var others []string
-	// A tuple sent with the request replaces the stored one.
-	for _, t := range s.contextual {
-		if t.GetObject() != object || t.GetRelation() != relation {
-			continue
-		}
-		if t.GetUser() != subject {
-			others = append(others, t.GetUser())
-		} else if t.GetCondition().GetName() != "" {
-			conditioned = true
-		}
-	}
-	if !conditioned {
-		return true, true
-	}
-	rule := s.expandWithin(object, relation)
-	if rule == nil {
-		return false, false
-	}
-	ok, known := s.check(subject, relation, object)
-	if !known {
-		return false, false
-	}
-	if !ok {
-		return false, onlyAdds(rule)
-	}
-	if rule.Op != fga.ResLeaf || rule.Computed != "" || rule.TTUFrom != "" {
-		return false, false
-	}
-	for _, other := range append(others, rule.Users...) {
-		if other == subject {
-			continue
-		}
-		if !strings.Contains(subject, "#") && other == idType(subject)+":*" {
-			return false, false
-		}
-		if memberOf, rel, ok := strings.Cut(other, "#"); ok {
-			if in, known := s.check(subject, rel, memberOf); !known || in {
-				return false, false
-			}
-		}
-	}
-	return true, true
-}
-
-// onlyAdds reports whether rule has no "and" or "but not", so every tuple that
-// holds is let through.
-func onlyAdds(rule *fga.ResNode) bool {
-	if rule.Op == fga.ResIntersection || rule.Op == fga.ResExclusion {
-		return false
-	}
-	for _, c := range rule.Children {
-		if !onlyAdds(c) {
-			return false
-		}
-	}
-	return true
 }
 
 // followUsersets sets Via and Steps on each direct-users leaf of the granting
@@ -515,7 +516,7 @@ func protoTreeToMap(tree *openfgav1.UsersetTree) (map[string]any, error) {
 // user is the queried subject, used to mark direct-member leaves (see
 // ExplainNode.DirectMember) so coverage can distinguish a condition denial
 // from a plain no-tuple denial.
-func toExplainNode(n *fga.ResNode, user string, condFor func(object, relation, user string) []string) *ExplainNode {
+func toExplainNode(n *fga.ResNode, user string, condFor func(object, relation string, entries []string) []string) *ExplainNode {
 	if n == nil {
 		return nil
 	}
@@ -530,7 +531,12 @@ func toExplainNode(n *fga.ResNode, user string, condFor func(object, relation, u
 	}
 	if directMember {
 		if obj, relation, ok := strings.Cut(n.Name, "#"); ok {
-			node.Conditions = condFor(obj, relation, user)
+			entries := []string{user, idType(user) + ":*"}
+			if n.Granted {
+				// Only the entry that grants had its condition hold.
+				entries = slices.DeleteFunc(entries, func(e string) bool { return e != n.Via })
+			}
+			node.Conditions = condFor(obj, relation, entries)
 		}
 	}
 	for _, c := range n.Children {
@@ -604,7 +610,7 @@ const (
 // branch counts covered only when a test demonstrated it can grant. The labels
 // produced here mirror those enumerateBranches emits (see branchWalker) so
 // branchCovered can match them.
-func computeArmGrants(root *fga.ResNode, user string, check func(user, relation, object string) bool) (arms map[string]map[string]bool, subtract map[string]bool) {
+func computeArmGrants(root *fga.ResNode, user string, resolver fga.GrantResolver) (arms map[string]map[string]bool, subtract map[string]bool) {
 	arms = map[string]map[string]bool{}
 	subtract = map[string]bool{}
 	userType := idType(user)
@@ -656,7 +662,7 @@ func computeArmGrants(root *fga.ResNode, user string, check func(user, relation,
 						credit(key, "ttu:"+relPart(n.TTUFrom)+"/"+relPart(t))
 					}
 				case len(n.Users) > 0:
-					creditDirectLeaf(n, user, userType, key, credit, check)
+					creditDirectLeaf(n, user, userType, key, credit, resolver)
 				}
 			}
 		}
@@ -673,18 +679,19 @@ func computeArmGrants(root *fga.ResNode, user string, check func(user, relation,
 // creditDirectLeaf credits the direct/wildcard branch(es) a granting direct-users
 // leaf exercised for the queried user: a literal match credits direct:<type>, a
 // public-wildcard match credits wildcard:<type>, and a grant reached only through
-// a userset value (type:id#relation) credits direct:<type>#<relation>. check
-// attributes the userset case: a leaf may list several userset values but only
-// some admit the user, so only those that Check confirms are credited (grant-based
-// coverage credits only the arm that actually granted this check).
-func creditDirectLeaf(n *fga.ResNode, user, userType, key string, credit func(key, label string), check func(user, relation, object string) bool) {
+// a userset value (type:id#relation) credits direct:<type>#<relation>. A leaf may
+// list several entries of which only some admit the user: an entry is credited
+// when the condition on its own tuple holds and, for a userset value, when the
+// user is in it.
+func creditDirectLeaf(n *fga.ResNode, user, userType, key string, credit func(key, label string), resolver fga.GrantResolver) {
+	object, relation, _ := strings.Cut(n.Name, "#")
 	matched := false
 	for _, u := range n.Users {
-		switch u {
-		case user:
+		switch {
+		case u == user && resolver.Link(u, relation, object, true):
 			credit(key, "direct:"+idType(u))
 			matched = true
-		case userType + ":*":
+		case u == userType+":*" && resolver.Link(u, relation, object, true):
 			credit(key, "wildcard:"+userType)
 			matched = true
 		}
@@ -697,7 +704,7 @@ func creditDirectLeaf(n *fga.ResNode, user, userType, key string, credit func(ke
 	for _, u := range n.Users {
 		if i := strings.IndexByte(u, '#'); i >= 0 {
 			obj, rel := u[:i], u[i+1:]
-			if check == nil || check(user, rel, obj) {
+			if resolver.Check(user, rel, obj) && resolver.Link(u, relation, object, true) {
 				credit(key, "direct:"+idType(obj)+"#"+rel)
 			}
 		}

@@ -124,9 +124,9 @@ func (r *router) ports(l line, walked string) (from, to [2]int) {
 }
 
 // route gives each line its way: those of first ahead, then the short ones. It
-// stops at a line that finds none and returns it, or -1. With force no line stops
-// it: one with no way by the rules may share cells against them, and among more
-// than manyLines every line may.
+// stops at a line that finds none and returns it, or -1. With force a line with no
+// way by the rules may share cells against them, and among more than manyLines
+// every line may; one that is still shut in by the cards does not stop the rest.
 func (r *router) route(lines []routedLine, first []int, force bool) int {
 	rank := func(i int) int {
 		if k := slices.Index(first, i); k >= 0 {
@@ -143,6 +143,7 @@ func (r *router) route(lines []routedLine, first []int, force bool) int {
 		r.keep(to[0]-1, to[1], to)
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(rank(a), rank(b)) })
+	failed := -1
 	for _, i := range order {
 		from, to := r.ports(lines[i].line, "")
 		var path [][2]int
@@ -156,11 +157,14 @@ func (r *router) route(lines []routedLine, first []int, force bool) int {
 				return i
 			}
 			path = r.find([][2]int{from}, to, true)
+			if path == nil {
+				failed = i
+			}
 		}
 		lines[i].path = path
 		r.add(path)
 	}
-	return -1
+	return failed
 }
 
 // keep keeps the cell at x, y for the lines of port.
@@ -423,8 +427,7 @@ func trim(boxes []*nodeBox, lines []routedLine, h int) int {
 
 // A line that finds no way is tried again: first ahead of the others, which can
 // be all it takes, and then with the cards moved apart. A model with more lines
-// than manyLines is a tangle either way, and is routed once, sharing where it
-// must.
+// than manyLines is a tangle either way, and shares where it must from the start.
 const (
 	maxReorders  = 2
 	maxWidenings = 4
@@ -449,20 +452,44 @@ func routeDiagram(boxes []*nodeBox, w, h int, lines []line) ([]routedLine, int, 
 		if len(out) > manyLines {
 			r.greed = manyGreed
 		}
-		failed := r.route(out, first, widened == maxWidenings || len(out) > manyLines)
-		if failed < 0 {
+		force := widened >= maxWidenings || len(out) > manyLines
+		failed := r.route(out, first, force)
+		// Room beside the cards is all a line can still lack when forced, and
+		// moving them apart makes it.
+		if failed < 0 || widened == 2*maxWidenings {
 			if widened > 0 {
 				h = trim(boxes, out, h)
 			}
 			return out, w, h
 		}
 		first = append([]int{failed}, slices.DeleteFunc(first, func(i int) bool { return i == failed })...)
-		if reorders < maxReorders {
+		if !force && reorders < maxReorders {
 			reorders++
 			continue
 		}
 		reorders, widened = 0, widened+1
 		w, h = widen(boxes, w, h, 1+len(out)/8)
+	}
+}
+
+// routeAlone gives lines ways of their own past the cards, which stay.
+func routeAlone(boxes []*nodeBox, w, h int, lines []routedLine) []routedLine {
+	var first []int
+	for tries := 0; ; tries++ {
+		r := newRouter(boxes, w, h)
+		if len(lines) > manyLines {
+			r.greed = manyGreed
+		}
+		out := slices.Clone(lines)
+		force := tries == maxReorders || len(lines) > manyLines
+		failed := r.route(out, first, force)
+		if failed < 0 {
+			return out
+		}
+		if force {
+			return lines
+		}
+		first = append([]int{failed}, slices.DeleteFunc(first, func(i int) bool { return i == failed })...)
 	}
 }
 
@@ -535,6 +562,9 @@ func (r *routedDiagram) walkedLines(typ, walked string) []routedLine {
 				path = router.find(l.path[:1], to, false)
 				if path == nil {
 					path = router.find(l.path[:1], to, true)
+				}
+				if path == nil {
+					path = l.path
 				}
 			}
 			lines[i].path = path

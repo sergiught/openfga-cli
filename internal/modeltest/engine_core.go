@@ -244,16 +244,15 @@ func (e *engine) Read(ctx context.Context, s Scope, object, relation string) ([]
 	return users, nil
 }
 
-func (e *engine) ReadConditions(ctx context.Context, s Scope, object, relation string) (map[string][]string, error) {
+func (e *engine) ReadConditions(ctx context.Context, s Scope, object, relation string) (map[string]*openfgav1.RelationshipCondition, error) {
 	tuples, err := e.readTuples(ctx, s, object, relation)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string][]string{}
+	out := map[string]*openfgav1.RelationshipCondition{}
 	for _, tp := range tuples {
-		if name := tp.GetKey().GetCondition().GetName(); name != "" {
-			user := tp.GetKey().GetUser()
-			out[user] = append(out[user], name)
+		if cond := tp.GetKey().GetCondition(); cond.GetName() != "" {
+			out[tp.GetKey().GetUser()] = cond
 		}
 	}
 	return out, nil

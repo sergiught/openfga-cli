@@ -595,8 +595,10 @@ func TestLinkIsPartOfTheRule(t *testing.T) {
 		MarkGranted(tc.root, "user:anne", GrantResolver{
 			Check:             func(string, string, string) bool { return true },
 			CheckDirectLeaves: true,
-			Link: func(_, _, _ string, part bool) bool {
-				got = append(got, part)
+			Link: func(subject, _, _ string, part bool) bool {
+				if subject != "user:anne" {
+					got = append(got, part)
+				}
 				return true
 			},
 		})

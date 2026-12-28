@@ -66,8 +66,8 @@ type GrantResolver struct {
 	// cheap, context-free behavior a caller with no context wants, avoiding a
 	// remote Check per direct leaf.
 	CheckDirectLeaves bool
-	// Link reports whether the tuple that links subject (a listed userset, a
-	// public wildcard or a parent) to object holds, so a link with a failing
+	// Link reports whether the tuple that links subject (the user, a listed
+	// userset, a public wildcard or a parent) to object holds, so a link with a failing
 	// condition grants nothing. part says the entry is only part of the
 	// relation's rule, under an "and" or on the subtracted side of a "but not".
 	// Nil trusts every link.
@@ -192,10 +192,11 @@ func markGranted(root *ResNode, user string, r GrantResolver, part bool) bool {
 	if root == nil {
 		return false
 	}
+	before := 0
 	if r.Missed != nil {
-		before := r.Missed()
-		defer func() { root.Unchecked = r.Missed() > before }()
+		before = r.Missed()
 	}
+	defer func() { root.Unchecked = r.Missed != nil && r.Missed() > before || unjudged(root, r) }()
 	switch root.Op {
 	case ResLeaf:
 		if len(root.Children) > 0 {
@@ -246,6 +247,34 @@ func markGranted(root *ResNode, user string, r GrantResolver, part bool) bool {
 		root.Granted = base && !sub
 	}
 	return root.Granted
+}
+
+// unjudged reports whether the mark of n, its children marked, rests on something
+// r was not set up to look into: a listed group, or a reference with no Check.
+func unjudged(n *ResNode, r GrantResolver) bool {
+	if len(n.Children) == 0 {
+		group := slices.ContainsFunc(n.Users, func(u string) bool { return strings.Contains(u, "#") })
+		return n.Op == ResLeaf && !n.Granted &&
+			(group && (!r.CheckDirectLeaves || r.Check == nil) || (n.Computed != "" || n.TTUFrom != "") && r.Check == nil)
+	}
+	// One child that surely grants, or surely denies, can settle it.
+	settles := func(i int, c *ResNode) bool {
+		switch n.Op {
+		case ResIntersection:
+			return !n.Granted && !c.Granted
+		case ResExclusion:
+			return !n.Granted && c.Granted == (i > 0)
+		}
+		return n.Granted && c.Granted
+	}
+	doubt := false
+	for i, c := range n.Children {
+		if !c.Unchecked && settles(i, c) {
+			return false
+		}
+		doubt = doubt || c.Unchecked
+	}
+	return doubt
 }
 
 // linkHolds reports whether subject is linked to target ("object#relation"),
@@ -442,22 +471,22 @@ func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 	n.Via, n.Steps = "", nil
 	switch {
 	case len(n.Users) > 0:
-		entry := user
-		if !slices.Contains(n.Users, entry) {
-			entry = publicWildcard(user)
-		}
-		if slices.Contains(n.Users, entry) {
+		// The user is directly assigned here — either listed literally or
+		// admitted by the typed public wildcard for its type (e.g. "user:*"
+		// admits "user:anne"), mirroring the engine's direct-membership
+		// semantics. Without the wildcard match a concrete query returned false
+		// even though the engine grants, corrupting --explain narration and
+		// --coverage attribution.
+		entries := slices.DeleteFunc([]string{user, publicWildcard(user)}, func(e string) bool {
+			return e == "" || !slices.Contains(n.Users, e)
+		})
+		if len(entries) > 0 {
 			obj, rel, named := splitUserset(n.Name)
 			if r.narrowed && named && r.given(user, rel, obj) {
-				n.Via = entry
+				n.Via = entries[0]
 				return true
 			}
-			// The user is directly assigned here — either listed literally or
-			// admitted by the typed public wildcard for its type (e.g. "user:*"
-			// admits "user:anne"), mirroring the engine's direct-membership
-			// semantics. Without the wildcard match a concrete query returned false
-			// even though the engine grants, corrupting --explain narration and
-			// --coverage attribution. The assignment may carry
+			// The assignment may carry
 			// an ABAC condition the Expand tree doesn't evaluate. A resolver that
 			// opts into CheckDirectLeaves (and forwards the request context)
 			// defers to Check so a conditioned direct tuple only grants when the
@@ -471,11 +500,13 @@ func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 			if no && (!part || r.Link == nil) {
 				return false
 			}
-			// A public entry also needs its own tuple to hold; when it does
-			// not, a group listed beside it may still grant.
-			if entry == user && !no || linkHolds(r, entry, n.Name, part) {
-				n.Via = entry
-				return true
+			// Nor does its yes: another way in may be what grants. When no entry
+			// holds, a group listed beside them may still grant.
+			for _, entry := range entries {
+				if linkHolds(r, entry, n.Name, part) {
+					n.Via = entry
+					return true
+				}
 			}
 		}
 		// The user isn't listed literally, but a userset value here

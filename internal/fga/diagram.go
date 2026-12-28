@@ -136,7 +136,8 @@ func (g Graph) Holds(dc *DiagramCache, cost bool, opts DiagramOptions) bool {
 type routedDiagram struct {
 	boxes  []*nodeBox
 	w, h   int
-	lines  []routedLine
+	all    []routedLine // every line, which is what places the cards
+	lines  []routedLine // the lines drawn
 	header string
 	bounds []CardBounds
 	rows   int // canvas rows the settled diagram draws on
@@ -155,6 +156,10 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 
 	var r *routedDiagram
 	if cache != nil && (cache.matches(g, opts) || opts.Held && cache.of(g)) {
+		r = cache.routed
+	} else if cache != nil && cache.sameLayout(g, opts) {
+		cache.focus = focusOf(opts)
+		cache.routed = cache.routed.focused(cache.focus, g.DiagramHeader(opts))
 		r = cache.routed
 	} else {
 		made := g.PrepareDiagram(opts)()
@@ -235,7 +240,12 @@ func (g Graph) HeldView(dc *DiagramCache, cost bool) bool {
 func (dc *DiagramCache) HeldWeighted() string { return dc.weighted.out }
 
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
-	if !dc.of(g) || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.plain != opts.Plain || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
+	return dc.sameLayout(g, opts) && dc.focus == focusOf(opts)
+}
+
+// sameLayout is matches whatever lines are drawn.
+func (dc *DiagramCache) sameLayout(g Graph, opts DiagramOptions) bool {
+	if !dc.of(g) || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.plain != opts.Plain || dc.theme != style.Active.Name || dc.light != style.IsLight() {
 		return false
 	}
 	for _, t := range g.Types {
@@ -252,6 +262,27 @@ func focusOf(opts DiagramOptions) string {
 		return opts.Selected
 	}
 	return ""
+}
+
+// focused is r under header with only the lines of the type focus drawn, or all
+// for "". The cards stay.
+func (r *routedDiagram) focused(focus, header string) *routedDiagram {
+	out := &routedDiagram{boxes: r.boxes, w: r.w, h: r.h, all: r.all, lines: r.all, header: header, rows: r.rows}
+	headerLines := strings.Count(header, "\n") + 2
+	for _, b := range r.boxes {
+		out.bounds = append(out.bounds, CardBounds{Type: b.typ, X: b.x, Y: b.y + headerLines, W: b.w, H: b.h, cols: widthString(b.colW)})
+	}
+	sort.Slice(out.bounds, func(i, j int) bool {
+		if out.bounds[i].X != out.bounds[j].X {
+			return out.bounds[i].X < out.bounds[j].X
+		}
+		return out.bounds[i].Y < out.bounds[j].Y
+	})
+	if focus != "" {
+		own := slices.DeleteFunc(slices.Clone(r.all), func(l routedLine) bool { return !l.touches(focus) })
+		out.lines = routeAlone(r.boxes, r.w, r.h, own)
+	}
+	return out
 }
 
 // walk is the relation open on the selected card, and what leads to it.
@@ -317,14 +348,11 @@ func lineLooks(selected string, w *walk) func(line) lineLook {
 // The layout does not depend on the selection, beyond which lines FocusEdges
 // keeps.
 func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
-	// Layout always sees every line, so cards keep their place as the focused
-	// selection moves.
+	// Layout and routing always see every line, so cards keep their place as the
+	// focused selection moves.
 	boxes, w, h := g.placeBoxes(opts)
 	lines := g.lines()
 	focus := focusOf(opts)
-	if focus != "" {
-		lines = slices.DeleteFunc(lines, func(l line) bool { return !l.touches(focus) })
-	}
 
 	header := g.DiagramHeader(opts)
 	made := &DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, plain: opts.Plain, focus: focus, theme: style.Active.Name, light: style.IsLight()}
@@ -333,12 +361,9 @@ func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
 		mirror(boxes, w)
 		routed, w, h := routeDiagram(boxes, w, h, lines)
 
-		headerLines := strings.Count(header, "\n") + 2
-		bounds := make([]CardBounds, 0, len(boxes))
 		// The lowest drawn row is a line's or a card's bottom border.
 		rows := 0
 		for _, b := range boxes {
-			bounds = append(bounds, CardBounds{Type: b.typ, X: b.x, Y: b.y + headerLines, W: b.w, H: b.h, cols: widthString(b.colW)})
 			rows = max(rows, b.y+b.h)
 		}
 		for _, l := range routed {
@@ -346,13 +371,8 @@ func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
 				rows = max(rows, p[1]+1)
 			}
 		}
-		sort.Slice(bounds, func(i, j int) bool {
-			if bounds[i].X != bounds[j].X {
-				return bounds[i].X < bounds[j].X
-			}
-			return bounds[i].Y < bounds[j].Y
-		})
-		made.routed = &routedDiagram{boxes: boxes, w: w, h: h, lines: routed, header: header, bounds: bounds, rows: rows}
+		all := &routedDiagram{boxes: boxes, w: w, h: h, all: routed, rows: rows}
+		made.routed = all.focused(focus, header)
 		return made
 	}
 }

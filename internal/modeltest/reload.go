@@ -50,7 +50,9 @@ func Reload(ws *Workspace) (*Workspace, error) {
 				}
 			}
 		}
-		fixtures, err := expandFixtures(dir, m.Fixtures)
+	}
+	if m != nil {
+		fixtures, err := expandFixtures(filepath.Dir(m.path), m.Fixtures)
 		if err != nil {
 			return nil, err
 		}
