@@ -1077,7 +1077,7 @@ func (c *Config) Resolve(o Overrides) (Resolved, error) {
 	// only when the full grant (id + secret + token URL) is present in the
 	// environment; individual fields fall back to any stored profile values.
 	var partialGrantMissing []string
-	if pm := p.ResolvedAuth().Method; pm == "" || pm == AuthClientCredentials {
+	if pm := p.ResolvedAuth().Method; pm == "" || pm == AuthNone || pm == AuthClientCredentials {
 		envClientID := firstEnv("OPENFGA_CLIENT_ID", "FGA_CLIENT_ID")
 		envClientSecret := firstEnv("OPENFGA_CLIENT_SECRET", "FGA_CLIENT_SECRET")
 		envTokenURL := firstEnv("OPENFGA_TOKEN_URL", "FGA_TOKEN_URL")

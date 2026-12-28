@@ -527,18 +527,21 @@ func TestResolveNoticesCompleteEnvGrantIsQuiet(t *testing.T) {
 	t.Setenv("OPENFGA_CLIENT_SECRET", "csecret")
 	t.Setenv("OPENFGA_TOKEN_URL", "https://issuer/oauth/token")
 
-	c := &Config{
-		Active:   "p",
-		Profiles: map[string]Profile{"p": {APIURL: DefaultAPIURL}},
-	}
-	r, err := c.Resolve(Overrides{})
-	if err != nil {
-		t.Fatalf("Resolve() error = %v", err)
-	}
-	if r.Auth.Method != AuthClientCredentials {
-		t.Fatalf("Auth.Method = %q, want %q", r.Auth.Method, AuthClientCredentials)
-	}
-	if len(r.Notices) != 0 {
-		t.Errorf("complete grant should produce no notices, got %v", r.Notices)
+	// "none" says the same as no method at all.
+	for _, method := range []string{"", AuthNone} {
+		c := &Config{
+			Active:   "p",
+			Profiles: map[string]Profile{"p": {APIURL: DefaultAPIURL, Auth: Auth{Method: method}}},
+		}
+		r, err := c.Resolve(Overrides{})
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		if r.Auth.Method != AuthClientCredentials {
+			t.Fatalf("%q: Auth.Method = %q, want %q", method, r.Auth.Method, AuthClientCredentials)
+		}
+		if len(r.Notices) != 0 {
+			t.Errorf("%q: complete grant should produce no notices, got %v", method, r.Notices)
+		}
 	}
 }
