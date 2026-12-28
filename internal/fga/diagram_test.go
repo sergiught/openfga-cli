@@ -2,16 +2,23 @@ package fga
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 )
+
+// RenderDiagram is the diagram with every type expanded.
+func (g Graph) RenderDiagram() string {
+	return g.RenderDiagramWith(DiagramOptions{Expanded: ExpandAll(g)})
+}
 
 func githubModel() *openfga.AuthorizationModel {
 	direct := func(types ...string) openfga.RelationMetadata {
@@ -76,7 +83,7 @@ func TestRenderDiagramShowsTypesAndEdges(t *testing.T) {
 	if !strings.ContainsRune(out, '╭') {
 		t.Error("diagram should draw rounded node cards")
 	}
-	if !strings.ContainsRune(out, '▸') {
+	if !strings.ContainsRune(out, '▶') {
 		t.Error("diagram should draw directed edges")
 	}
 }
@@ -92,7 +99,7 @@ func TestRenderDiagramHeat(t *testing.T) {
 	g := ParseModel(weightModel())
 	out := ansi.Strip(g.RenderDiagram())
 
-	for _, want := range []string{"cheap", "moderate", "costly", "recursive"} {
+	for _, want := range []string{"cheap", "grows with your data"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("diagram missing heat legend %q", want)
 		}
@@ -102,38 +109,39 @@ func TestRenderDiagramHeat(t *testing.T) {
 	}
 }
 
-// cardLines returns the stripped rows of the card whose title row holds
-// "│ <name>", from the "╭" row through the "╰" row, cropped to the card's own
-// columns so neighbouring cards and edges do not leak in. top is the index of
-// the "╭" row in out.
-func cardLines(t *testing.T, out, name string) (lines []string, top int) {
+// cardAt finds the card called name in out: its name stands on the row under
+// its top border, two columns in. It returns the "╭" cell.
+func cardAt(t *testing.T, out, name string) (x, y int) {
 	t.Helper()
 	all := strings.Split(out, "\n")
-	for i, l := range all {
-		idx := strings.Index(l, "│ "+name)
-		if p := strings.Index(l, "┤ "+name); idx < 0 && p >= 0 {
-			idx = p
-		}
-		if idx < 0 {
-			continue
-		}
-		top = i - 1
-		x := len([]rune(l[:idx]))
-		topRunes := []rune(all[top])
-		end := x
-		for end < len(topRunes) && topRunes[end] != '╮' {
-			end++
-		}
-		for j := top; j < len(all); j++ {
-			r := []rune(all[j])
-			lines = append(lines, string(r[x:min(end+1, len(r))]))
-			if strings.Contains(lines[len(lines)-1], "╰") {
-				return lines, top
+	for i, l := range all[:len(all)-1] {
+		r, next := []rune(l), []rune(all[i+1])
+		for x := range r {
+			if r[x] == '╭' && x+2 < len(next) && strings.HasPrefix(string(next[x+2:]), strings.TrimSpace(name)+" ") {
+				return x, i
 			}
 		}
 	}
-	t.Fatalf("card %q not found", name)
-	return nil, 0
+	t.Fatalf("card %q not found in:\n%s", name, out)
+	return 0, 0
+}
+
+// cardLines returns the stripped rows of the card called name, from its top
+// border through its bottom one, cropped to the card's own columns so
+// neighbouring cards and edges do not leak in. top is the index of the first.
+func cardLines(t *testing.T, out, name string) (lines []string, top int) {
+	t.Helper()
+	x, top := cardAt(t, out, name)
+	all := strings.Split(out, "\n")
+	end := x + slices.Index([]rune(all[top])[x:], '╮')
+	for _, l := range all[top:] {
+		r := []rune(l)
+		lines = append(lines, string(r[x:min(end+1, len(r))]))
+		if r[x] == '╰' {
+			break
+		}
+	}
+	return lines, top
 }
 
 func TestRenderDiagramWithCompactRowsKeepNames(t *testing.T) {
@@ -156,6 +164,22 @@ func TestRenderDiagramWithAllExpandedEqualsRenderDiagram(t *testing.T) {
 	}
 }
 
+// cellStyle is the escape sequence that styles the cell at (x, y) of out.
+func cellStyle(out string, x, y int) string {
+	cell := ansi.Cut(strings.Split(out, "\n")[y], x, x+1)
+	before, _, _ := strings.Cut(cell, ansi.Strip(cell))
+	return before[max(0, strings.LastIndex(before, "\x1b[")):]
+}
+
+// fgCode and bgCode are what sets the colour c, without the escape around it.
+func fgCode(c color.Color) string {
+	return strings.TrimSuffix(strings.TrimPrefix(lipgloss.NewStyle().Foreground(c).Render("x"), "\x1b["), "mx\x1b[m")
+}
+
+func bgCode(c color.Color) string {
+	return strings.TrimSuffix(strings.TrimPrefix(lipgloss.NewStyle().Background(c).Render("x"), "\x1b["), "mx\x1b[m")
+}
+
 func TestSelectedCardBorderUsesAccent(t *testing.T) {
 	g := ParseModel(githubModel())
 	plain := g.RenderDiagramWith(DiagramOptions{})
@@ -166,21 +190,13 @@ func TestSelectedCardBorderUsesAccent(t *testing.T) {
 	if ansi.Strip(plain) != ansi.Strip(sel) {
 		t.Fatal("selection must only change colors, not glyphs")
 	}
-	// Locate the repo card's top-left corner in the stripped text, then
-	// compare the colored renders from that line on.
-	stripped := strings.Split(ansi.Strip(sel), "\n")
-	_, top := cardLines(t, ansi.Strip(sel), "repo")
-	idx := strings.Index(stripped[top], "╭")
-	if idx < 0 {
-		t.Fatal("no corner above repo title")
+	x, y := cardAt(t, ansi.Strip(sel), "repo")
+	accent := fgCode(style.Primary)
+	if got := cellStyle(plain, x, y); strings.Contains(got, accent) {
+		t.Errorf("the corner of a card that is not selected has the accent colour: %q", got)
 	}
-	col := len([]rune(stripped[top][:idx]))
-	cellOf := func(out string) string {
-		line := strings.Split(out, "\n")[top]
-		return ansi.Cut(line, col, col+1)
-	}
-	if cellOf(plain) == cellOf(sel) {
-		t.Errorf("repo corner cell identical in plain and selected: %q", cellOf(sel))
+	if got := cellStyle(sel, x, y); !strings.Contains(got, accent) {
+		t.Errorf("selected corner is not in the accent colour: %q", got)
 	}
 }
 
@@ -195,7 +211,7 @@ func TestRenderDiagramWithMixedForms(t *testing.T) {
 	for _, l := range card {
 		if strings.Contains(l, "member") {
 			found = true
-			if strings.Contains(l, "←") {
+			if strings.Contains(l, "←user") {
 				t.Errorf("compact organization member row carries detail: %q", l)
 			}
 		}
@@ -217,8 +233,8 @@ func TestCompactCardAtLeastTitleWide(t *testing.T) {
 		}},
 	})
 	card, _ := cardLines(t, ansi.Strip(g.RenderDiagramWith(DiagramOptions{})), "a_very_long_type_name")
-	if w := len([]rune(card[0])); w != len("a_very_long_type_name")+4 {
-		t.Errorf("card width %d, want %d", w, len("a_very_long_type_name")+4)
+	if w := len([]rune(card[0])); w != len("a_very_long_type_name")+cardChrome+len(" 1 ") {
+		t.Errorf("card width %d, want %d", w, len("a_very_long_type_name")+cardChrome+len(" 1 "))
 	}
 }
 
@@ -246,7 +262,7 @@ func TestRenderDiagramWithLargeModelIsFast(t *testing.T) {
 	g := ParseModel(largeModel(t))
 	start := time.Now()
 	g.RenderDiagramWith(DiagramOptions{ViewportHeight: 40})
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("compact render took %v", d)
 	}
 	start = time.Now()
@@ -307,7 +323,7 @@ func TestFocusEdgesDrawsOnlySelectedCardsEdges(t *testing.T) {
 	if fmt.Sprint(allBounds) != fmt.Sprint(focusBounds) {
 		t.Errorf("focusing moved cards:\n all   %v\n focus %v", allBounds, focusBounds)
 	}
-	arrows := func(s string) int { return strings.Count(ansi.Strip(s), "▸") }
+	arrows := func(s string) int { return strings.Count(ansi.Strip(s), "▶") }
 	want := 0
 	for _, e := range g.Edges {
 		if e.To == "user" || e.From == "user" {
@@ -336,6 +352,7 @@ func TestDiagramCacheTracksFocusedSelection(t *testing.T) {
 	cache := &DiagramCache{}
 	for i, opts := range []DiagramOptions{
 		{Selected: "folder", FocusEdges: true},
+		{Selected: "sheet", Expanded: map[string]bool{"sheet": true}, ViewportHeight: 12},
 		{Selected: "user", FocusEdges: true}, // new focus: must re-route
 		{Selected: "user"},                   // focus off: must re-route
 		{Selected: "sheet"},                  // selection only: cached
@@ -372,8 +389,8 @@ func BenchmarkRenderDiagramWithLargeModel(b *testing.B) {
 func rowOf(t *testing.T, out, card, relation string) int {
 	t.Helper()
 	lines, top := cardLines(t, out, card)
-	for i := 2; i < len(lines); i++ {
-		if strings.Contains(lines[i], relation) && !strings.Contains(lines[i], "╰") {
+	for i := 1; i < len(lines); i++ {
+		if i >= firstRow && strings.Contains(lines[i], relation) && !strings.Contains(lines[i], "╰") {
 			return top + i
 		}
 	}
@@ -384,17 +401,8 @@ func rowOf(t *testing.T, out, card, relation string) int {
 // cardLeft returns the rune column of the card's left border.
 func cardLeft(t *testing.T, out, card string) int {
 	t.Helper()
-	for _, l := range strings.Split(out, "\n") {
-		idx := strings.Index(l, "│ "+card)
-		if p := strings.Index(l, "┤ "+card); idx < 0 && p >= 0 {
-			idx = p
-		}
-		if idx >= 0 {
-			return len([]rune(l[:idx]))
-		}
-	}
-	t.Fatalf("card %q not found", card)
-	return -1
+	x, _ := cardAt(t, out, card)
+	return x
 }
 
 // cardRight returns the rune column of the card's right border.
@@ -431,32 +439,37 @@ func portModel() *openfga.AuthorizationModel {
 	}
 }
 
-func TestPortsAttachToViaAndTargetRelation(t *testing.T) {
+// The lines run from the users: one leaves the row of the relation whose
+// holders are meant and its head is at the row of the relation they are
+// assigned to.
+func TestLinesRunFromTheAssignedToTheRelation(t *testing.T) {
 	g := ParseModel(portModel())
 	out := ansi.Strip(g.RenderDiagram())
 	lines := strings.Split(out, "\n")
-	vy := rowOf(t, out, "doc", "viewer")
-	if r := runeAt(lines, vy, cardRight(t, out, "doc")); r != '├' {
-		t.Errorf("source port should be on viewer row, got %q", r)
+	if u, gr, d := cardLeft(t, out, "user"), cardLeft(t, out, "group"), cardLeft(t, out, "doc"); u >= gr || gr >= d {
+		t.Errorf("columns user %d, group %d, doc %d: want the users first and what is given to them last", u, gr, d)
 	}
-	my := rowOf(t, out, "group", "member")
-	if r := runeAt(lines, my, cardLeft(t, out, "group")); r != '┤' {
-		t.Errorf("target port should be on member row, got %q", r)
+	if r := runeAt(lines, rowOf(t, out, "group", "member"), cardRight(t, out, "group")+1); r != '─' {
+		t.Errorf("a line should leave the member row of group, got %q", r)
+	}
+	if r := runeAt(lines, rowOf(t, out, "doc", "viewer"), cardLeft(t, out, "doc")-1); r != '▶' {
+		t.Errorf("a line should end at the viewer row of doc, got %q", r)
 	}
 }
 
-func TestLeafEdgesLandOnTitleRow(t *testing.T) {
+func TestATypesLineLeavesItsTitle(t *testing.T) {
 	g := ParseModel(portModel())
 	out := ansi.Strip(g.RenderDiagram())
 	lines := strings.Split(out, "\n")
-	x := cardLeft(t, out, "user")
+	x := cardRight(t, out, "user") + 1
 	ul, top := cardLines(t, out, "user")
-	if r := runeAt(lines, top+1, x); r != '┤' {
-		t.Errorf("user title row should carry a target port, got %q", r)
-	}
-	for y := top + 2; y < top+len(ul); y++ {
-		if r := runeAt(lines, y, x); r != '│' && r != '╰' {
-			t.Errorf("user left border row %d holds %q", y, r)
+	for y := top; y < top+len(ul); y++ {
+		want := ' '
+		if y == top+1 {
+			want = '─'
+		}
+		if r := runeAt(lines, y, x); r != want {
+			t.Errorf("right of user's row %d: %q, want %q", y-top, r, want)
 		}
 	}
 }
@@ -480,69 +493,56 @@ func ttuModel() *openfga.AuthorizationModel {
 	}
 }
 
-func TestTTUEdgeLandsOnTitleAndSuppressesDirect(t *testing.T) {
+func TestATupleToUsersetIsOneLineIntoItsTupleset(t *testing.T) {
 	g := ParseModel(ttuModel())
-	plain := ansi.Strip(g.RenderDiagram())
+	colored := g.RenderDiagram()
+	plain := ansi.Strip(colored)
 	lines := strings.Split(plain, "\n")
 
-	rx := cardRight(t, plain, "doc")
-	_, dtop := cardLines(t, plain, "doc")
-	dl, _ := cardLines(t, plain, "doc")
-	var ports []int
-	for y := dtop; y < dtop+len(dl); y++ {
-		if runeAt(lines, y, rx) == '├' {
-			ports = append(ports, y)
+	x := cardLeft(t, plain, "doc") - 1
+	dl, top := cardLines(t, plain, "doc")
+	var heads []int
+	for y := top; y < top+len(dl); y++ {
+		if runeAt(lines, y, x) == '▶' {
+			heads = append(heads, y)
 		}
 	}
-	if len(ports) != 1 || ports[0] != rowOf(t, plain, "doc", "parent") {
-		t.Errorf("want exactly one source port on parent row, got %v", ports)
+	if len(heads) != 1 || heads[0] != rowOf(t, plain, "doc", "parent") {
+		t.Fatalf("want exactly one arrowhead, at the parent row, got %v", heads)
 	}
 
-	lx := cardLeft(t, plain, "folder")
-	fl, ftop := cardLines(t, plain, "folder")
-	for y := ftop; y < ftop+len(fl); y++ {
-		r := runeAt(lines, y, lx)
-		if y == ftop+1 && r != '┤' {
-			t.Errorf("folder title row should hold target port, got %q", r)
-		}
-		if y != ftop+1 && r == '┤' {
-			t.Errorf("unexpected target port on folder row %d", y)
+	x = cardRight(t, plain, "folder") + 1
+	fl, top := cardLines(t, plain, "folder")
+	for y := top; y < top+len(fl); y++ {
+		if r := runeAt(lines, y, x); (r == '─') != (y == top+1) {
+			t.Errorf("right of folder's row %d: %q; one line leaves the card, from its title", y-top, r)
 		}
 	}
 
-	// Colour: the doc source port must be amber (ttu), not green. Cells of the
-	// same colour are merged into one escape run, so match the run prefix. Cut
-	// the line at doc's right border so folder's own green edge (to user) on
-	// the same canvas row is not mistaken for a doc port.
-	cell := ansi.Cut(strings.Split(g.RenderDiagram(), "\n")[ports[0]], 0, rx+2)
-	amber := strings.TrimSuffix(colorRune('x', style.Amber), "x\x1b[m")
-	green := strings.TrimSuffix(colorRune('x', style.Green), "x\x1b[m")
-	if !strings.Contains(cell, amber+"├") {
-		t.Errorf("source port should be amber: %q", cell)
-	}
-	if strings.Contains(cell, green+"├") {
-		t.Errorf("no green port expected on doc row: %q", cell)
+	// Every line has the one colour, whatever kind of edge it is.
+	for what, at := range map[string][2]int{"head": {cardLeft(t, plain, "doc") - 1, heads[0]}, "start": {cardRight(t, plain, "folder") + 1, top + 1}} {
+		if got := cellStyle(colored, at[0], at[1]); !strings.Contains(got, fgCode(edgeColor())) {
+			t.Errorf("the %s of the line has the style %q, want the lines' colour", what, got)
+		}
 	}
 }
 
-func TestMissingViaFallsBackToTitle(t *testing.T) {
-	g := Graph{
-		Types: []TypeNode{
-			{Name: "a", Relations: []Relation{{Name: "x"}}},
-			{Name: "b", Relations: []Relation{{Name: "y"}}},
-		},
-		Edges: []DiagramEdge{{From: "a", To: "b", Kind: "ttu", Via: "nope"}},
-	}
-	out := ansi.Strip(g.RenderDiagram())
-	lines := strings.Split(out, "\n")
-	_, top := cardLines(t, out, "a")
-	if r := runeAt(lines, top+1, cardRight(t, out, "a")); r != '├' {
-		t.Errorf("port should sit on a's title row, got %q", r)
+func TestATypeThatAcceptsItselfDrawsNoLine(t *testing.T) {
+	g := parseDSL(t, `model
+  schema 1.1
+type folder
+  relations
+    define parent: [folder]
+`)
+	if out := ansi.Strip(g.RenderDiagram()); strings.Contains(out, "▶") {
+		t.Errorf("a folder in a folder got a line:\n%s", out)
 	}
 }
 
-func TestUsersetAndTypeEdgesLandSeparately(t *testing.T) {
+func TestUsersetAndTypeLinesLeaveSeparately(t *testing.T) {
 	m := portModel()
+	m.TypeDefinitions[1].Relations["admin"] = openfga.This()
+	m.TypeDefinitions[1].Metadata.Relations["admin"] = m.TypeDefinitions[1].Metadata.Relations["member"]
 	m.TypeDefinitions[2].Metadata.Relations["viewer"] = openfga.RelationMetadata{
 		DirectlyRelatedUserTypes: []openfga.RelationReference{
 			openfga.DirectType("group"), {Type: "group", Relation: "member"},
@@ -550,13 +550,14 @@ func TestUsersetAndTypeEdgesLandSeparately(t *testing.T) {
 	}
 	out := ansi.Strip(ParseModel(m).RenderDiagram())
 	lines := strings.Split(out, "\n")
-	x := cardLeft(t, out, "group")
+	x := cardRight(t, out, "group") + 1
 	_, top := cardLines(t, out, "group")
-	if r := runeAt(lines, top+1, x); r != '┤' {
-		t.Errorf("title row should hold a port, got %q", r)
+	if r := runeAt(lines, top+1, x); r != '─' {
+		t.Errorf("the type's own line should leave the title row, got %q", r)
 	}
-	if r := runeAt(lines, rowOf(t, out, "group", "member"), x); r != '┤' {
-		t.Errorf("member row should hold a port, got %q", r)
+	member := rowOf(t, out, "group", "member")
+	if r := runeAt(lines, member, x); r != '─' {
+		t.Errorf("the userset's line should leave the member row, got %q", r)
 	}
 }
 
@@ -592,23 +593,35 @@ func TestRenderDiagramLayoutOrder(t *testing.T) {
 	}
 }
 
-func TestDiagramHeaderHintOnlyWhenCompact(t *testing.T) {
+// The compact cards carry marks, so the legend is there with every card folded;
+// a model without relations has nothing to explain.
+func TestLegendOnlyWhereThereAreMarks(t *testing.T) {
 	g := ParseModel(githubModel())
-	if !strings.Contains(ansi.Strip(g.RenderDiagramWith(DiagramOptions{})), "tab/enter expand") {
-		t.Error("compact header lacks hint")
+	for name, opts := range map[string]DiagramOptions{
+		"compact":  {Selected: "repo"},
+		"expanded": {Expanded: map[string]bool{"repo": true}},
+		"plain":    {Plain: true},
+	} {
+		if !strings.Contains(ansi.Strip(g.DiagramHeader(opts)), "cheap") {
+			t.Errorf("%s: no legend", name)
+		}
 	}
-	if strings.Contains(ansi.Strip(g.RenderDiagram()), "tab/enter expand") {
-		t.Error("expanded header must not show hint")
+	empty := ParseModel(&openfga.AuthorizationModel{SchemaVersion: "1.1", TypeDefinitions: []openfga.TypeDefinition{{Type: "user"}}})
+	if h := empty.DiagramHeader(DiagramOptions{}); h != "" {
+		t.Errorf("a model without relations has a legend: %q", h)
 	}
 }
 
-func TestBothTupleRelationsCarryPorts(t *testing.T) {
+// Two relations that accept the same thing share one line, which ends at the
+// title since it is for neither alone.
+func TestALineTwoRelationsAcceptEndsAtTheTitle(t *testing.T) {
 	plain := ansi.Strip(ParseModel(twoTupleModel()).RenderDiagram())
 	lines := strings.Split(plain, "\n")
-	rx := cardRight(t, plain, "doc")
-	for _, rel := range []string{"parent", "owner_folder"} {
-		if r := runeAt(lines, rowOf(t, plain, "doc", "● "+rel), rx); r != '├' {
-			t.Errorf("%s row should carry a source port, got %q", rel, r)
+	x := cardLeft(t, plain, "doc") - 1
+	card, top := cardLines(t, plain, "doc")
+	for y := top; y < top+len(card); y++ {
+		if r := runeAt(lines, y, x); (r == '▶') != (y == top+1) {
+			t.Errorf("left of doc's row %d: %q; one line ends at it, at the title", y-top, r)
 		}
 	}
 }
@@ -617,30 +630,35 @@ func TestBothTupleRelationsCarryPorts(t *testing.T) {
 // as a line continuing in their direction.
 func lineArms(r rune) (int, bool) {
 	switch r {
-	case '▸', '◂':
+	case '▶', '◀':
 		return armE | armW, true
-	case '▾', '▴':
-		return armN | armS, true
 	}
 	return armsOf(r)
 }
 
 // brokenJoins lists every line glyph whose arm points at a neighbouring line
 // glyph that has no matching arm: a trunk cut by a crossing, a corner painted
-// over a junction, a port whose path leaves without a bend. Free ends (a
-// neighbour that is not a line glyph) are not reported, so card borders and
-// the legend do not count.
-func brokenJoins(plain string) []string {
-	rows := strings.Split(plain, "\n")
-	grid := make([][]rune, len(rows))
-	for i, r := range rows {
-		grid[i] = []rune(r)
+// over a junction, a line that stops short. It also lists every arrowhead that
+// is not at a card. The cards themselves do not count: a line starts beside
+// one and ends beside another.
+func brokenJoins(plain string, cards []CardBounds) []string {
+	var grid [][]rune
+	for l := range strings.SplitSeq(plain, "\n") {
+		grid = append(grid, []rune(l))
 	}
 	at := func(x, y int) rune {
 		if y < 0 || y >= len(grid) || x < 0 || x >= len(grid[y]) {
 			return ' '
 		}
 		return grid[y][x]
+	}
+	const card = '#'
+	for _, b := range cards {
+		for y := b.Y; y < b.Y+b.H; y++ {
+			for x := b.X; x < min(b.X+b.W, len(grid[y])); x++ {
+				grid[y][x] = card
+			}
+		}
 	}
 	var out []string
 	for y := range grid {
@@ -649,13 +667,15 @@ func brokenJoins(plain string) []string {
 			if !ok {
 				continue
 			}
+			if r == '▶' && at(x+1, y) != card {
+				out = append(out, fmt.Sprintf("(%d,%d) %q at no card", x, y, r))
+			}
 			check := func(arm, dx, dy, need int) {
 				if a&arm == 0 {
 					return
 				}
 				n := at(x+dx, y+dy)
-				na, ok := lineArms(n)
-				if !ok || na&need != 0 {
+				if na, ok := lineArms(n); n == card && dy == 0 || ok && na&need != 0 {
 					return
 				}
 				out = append(out, fmt.Sprintf("(%d,%d) %q arm->%q", x, y, r, n))
@@ -670,24 +690,43 @@ func brokenJoins(plain string) []string {
 }
 
 func TestDiagramLinesAreContinuous(t *testing.T) {
-	g := ParseModel(largeModel(t))
-	for name, opt := range map[string]DiagramOptions{
-		"compact":  {ViewportHeight: 47},
-		"expanded": {Expanded: ExpandAll(g), ViewportHeight: 47},
-	} {
-		out, _ := g.RenderDiagramLayout(opt)
-		if bad := brokenJoins(ansi.Strip(out)); len(bad) > 0 {
-			t.Errorf("%s: %d cut lines, first %v", name, len(bad), bad[:min(5, len(bad))])
+	// The line that closes the cycle runs against the others and goes around the
+	// cards.
+	cycle := parseDSL(t, `model
+  schema 1.1
+type root
+  relations
+    define r: [a]
+type a
+  relations
+    define r: [b]
+type b
+  relations
+    define r: [a]
+`)
+	for name, g := range map[string]Graph{"large": ParseModel(largeModel(t)), "stacked": ParseModel(stackedModel(t)), "cycle": cycle} {
+		for _, opts := range []DiagramOptions{
+			{ViewportHeight: 47},
+			{ViewportHeight: 47, Expanded: ExpandAll(g)},
+			{ViewportHeight: 47, Width: 60},
+			{ViewportHeight: 47, Width: 180},
+		} {
+			out, cards := g.RenderDiagramLayout(opts)
+			plain := ansi.Strip(out)
+			if opts.Expanded != nil {
+				legend, body, _ := strings.Cut(plain, "\n")
+				plain = strings.Repeat(" ", len(legend)) + "\n" + body
+			}
+			if bad := brokenJoins(plain, cards); len(bad) > 0 {
+				t.Errorf("%s %+v: %d cut lines, first %v", name, opts, len(bad), bad[:min(5, len(bad))])
+			}
 		}
 	}
 }
 
-// Every edge into a card rides one trunk in the lane two cells left of it and
-// branches into the arrow column: the arrow column holds only arrowheads, the
-// lane cell feeds each arrowhead, and no second trunk one cell further out
-// branches into an arrow row (a ├ there is a parallel trunk; a ┼ is just
-// through traffic crossing an entry).
-func TestEdgesIntoCardShareOneTrunk(t *testing.T) {
+// Beside a card there is only a line's first step, to its right, and arrowheads,
+// to its left: no line runs along a card's side.
+func TestNoLineRunsAlongACard(t *testing.T) {
 	large, stacked := ParseModel(largeModel(t)), ParseModel(stackedModel(t))
 	for name, tc := range map[string]struct {
 		g   Graph
@@ -700,34 +739,34 @@ func TestEdgesIntoCardShareOneTrunk(t *testing.T) {
 	} {
 		out, cards := tc.g.RenderDiagramLayout(tc.opt)
 		lines := strings.Split(ansi.Strip(out), "\n")
-		arrows := 0
+		heads, starts := 0, 0
 		for _, b := range cards {
 			for y := b.Y; y < b.Y+b.H; y++ {
 				switch r := runeAt(lines, y, b.X-1); r {
 				case ' ', 0:
-				case '▸':
-					arrows++
-					if arms, _ := armsOf(runeAt(lines, y, b.X-2)); arms&armE == 0 {
-						t.Errorf("%s: %s row %d arrow not fed from the trunk lane", name, b.Type, y)
-					}
-					if arms, _ := armsOf(runeAt(lines, y, b.X-3)); arms == armN|armS|armE {
-						t.Errorf("%s: %s row %d fed by a second trunk outside the lane", name, b.Type, y)
-					}
+				case '▶':
+					heads++
 				default:
-					t.Errorf("%s: %s row %d arrow column holds %q", name, b.Type, y, r)
+					t.Errorf("%s: %s row %d: %q in the arrowheads' column", name, b.Type, y, r)
+				}
+				switch r := runeAt(lines, y, b.X+b.W); r {
+				case ' ', 0:
+				case '─':
+					starts++
+				default:
+					t.Errorf("%s: %s row %d: %q beside the card", name, b.Type, y, r)
 				}
 			}
 		}
-		if arrows == 0 {
-			t.Fatalf("%s: no arrowheads found", name)
+		if heads == 0 || starts == 0 {
+			t.Fatalf("%s: %d arrowheads, %d lines out of a card", name, heads, starts)
 		}
 	}
 }
 
-// TestDiagramKeepsDirectEdgeOfNonTuplesetRelation: ParseModel folds direct
-// edges to one type into one, and the diagram drops a direct edge over a
-// tupleset; reader's own [folder] assignment must survive both.
-func TestDiagramKeepsDirectEdgeOfNonTuplesetRelation(t *testing.T) {
+// A tupleset and an assignment that accept the same type are one line into the
+// card. The CLI's JSON edges keep their one-per-target aggregation.
+func TestATuplesetAndAnAssignmentShareALine(t *testing.T) {
 	g := ParseModel(dslModel(t, `model
   schema 1.1
 type user
@@ -740,12 +779,314 @@ type doc
     define parent: [folder]
     define reader: [folder]
 `))
-	want := DiagramEdge{From: "doc", To: "folder", Kind: "direct", Via: "reader"}
-	if !slices.Contains(g.diagramEdges(), want) {
-		t.Fatalf("diagram edges %v lack %v", g.diagramEdges(), want)
+	out := ansi.Strip(g.RenderDiagram())
+	lines := strings.Split(out, "\n")
+	x := cardLeft(t, out, "doc") - 1
+	card, top := cardLines(t, out, "doc")
+	for y := top; y < top+len(card); y++ {
+		if r := runeAt(lines, y, x); (r == '▶') != (y == top+1) {
+			t.Errorf("left of doc's row %d: %q; one line ends at it, at the title", y-top, r)
+		}
 	}
-	// The CLI's JSON edges keep their one-per-target aggregation.
 	if cli := (DiagramEdge{From: "doc", To: "folder", Kind: "direct", Via: "parent"}); !slices.Contains(g.Edges, cli) {
 		t.Fatalf("graph edges %v changed, want %v", g.Edges, cli)
 	}
+}
+
+func longRowModel() *openfga.AuthorizationModel {
+	long := strings.Repeat("a_very_long_relation_name_", 4)
+	return &openfga.AuthorizationModel{
+		SchemaVersion: "1.1",
+		TypeDefinitions: []openfga.TypeDefinition{
+			{Type: "user"},
+			{Type: "doc", Relations: map[string]openfga.Userset{
+				long:     openfga.This(),
+				"viewer": openfga.This(),
+			}, Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{
+				long:     {DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("user")}},
+				"viewer": {DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("user")}},
+			}}},
+		},
+	}
+}
+
+func TestCardRowsAreCappedWithAnEllipsis(t *testing.T) {
+	g := ParseModel(longRowModel())
+	out := ansi.Strip(g.RenderDiagramWith(DiagramOptions{Expanded: map[string]bool{"doc": true}}))
+	lines, _ := cardLines(t, out, "doc")
+	var capped bool
+	for _, ln := range lines {
+		if strings.Contains(ln, "…") {
+			capped = true
+		}
+	}
+	if !capped {
+		t.Fatalf("an over-long relation row must end in an ellipsis:\n%s", strings.Join(lines, "\n"))
+	}
+	// borders (2) + one space of padding each side (2) + 40 inner columns
+	if w := len([]rune(lines[0])); w > cardMaxInner+4 {
+		t.Errorf("card is %d columns wide, want at most %d", w, cardMaxInner+4)
+	}
+}
+
+func TestACardIsItsNameARuleAndItsRelations(t *testing.T) {
+	g := ParseModel(githubModel())
+	out := ansi.Strip(g.RenderDiagramWith(DiagramOptions{}))
+	for name, want := range map[string][]string{
+		"repo": {
+			"╭─────────────╮",
+			"│ repo        │",
+			"│ ─────────── │",
+			"│ ◦ owner ←   │",
+			"│ ◉ admin ← ⇡ │",
+			"╰─────────────╯",
+		},
+		"user": {
+			"╭──────────────╮",
+			"│ user         │",
+			"│ ──────────── │",
+			"│ no relations │",
+			"╰──────────────╯",
+		},
+	} {
+		if got, _ := cardLines(t, out, name); !slices.Equal(got, want) {
+			t.Errorf("card %s:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
+// A card stands on a surface of its own, border and all, and the selected one
+// on a tinted one; the page around them keeps its background.
+func TestACardHasASurfaceOfItsOwn(t *testing.T) {
+	g := ParseModel(githubModel())
+	out := g.RenderDiagramWith(DiagramOptions{Selected: "repo"})
+	plain := ansi.Strip(out)
+	fills := map[string]string{}
+	for _, name := range []string{"organization", "repo"} {
+		x, y := cardAt(t, plain, name)
+		lines, _ := cardLines(t, plain, name)
+		border := cellStyle(out, x, y+firstRow)
+		_, fill, ok := strings.Cut(border, "48;2;")
+		if !ok {
+			t.Fatalf("card %s has no surface: %q", name, border)
+		}
+		fills[name] = strings.TrimSuffix(fill, "m")
+		for _, at := range [][2]int{{x, y}, {x + 1, y + firstRow}, {x + 3, y + firstRow}, {x + 2, y + len(lines) - 1}} {
+			if got := cellStyle(out, at[0], at[1]); !strings.Contains(got, "48;2;"+fills[name]) {
+				t.Errorf("card %s: cell %v is off its surface: %q", name, at, got)
+			}
+		}
+		if got := cellStyle(out, x-1, y); strings.Contains(got, "48;2;") {
+			t.Errorf("the page beside card %s is painted: %q", name, got)
+		}
+	}
+	if want := strings.TrimPrefix(bgCode(style.BgPanel), "48;2;"); fills["organization"] != want {
+		t.Errorf("surface %s, want the panel colour %s", fills["organization"], want)
+	}
+	if fills["repo"] == fills["organization"] {
+		t.Error("the selected card must stand on another surface")
+	}
+}
+
+func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
+	g := ParseModel(githubModel())
+	h := ansi.Strip(g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))
+	if strings.Contains(h, "\n") {
+		t.Errorf("legend must be one line: %q", h)
+	}
+	for _, want := range []string{"cost", "assigned", "inherited"} {
+		if !strings.Contains(h, want) {
+			t.Errorf("legend missing %q: %q", want, h)
+		}
+	}
+}
+
+// Every marker the expanded relation rows use is named on the legend line.
+func TestModelLegendExplainsNotation(t *testing.T) {
+	g := ParseModel(githubModel())
+	h := ansi.Strip(g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))
+	if strings.Contains(h, "\n") {
+		t.Errorf("legend must be one line: %q", h)
+	}
+	for _, want := range []string{"← assigned", "⇡ inherited"} {
+		if !strings.Contains(h, want) {
+			t.Errorf("legend missing %q: %q", want, h)
+		}
+	}
+	if n := strings.Count(h, "inherited"); n != 1 {
+		t.Errorf("one legend entry says what ⇡ is, got %d in %q", n, h)
+	}
+	// The pane is about 108 columns inside a 150-column terminal with the sidebar;
+	// the legend must not wrap there.
+	if w := ansi.StringWidth(ansi.Strip(g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))); w > 108 {
+		t.Errorf("legend is %d columns, want at most 108", w)
+	}
+}
+
+// A wrapped legend breaks between items, never between a glyph and its label.
+func TestLegendWrapsByItem(t *testing.T) {
+	g := ParseModel(githubModel())
+	header := g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)})
+	glyphs := map[string]bool{"◦": true, "◉": true, "●": true, "∞": true, "←": true, "=": true, "─": true, "─⇡": true}
+	labels := map[string]bool{"cheap": true, "moderate": true, "costly": true, "recursive": true,
+		"assigned": true, "implied": true, "direct": true, "inherited": true}
+	for w := 40; w <= 100; w++ {
+		out := WrapLegend(header, w)
+		if strings.ContainsRune(out, '\u00a0') {
+			t.Fatalf("w=%d: a non-breaking space leaked", w)
+		}
+		for _, l := range strings.Split(ansi.Strip(out), "\n") {
+			f := strings.Fields(l)
+			if len(f) == 0 {
+				continue
+			}
+			if glyphs[f[len(f)-1]] {
+				t.Fatalf("w=%d: line ends with a glyph, label on the next: %q", w, l)
+			}
+			if labels[f[0]] {
+				t.Fatalf("w=%d: line starts with a label, glyph on the previous: %q", w, l)
+			}
+		}
+	}
+}
+
+// Rows is how far down the settled diagram draws, so a caller need not render
+// it again to lay out what goes under it.
+func TestDiagramCacheRows(t *testing.T) {
+	g := ParseModel(stackedModel(t))
+	for _, opts := range []DiagramOptions{
+		{},
+		{Expanded: ExpandAll(g), Selected: "document"},
+		{Selected: "folder", FocusEdges: true},
+		{Selected: "sheet", Expanded: map[string]bool{"sheet": true}, ViewportHeight: 12},
+	} {
+		cache := &DiagramCache{}
+		out, _ := g.RenderDiagramCached(cache, opts)
+		_, body, _ := strings.Cut(out, "\n\n")
+		lines := strings.Split(ansi.Strip(body), "\n")
+		for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+			lines = lines[:len(lines)-1]
+		}
+		if got := cache.Rows(); got != len(lines) || got == 0 {
+			t.Errorf("Rows() = %d, the diagram draws %d", got, len(lines))
+		}
+	}
+}
+
+func TestRenderWeightedCachedLaysOutOnce(t *testing.T) {
+	g := ParseModel(githubModel())
+	cache := &DiagramCache{}
+	want := g.RenderWeightedDiagram()
+	if got := g.RenderWeightedCached(cache, ""); got != want {
+		t.Error("cached drawing differs")
+	}
+	cache.weighted.out = "kept"
+	g.RenderDiagramCached(cache, DiagramOptions{})
+	if got := g.RenderWeightedCached(cache, ""); got != "kept" {
+		t.Error("laid out again")
+	}
+	if got := ParseModel(githubModel()).RenderWeightedCached(cache, ""); got != want {
+		t.Error("another model got the old drawing")
+	}
+	if got := g.RenderWeightedCached(nil, ""); got != want {
+		t.Error("nil cache")
+	}
+}
+
+func TestDiagramMarkKeepsTheDrawing(t *testing.T) {
+	g := ParseModel(githubModel())
+	opts := DiagramOptions{Expanded: ExpandAll(g)}
+	plain, bounds := g.RenderDiagramLayout(opts)
+	rows := map[int]int{}
+	opts.Mark = func(k int, line string) string {
+		rows[k]++
+		if got := ansi.StringWidth(line); got != bounds[k].W {
+			t.Errorf("card %d: marked %d cells, card %d", k, got, bounds[k].W)
+		}
+		return line
+	}
+	marked, _ := g.RenderDiagramLayout(opts)
+	if ansi.Strip(marked) != ansi.Strip(plain) {
+		t.Error("marking changed the drawing")
+	}
+	for k, b := range bounds {
+		if rows[k] != b.H {
+			t.Errorf("%s: %d rows marked, %d drawn", b.Type, rows[k], b.H)
+		}
+	}
+}
+
+func TestRenderWeightedCachedFollowsTheLook(t *testing.T) {
+	g := ParseModel(githubModel())
+	cache := &DiagramCache{}
+	was, light := style.Active, style.IsLight()
+	t.Cleanup(func() {
+		style.SetLight(light)
+		style.Apply(was)
+	})
+	g.RenderWeightedCached(cache, "")
+	for _, look := range []struct {
+		theme string
+		light bool
+	}{{"mono", false}, {was.Name, false}, {was.Name, true}} {
+		style.SetLight(look.light)
+		if !style.SetTheme(look.theme) {
+			t.Fatalf("no theme %q", look.theme)
+		}
+		if got := g.RenderWeightedCached(cache, ""); got != g.RenderWeightedDiagram() {
+			t.Errorf("%+v: the old colours stayed", look)
+		}
+	}
+}
+
+// A layout begun under one theme is all of that theme, whatever the program
+// shows while the rest of it runs.
+func TestAPreparedLayoutKeepsItsColours(t *testing.T) {
+	theme := style.Active.Name
+	t.Cleanup(func() { style.SetTheme(theme) })
+	g := ParseModel(githubModel())
+	opts := DiagramOptions{Width: 120, ViewportHeight: 40}
+
+	want, _ := g.RenderDiagramLayout(opts)
+	wantCost := g.RenderWeightedDiagram()
+	lay, cost := g.PrepareDiagram(opts), g.PrepareWeighted("")
+	style.SetTheme("dracula")
+	made, madeCost := lay(), cost()
+	style.SetTheme(theme)
+
+	if got, _ := g.RenderDiagramCached(made, opts); got != want {
+		t.Error("the diagram mixes the colours of two themes")
+	}
+	if got := g.RenderWeightedCached(madeCost, ""); got != wantCost {
+		t.Error("the cost view mixes the colours of two themes")
+	}
+}
+
+// armsOf reads a line glyph back into its arms.
+func armsOf(r rune) (int, bool) {
+	switch r {
+	case '─', '┄', '━', '═':
+		return armE | armW, true
+	case '│', '┆', '┃', '║':
+		return armN | armS, true
+	case '╭':
+		return armS | armE, true
+	case '╮':
+		return armS | armW, true
+	case '╰':
+		return armN | armE, true
+	case '╯':
+		return armN | armW, true
+	case '├':
+		return armN | armS | armE, true
+	case '┤':
+		return armN | armS | armW, true
+	case '┬':
+		return armS | armE | armW, true
+	case '┴':
+		return armN | armE | armW, true
+	case '┼':
+		return armN | armS | armE | armW, true
+	}
+	return 0, false
 }

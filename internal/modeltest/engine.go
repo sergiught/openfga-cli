@@ -19,12 +19,12 @@ type Resolver interface {
 	// Read returns the "user" side of the tuples matching object#relation. It
 	// backs the narrator's tuple-to-userset resolution.
 	Read(ctx context.Context, s Scope, object, relation string) ([]string, error)
-	// ReadConditions returns, for object#relation, the ABAC condition name(s)
-	// attached to each user's direct tuple(s), keyed by user string (a user with
-	// no condition is absent from the map). It backs per-condition coverage
-	// attribution so a condition:<name>=true/=false branch is only credited when
-	// that specific condition was exercised.
-	ReadConditions(ctx context.Context, s Scope, object, relation string) (map[string][]string, error)
+	// ReadConditions returns, for object#relation, the ABAC condition on
+	// each user's direct tuple, keyed by user string (a user with no condition is
+	// absent from the map). It backs per-condition coverage attribution, so a
+	// condition:<name>=true/=false branch is only credited when that specific
+	// condition was exercised, and says whether a single tuple holds.
+	ReadConditions(ctx context.Context, s Scope, object, relation string) (map[string]*openfgav1.RelationshipCondition, error)
 }
 
 // Engine runs a test suite against an authorization model and tuple set: it

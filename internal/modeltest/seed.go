@@ -10,6 +10,7 @@ import (
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+	httpmiddleware "github.com/openfga/openfga/pkg/middleware/http"
 )
 
 // Seed boots the embedded OpenFGA engine as a real localhost HTTP server
@@ -109,9 +110,15 @@ func ServeHTTP(ctx context.Context, eng Engine) (endpoint string, stop func(), e
 	if !ok {
 		return "", nil, fmt.Errorf("serve http: engine %T has no in-process server", eng)
 	}
-	mux := runtime.NewServeMux()
+	mux := runtime.NewServeMux(
+		runtime.WithErrorHandler(gatewayError),
+		runtime.WithForwardResponseOption(httpmiddleware.HTTPResponseModifier),
+	)
 	if err = openfgav1.RegisterOpenFGAServiceHandlerServer(ctx, mux, srv); err != nil {
 		return "", nil, fmt.Errorf("register http handlers: %w", err)
+	}
+	if err = mux.HandlePath(http.MethodGet, "/healthz", serving); err != nil {
+		return "", nil, fmt.Errorf("register health check: %w", err)
 	}
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -123,7 +130,7 @@ func ServeHTTP(ctx context.Context, eng Engine) (endpoint string, stop func(), e
 	// while dribbling out request headers. The listener is loopback-only, so
 	// this is defense in depth rather than an exposure fix; the timeout covers
 	// only the header phase, so it can't cut a slow in-flight query short.
-	httpSrv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	httpSrv := &http.Server{Handler: localOnly(mux), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = httpSrv.Serve(lis) }()
 
 	var stopOnce sync.Once

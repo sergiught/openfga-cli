@@ -22,8 +22,11 @@ type Finding struct {
 	Before   string `json:"before"`
 	After    string `json:"after"`
 	Reason   string `json:"reason"`
-	Proof    string `json:"proof"`
-	Tier     Tier   `json:"tier"`
+	// Title is an advisory finding in one sentence, where Reason says more
+	// than a list row holds; a safe rewrite's Reason is that sentence.
+	Title string `json:"-"`
+	Proof string `json:"proof"`
+	Tier  Tier   `json:"tier"`
 	// Key is the serialized FindingKey, set by Analyze so JSON consumers can
 	// correlate findings.
 	Key string `json:"key" jsonschema_description:"Stable identity: type#relation:id:proof, with #N appended when the same finding is applied more than once."`

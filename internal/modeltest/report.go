@@ -298,7 +298,7 @@ func formatSeconds(ms int64) string {
 func failureMessage(ar AssertionResult) string {
 	switch {
 	case ar.Explain != nil && ar.Explain.NearestMiss != "":
-		return fmt.Sprintf("expected %v, got %v; nearest miss: %s", ar.Expected, ar.Got, ar.Explain.NearestMiss)
+		return fmt.Sprintf("expected %v, got %v. %s", ar.Expected, ar.Got, ar.Explain.NearestMiss)
 	case ar.Explain != nil && ar.Explain.SetDiff != nil && (len(ar.Explain.SetDiff.Unexpected) > 0 || len(ar.Explain.SetDiff.Missing) > 0):
 		sd := ar.Explain.SetDiff
 
