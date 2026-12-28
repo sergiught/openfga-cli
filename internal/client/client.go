@@ -497,8 +497,13 @@ func checkAddress(what, raw string) error {
 	if apilog.UnreadableUserinfo(raw) {
 		return unreadableURL(what, raw)
 	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		// Not left to the SDK: its error repeats the parser's reason whole.
+		return fmt.Errorf("invalid %s: %s", what, apilog.ParseReason(err))
+	}
 	// The SDK's API errors have the address unquoted, where a space would end it.
-	if u, err := url.Parse(raw); err == nil && strings.Contains(u.RawQuery, " ") {
+	if strings.Contains(u.RawQuery, " ") {
 		return fmt.Errorf("invalid %s: write a space in the query as %%20", what)
 	}
 	return nil
@@ -507,7 +512,7 @@ func checkAddress(what, raw string) error {
 // unreadableURL is the error for an address apilog.UnreadableUserinfo reports.
 // The address is not quoted. Where it can't be read even without the user and
 // password, and no "@" follows the server, escaping them would not help, so the
-// parser's reason is given: it then quotes nothing of them.
+// parser's reason is given, without what it quotes.
 func unreadableURL(what, raw string) error {
 	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
 		end := strings.IndexAny(rest, "/?#")
@@ -516,10 +521,8 @@ func unreadableURL(what, raw string) error {
 		}
 		authority, tail := rest[:end], rest[end:]
 		if !strings.Contains(tail, "@") {
-			_, err := url.Parse(scheme + "://" + authority[strings.LastIndex(authority, "@")+1:] + tail)
-			var bad *url.Error
-			if errors.As(err, &bad) {
-				return fmt.Errorf("invalid %s: %w", what, bad.Err)
+			if _, err := url.Parse(scheme + "://" + authority[strings.LastIndex(authority, "@")+1:] + tail); err != nil {
+				return fmt.Errorf("invalid %s: %s", what, apilog.ParseReason(err))
 			}
 		}
 	}

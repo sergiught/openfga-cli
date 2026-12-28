@@ -1,6 +1,7 @@
 package apilog
 
 import (
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -119,4 +120,16 @@ func UnreadableUserinfo(raw string) bool {
 	// Without a scheme and a host, the "://" was one further on.
 	u, err := url.Parse(raw)
 	return err != nil || u.Scheme == "" || u.Host == ""
+}
+
+// ParseReason is the reason in the URL parser's error, alone and up to what it
+// quotes: the whole error quotes the address, and the reason a piece of it.
+func ParseReason(err error) string {
+	reason := err.Error()
+	var bad *url.Error
+	if errors.As(err, &bad) {
+		reason = bad.Err.Error()
+	}
+	reason, _, _ = strings.Cut(reason, ` "`)
+	return reason
 }

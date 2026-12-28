@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/cmdmeta"
@@ -155,15 +156,7 @@ func validatePath(path string) error {
 	// another server, and get the credentials.
 	ref, err := url.Parse(strings.TrimPrefix(path, "/"))
 	if err != nil {
-		// The reason alone, up to what it quotes: the whole error quotes the path,
-		// query included, and the reason a piece of it.
-		reason := err.Error()
-		var bad *url.Error
-		if errors.As(err, &bad) {
-			reason = bad.Err.Error()
-		}
-		reason, _, _ = strings.Cut(reason, ` "`)
-		return clierr.WithCode(clierr.CodeUsage, errors.New("invalid API path: "+reason))
+		return clierr.WithCode(clierr.CodeUsage, errors.New("invalid API path: "+apilog.ParseReason(err)))
 	}
 	if ref.Scheme != "" {
 		return errOtherServer

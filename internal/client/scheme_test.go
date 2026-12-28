@@ -140,3 +140,24 @@ func TestAnAddressHasNoRawSpaceInItsQuery(t *testing.T) {
 		t.Errorf("a space in the path is refused: %v", err)
 	}
 }
+
+// The parser's reason quotes a piece of the address, and the SDK's error repeats it.
+func TestAnAddressThatCannotBeParsedIsRefusedWithoutItsPieces(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://h/#access_token=%PW":      "invalid URL escape",
+		"https://u:pw@h/#access_token=%PW": "invalid URL escape",
+		"https://h/%PW":                    "invalid URL escape",
+		"https://h:PWaa/x":                 "invalid port",
+		"https://h h/x":                    "invalid character",
+	} {
+		if _, err := New(config.Resolved{APIURL: raw}); err == nil || err.Error() != "invalid API URL: "+want {
+			t.Errorf("New(API URL %q) = %v, want %s", raw, err, want)
+		}
+		_, err := New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
+			Method: config.AuthClientCredentials, ClientID: "id", ClientSecret: "s", TokenURL: raw,
+		}})
+		if err == nil || err.Error() != "invalid token URL: "+want {
+			t.Errorf("New(token URL %q) = %v, want %s", raw, err, want)
+		}
+	}
+}
