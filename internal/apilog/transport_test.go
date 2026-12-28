@@ -1,12 +1,14 @@
 package apilog
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -299,6 +301,50 @@ func TestRedactHeadersMasksCredentialsAndCookies(t *testing.T) {
 	}
 }
 
+// Asking the same URL again is a retry only when the call before it failed.
+func TestAttemptCountsOnlyRetriesOfAFailedCall(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		status int
+		err    error
+		want   int
+	}{
+		{"after a success", context.Background(), 200, nil, 1},
+		{"after a client error", context.Background(), 400, nil, 1},
+		{"after a rate limit", context.Background(), 429, nil, 2},
+		{"after a server error", context.Background(), 503, nil, 2},
+		{"after a transport error", context.Background(), 0, errors.New("connection reset"), 2},
+		{"after a cancelled call", cancelled, 0, context.Canceled, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := NewRecorder(4)
+			stub := &stubRT{err: tc.err}
+			if tc.err == nil {
+				stub.resp = newResp(tc.status, "")
+			}
+			rt := Transport(stub, rec, "https://api.example", nil)
+			for _, ctx := range []context.Context{tc.ctx, context.Background()} {
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example/stores", nil)
+				if resp, err := rt.RoundTrip(req); err == nil {
+					_ = resp.Body.Close()
+				}
+				stub.err, stub.resp = nil, newResp(200, "")
+			}
+			entries := rec.Snapshot()
+			if len(entries) != 2 {
+				t.Fatalf("recorded %d calls, want 2", len(entries))
+			}
+			// Oldest first.
+			if got := entries[1].Attempt; got != tc.want {
+				t.Errorf("attempt = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
 	for _, name := range []string{"apikey", "api_key", "key", "secret", "password", "signature", "sig", "code"} {
 		u, err := url.Parse("https://api.example/stores?" + name + "=s3cret&page_size=1&continuation_token=abc")
@@ -308,4 +354,32 @@ func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
 		assert.Contains(t, got, "page_size=1", name)
 		assert.Contains(t, got, "continuation_token=abc", name)
 	}
+}
+
+// earlyAnswer answers before it has read the request's body, and goes on
+// reading it, as net/http does when a server answers early.
+type earlyAnswer struct{ read chan struct{} }
+
+func (e earlyAnswer) RoundTrip(req *http.Request) (*http.Response, error) {
+	go func() {
+		defer close(e.read)
+		_, _ = io.Copy(io.Discard, iotest.OneByteReader(req.Body))
+	}()
+	return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody}, nil
+}
+
+// Meaningful under -race.
+func TestTransport_BodyStillBeingReadWhenTheAnswerIsIn(t *testing.T) {
+	base := earlyAnswer{read: make(chan struct{})}
+	rt := Transport(base, NewRecorder(4), "http://api.test", nil)
+	req, err := http.NewRequest(http.MethodPost, "http://api.test/stores", strings.NewReader(strings.Repeat("x", 4096)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	<-base.read
 }

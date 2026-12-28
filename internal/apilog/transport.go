@@ -1,6 +1,8 @@
 package apilog
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,7 +60,7 @@ func redactBody(b []byte) []byte {
 }
 
 // Transport returns an http.RoundTripper that records each attempt into rec.
-// It sits beneath the SDK's auth/retry chain (installed via WithBaseTransport),
+// It sits beneath the SDK's auth chain (installed via WithBaseTransport),
 // so it sees the fully-decorated request and the raw response, and re-wraps both
 // body streams so the SDK's own reads are never disturbed.
 //
@@ -91,9 +93,10 @@ type roundTripper struct {
 	apiHost           string
 	configuredHeaders []string
 
-	mu      sync.Mutex
-	lastURL string
-	attempt int
+	mu         sync.Mutex
+	lastCall   string
+	lastFailed bool
+	attempt    int
 }
 
 func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -116,10 +119,10 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := rt.base.RoundTrip(req)
 	e.Elapsed = time.Since(start)
-	e.Attempt = rt.nextAttempt(e.URL)
 	if reqCapture != nil {
 		e.ReqBody = reqCapture.body()
 	}
+	e.Attempt = rt.nextAttempt(e.Method+" "+e.URL+"\x00"+string(e.ReqBody), retryable(req, resp, err))
 
 	if err != nil {
 		e.Err = RedactText(err.Error())
@@ -154,7 +157,10 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// bodyCapture has a lock because net/http may still be reading a request's body
+// when the answer is in.
 type bodyCapture struct {
+	mu    sync.Mutex
 	data  []byte
 	total int64
 }
@@ -164,6 +170,8 @@ func newBodyCapture() *bodyCapture {
 }
 
 func (c *bodyCapture) add(p []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.total += int64(len(p))
 	remaining := maxBodyBytes - len(c.data)
 	if remaining > 0 {
@@ -172,6 +180,8 @@ func (c *bodyCapture) add(p []byte) {
 }
 
 func (c *bodyCapture) body() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	out := redactBody(append([]byte(nil), c.data...))
 	if c.total > maxBodyBytes {
 		out = append(out, []byte(fmt.Sprintf("\n… [truncated, %d bytes total]", c.total))...)
@@ -212,18 +222,32 @@ func (r *recordingBody) Close() error {
 	return err
 }
 
-// nextAttempt returns 1 for a fresh URL and increments for consecutive
-// RoundTrips of the same URL, so back-to-back SDK retries roll up as attempts.
-func (rt *roundTripper) nextAttempt(url string) int {
+// nextAttempt returns 1 for a new request and counts up while consecutive
+// RoundTrips of one call (method, URL and body) follow a failed call, so
+// back-to-back retries roll up as attempts. failed says whether this call is
+// one worth retrying.
+func (rt *roundTripper) nextAttempt(call string, failed bool) int {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if url == rt.lastURL {
+	if call == rt.lastCall && rt.lastFailed {
 		rt.attempt++
 	} else {
-		rt.lastURL = url
+		rt.lastCall = call
 		rt.attempt = 1
 	}
+	rt.lastFailed = failed
 	return rt.attempt
+}
+
+// retryable reports whether a call failed in a way that may be retried: no
+// answer, a rate limit or a server error. Not every such call is (a write is not
+// repeated on a 5xx), so the same call made again by hand counts as an attempt
+// too. A call its caller cancelled did not fail.
+func retryable(req *http.Request, resp *http.Response, err error) bool {
+	if err != nil {
+		return !errors.Is(req.Context().Err(), context.Canceled)
+	}
+	return resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError
 }
 
 // redactHeaders clones h and masks credentials and session material commonly

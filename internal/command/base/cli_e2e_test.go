@@ -191,7 +191,7 @@ func TestUsageErrorVsRuntimeError(t *testing.T) {
 	if strings.Contains(out+errb, "--help for usage") {
 		t.Errorf("runtime error should not print a usage hint:\nout=%s\nerr=%s", out, errb)
 	}
-	if !strings.Contains(errb, "cannot reach") {
+	if !strings.Contains(errb, "could not reach") {
 		t.Errorf("network error should be humanized:\n%s", errb)
 	}
 }
