@@ -97,17 +97,30 @@ func NewInit(c *cli.CLI) *cobra.Command {
 						return err
 					}
 				}
+				var askErr error
 				if apiURL == "" {
-					apiURL = prompt.Ask(cmd, "OpenFGA API URL", config.DefaultAPIURL)
+					apiURL, askErr = prompt.Ask(cmd, "OpenFGA API URL", config.DefaultAPIURL)
+					if askErr != nil {
+						return askErr
+					}
 				}
 				if token == "" && !tokenStdin {
-					token = prompt.AskSecret(cmd, "API token (leave blank for none)")
+					token, askErr = prompt.AskSecret(cmd, "API token (leave blank for none)")
+					if askErr != nil {
+						return askErr
+					}
 				}
 				if storeID == "" {
-					storeID = prompt.Ask(cmd, "Store ID (optional)", "")
+					storeID, askErr = prompt.Ask(cmd, "Store ID (optional)", "")
+					if askErr != nil {
+						return askErr
+					}
 				}
 				if modelID == "" {
-					modelID = prompt.Ask(cmd, "Authorization Model ID (optional)", "")
+					modelID, askErr = prompt.Ask(cmd, "Authorization Model ID (optional)", "")
+					if askErr != nil {
+						return askErr
+					}
 				}
 				if token != "" {
 					auth = config.Auth{Method: config.AuthAPIToken, Token: token}

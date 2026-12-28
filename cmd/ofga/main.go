@@ -43,10 +43,20 @@ func ignoreBrokenPipeSignal() {
 	}
 }
 
+// shutdownSignals is what cancels a run. SIGHUP is left out when it arrives
+// ignored, as under nohup: handling it would override that.
+func shutdownSignals(hupIgnored bool) []os.Signal {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !hupIgnored {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return sigs
+}
+
 func main() {
 	ignoreBrokenPipeSignal()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals(signal.Ignored(syscall.SIGHUP))...)
 	defer stop()
 
 	// Config loads before cobra parses flags, so --config is read from argv here
@@ -162,9 +172,9 @@ func main() {
 			// the CodeUsage classification rather than RanCommand.
 			code = clierr.CodeUsage
 			output.Hintf(root.ErrWriter(), "run '%s --help' for usage", cmd.CommandPath())
-		} else if !errors.Is(err, prompt.ErrAborted) && logger.GetLevel() > log.DebugLevel {
-			// A deliberate abort has nothing more to show under debug logging;
-			// only hint for
+		} else if !errors.Is(err, prompt.ErrAborted) && code != clierr.CodeCanceled && logger.GetLevel() > log.DebugLevel {
+			// A deliberate abort or cancel has nothing more to show under debug
+			// logging; only hint for
 			// genuine failures where extra detail could help.
 			output.Hintf(root.ErrWriter(), "run with -d/--debug for more detail")
 		}
