@@ -92,7 +92,7 @@ ofga stores list   # succeeds => the signed-JWT client assertion was accepted
 ofga   # launches the TUI with the active profile
 ```
 
-Create a store / run a Check, then open the **API Logs** tab (press `8`). You
+Create a store / run a Check, then open the **API Logs** section (press `9`). You
 should see:
 
 - the OpenFGA API calls, with `Authorization: Bearer ***redacted***`;
@@ -104,13 +104,16 @@ should see:
 
 auth0-mock stamps the token's `iss` (and its discovery/JWKS URLs) from
 `ISSUER_URL`, regardless of the request host. The compose sets it to
-`http://host.docker.internal:3000/` so:
+`http://auth0-mock:8080/` so:
 
 - **OpenFGA** (in the container) validates `iss` against
-  `OPENFGA_AUTHN_OIDC_ISSUER` and fetches JWKS from
-  `host.docker.internal:3000` via the host gateway;
+  `OPENFGA_AUTHN_OIDC_ISSUER` and fetches JWKS from `auth0-mock:8080` inside
+  the compose network;
 - **your CLI** (on the host) fetches the token from `localhost:3000` — it
   doesn't care about `iss`, so the two URLs pointing at the same server is fine.
+
+Both ports are published on `127.0.0.1` only, since auth0-mock mints tokens for
+anyone who can reach it.
 
 ## Skip validation
 

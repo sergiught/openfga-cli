@@ -32,10 +32,8 @@ Type "ofga mappings" Sleep 400ms Enter
 Sleep 2s
 Enter Sleep 2s
 
-# The model dialog preselects model.fga, the file beside the mapping.
-Enter Sleep 2s
-
-# Rules: open the first rule; the preview shows the tuples its sample makes.
+# Rules: model.fga, the file beside the mapping, is used without asking. Open
+# the first rule; the preview shows the tuples its sample makes.
 Enter Sleep 3s
 
 # Check, then Tests.

@@ -7,8 +7,8 @@ Require ofga
 Set Shell "bash"
 Set FontFamily "MesloLGM Nerd Font Mono"
 Set FontSize 20
-Set Width 1200
-Set Height 700
+Set Width 1600
+Set Height 900
 Set Padding 20
 Set TypingSpeed 60ms
 Set Theme "Catppuccin Mocha"
@@ -23,26 +23,34 @@ Sleep 1s
 Type "ofga playground" Sleep 400ms Enter
 Sleep 4s
 
-# Stores: seven samples are preloaded. Open github.
+# Stores: seven samples are preloaded. Open github, which lands on its model.
 Type "2" Sleep 1500ms
-Enter Sleep 800ms
-Enter Sleep 1500ms
+Enter Sleep 2500ms
+
+# Open a type to see what gives each relation.
+Enter Sleep 2s
+Down Sleep 1500ms
+Escape Sleep 800ms
+
+# Tuples: the selected one is drawn, with the other tuples on its object.
+Type "4" Sleep 2s
+Down Sleep 1s
+Down Sleep 2s
 
 # Tuple Queries: is charles an admin of the repo, through team membership?
-Type "6" Sleep 1200ms
+# The answer draws the path that grants it.
+Type "6" Sleep 1500ms
 Type "user:charles" Sleep 300ms
 Enter Sleep 300ms
 Type "admin" Sleep 300ms
 Enter Sleep 300ms
 Type "repo:openfga/openfga" Sleep 300ms
-Enter Sleep 300ms
-Enter Sleep 2500ms
-Escape Sleep 800ms
+Ctrl+S Sleep 4s
+Escape Sleep 500ms
 
 # Tests: the sample's own test suite.
-Type "9" Sleep 1800ms
-Type "r" Sleep 3500ms
-Escape Sleep 800ms
+Type "8" Sleep 1500ms
+Type "t" Sleep 3500ms
 
 # Browsing and checking change nothing, so quitting asks nothing.
 Type "q"

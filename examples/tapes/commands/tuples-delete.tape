@@ -25,6 +25,8 @@ Show
 
 Sleep 1s
 Type "ofga tuples delete user:bob reader repo:acme/backend" Sleep 400ms Enter
+Sleep 1s
+Type "y" Sleep 400ms Enter
 Sleep 2s
 Type "ofga tuples read" Sleep 400ms Enter
 Sleep 3s

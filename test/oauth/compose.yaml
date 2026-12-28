@@ -10,22 +10,22 @@
 #
 # Issuer note: auth0-mock stamps the token `iss` (and its discovery/JWKS URLs)
 # from ISSUER_URL, independent of the request host. We set it to
-# host.docker.internal:3000 so OpenFGA (in the container network) and your CLI
-# (on the host) agree on the issuer while reaching the same server — OpenFGA via
-# the host gateway, the CLI via localhost:3000.
+# auth0-mock:8080, the address OpenFGA reaches it at inside the compose network.
+# The CLI on the host gets its tokens from localhost:3000.
+#
+# Both ports are published on 127.0.0.1 only: auth0-mock mints tokens for anyone
+# who can reach it.
 
 services:
   openfga:
     image: openfga/openfga:latest
     command: run
     ports:
-      - "8080:8080" # HTTP API the CLI talks to
+      - "127.0.0.1:8080:8080" # HTTP API the CLI talks to
     environment:
       OPENFGA_AUTHN_METHOD: oidc
-      OPENFGA_AUTHN_OIDC_ISSUER: http://host.docker.internal:3000/
+      OPENFGA_AUTHN_OIDC_ISSUER: http://auth0-mock:8080/
       OPENFGA_AUTHN_OIDC_AUDIENCE: https://api.openfga.local/
-    extra_hosts:
-      - "host.docker.internal:host-gateway" # Linux: reach the host's published ports
     depends_on:
       - auth0-mock
     healthcheck:
@@ -37,8 +37,9 @@ services:
   auth0-mock:
     image: ghcr.io/sergiught/auth0-mock:latest
     ports:
-      - "3000:8080" # token / JWKS / discovery on http://localhost:3000
+      - "127.0.0.1:3000:8080" # token / JWKS / discovery on http://localhost:3000
     environment:
       HTTP_ADDR: 0.0.0.0:8080
-      ISSUER_URL: http://host.docker.internal:3000/
+      ADMIN_ALLOW_REMOTE: "true" # it must listen on 0.0.0.0 in the container
+      ISSUER_URL: http://auth0-mock:8080/
       DEFAULT_AUDIENCE: https://api.openfga.local/
