@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -450,6 +451,11 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if r.ModelID != "" {
 		opts2 = append(opts2, openfga.WithAuthorizationModelID(r.ModelID))
 	}
+	// The token request's error quotes this one the same way.
+	if a := r.Auth; (a.Method == config.AuthClientCredentials || a.Method == config.AuthPrivateKeyJWT) &&
+		apilog.UnreadableUserinfo(a.TokenURL) {
+		return nil, unreadableURL("token URL", a.TokenURL)
+	}
 	authOpt, err := authOption(r.Auth)
 	if err != nil {
 		return nil, err
@@ -457,8 +463,26 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if authOpt != nil {
 		opts2 = append(opts2, authOpt)
 	}
+	// The SDK quotes an address it can't parse, password and all, and the
+	// warning below would name part of one as the server. Without "://" the
+	// message further down says what to add.
+	if strings.Contains(r.APIURL, "://") && apilog.UnreadableUserinfo(r.APIURL) {
+		return nil, unreadableURL("API URL", r.APIURL)
+	}
 	if msg := plaintextCredentialWarning(r.APIURL, r.Auth); msg != "" {
 		httpWarnOnce.Do(func() { fmt.Fprintln(os.Stderr, msg) })
+	}
+
+	// The SDK's own words for it, "need an http(s) scheme and host", don't say
+	// what to type.
+	if !strings.Contains(r.APIURL, "://") {
+		// Without "://" nothing says where a password ends, so an address
+		// that may hold one is not quoted.
+		quoted := ""
+		if !strings.Contains(r.APIURL, "@") {
+			quoted = fmt.Sprintf(" %q", apilog.RedactText(r.APIURL))
+		}
+		return nil, fmt.Errorf("invalid API URL%s. Start the address with https:// or http://", quoted)
 	}
 
 	c, err := openfga.NewClient(r.APIURL, opts2...)
@@ -469,6 +493,32 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	}
 	return c, nil
 }
+
+// unreadableURL is the error for an address apilog.UnreadableUserinfo reports.
+// The address is not quoted. Where it can't be read even without the user and
+// password, and no "@" follows the server, escaping them would not help, so the
+// parser's reason is given: it then quotes nothing of them.
+func unreadableURL(what, raw string) error {
+	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
+		end := strings.IndexAny(rest, "/?#")
+		if end < 0 {
+			end = len(rest)
+		}
+		authority, tail := rest[:end], rest[end:]
+		if !strings.Contains(tail, "@") {
+			_, err := url.Parse(scheme + "://" + authority[strings.LastIndex(authority, "@")+1:] + tail)
+			var bad *url.Error
+			if errors.As(err, &bad) {
+				return fmt.Errorf("invalid %s: %w", what, bad.Err)
+			}
+		}
+	}
+	return errors.New("invalid " + what + ". " + escapeHint)
+}
+
+// escapeHint says how to write an address whose password got in the way of
+// reading it.
+const escapeHint = "Write /, ?, #, @ and spaces in a password as %2F, %3F, %23, %40 and %20"
 
 // httpWarnOnce guards the plaintext-credentials warning so it prints at most
 // once per process even if New is called repeatedly.

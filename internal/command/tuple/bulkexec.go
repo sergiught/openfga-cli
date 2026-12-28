@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -380,7 +381,7 @@ func notAttempted(keys []openfga.TupleKey, reason string) []bulkFailure {
 // that hint once instead.
 func failureReason(err error) string {
 	if clierr.IsConnErr(err) {
-		return err.Error()
+		return apilog.RedactText(err.Error())
 	}
 	return clierr.Friendly(err)
 }

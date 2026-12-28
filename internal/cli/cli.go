@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -151,26 +150,29 @@ func orUnset(s string) string {
 	return s
 }
 
-// RedactedURL masks a password embedded in an API URL
+// RedactedURL masks a password, or a token given as the user, in an API URL
 // (http://user:pass@host), which url.URL.String — and so plain logging of the
 // resolved value — would otherwise print in full. A value url.Parse rejects
-// (a profile's api_url is stored unvalidated) is hidden whole if it might
-// carry userinfo, since its password cannot be located reliably.
-func RedactedURL(raw string) string {
+// (a profile's api_url is stored unvalidated) or reads wrongly is hidden whole if
+// it might carry userinfo, since its password cannot be located reliably.
+func RedactedURL(raw string) string { return apilog.MaskQuery(redactedPassword(raw)) }
+
+func redactedPassword(raw string) string {
+	if apilog.UnreadableUserinfo(raw) {
+		return "<malformed URL hidden>"
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		if strings.Contains(raw, "@") {
-			return "<malformed URL hidden>"
-		}
 		return raw
 	}
 	if u.User == nil {
 		return raw
 	}
-	if _, hasPassword := u.User.Password(); !hasPassword {
+	if u.User.String() == "" {
 		return raw
 	}
-	return u.Redacted()
+	u.User = apilog.MaskUserinfo(u.User, "xxxxx")
+	return u.String()
 }
 
 // Client returns a configured OpenFGA client for the resolved configuration.

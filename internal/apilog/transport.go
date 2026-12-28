@@ -122,7 +122,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	if err != nil {
-		e.Err = err.Error()
+		e.Err = RedactText(err.Error())
 		rt.rec.Add(e)
 		return resp, err
 	}
@@ -264,10 +264,9 @@ func redactURL(u *url.URL) string {
 	// url.URL.String() writes userinfo out in full, so an API URL configured
 	// with basic-auth credentials (http://user:pass@host) would otherwise print
 	// its password on every traced line.
+	// A user with no password is often a token, so it is masked whole.
 	if copy.User != nil {
-		if _, hasPassword := copy.User.Password(); hasPassword {
-			copy.User = url.UserPassword(copy.User.Username(), "******")
-		}
+		copy.User = MaskUserinfo(copy.User, "******")
 	}
 	query := copy.Query()
 	for _, key := range sensitiveBodyFields {
@@ -275,7 +274,9 @@ func redactURL(u *url.URL) string {
 			query.Set(key, "******")
 		}
 	}
-	for _, key := range []string{"token", "api_key"} {
+	// Names masked in the query only: a body uses some of them for ordinary
+	// data, such as the "code" of an error response.
+	for _, key := range []string{"token", "api_key", "apikey", "key", "secret", "password", "signature", "sig", "code"} {
 		if query.Has(key) {
 			query.Set(key, "******")
 		}
