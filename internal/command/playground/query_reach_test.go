@@ -19,10 +19,10 @@ func TestTheAnswersKeysActFromTheSidebar(t *testing.T) {
 		require.Equal(t, shell.FocusSidebar, m.focus)
 		return m
 	}
-	for _, hint := range []string{"t write tuple", "w why", "y copy"} {
+	for _, hint := range []string{"t write tuple", "a save assertion", "w why", "y copy"} {
 		assert.Contains(t, rest().statusKeys(), hint)
 	}
-	for key, form := range map[string]formKind{"t": formWriteTuple} {
+	for key, form := range map[string]formKind{"t": formWriteTuple, "a": formWriteAssertion} {
 		m := press(t, rest(), key)
 		assert.Equal(t, form, m.formKind, key)
 		m = press(t, m, "esc")
@@ -35,7 +35,7 @@ func TestTheAnswersKeysActFromTheSidebar(t *testing.T) {
 	// With no answer on screen they stay the sidebar's to ignore.
 	bare := press(t, inMode(t, 150, 42, "check", buttonQueries["check"]...), "esc")
 	require.Equal(t, shell.FocusSidebar, bare.focus)
-	for _, key := range []string{"t", "y", "ctrl+s"} {
+	for _, key := range []string{"t", "a", "y", "ctrl+s"} {
 		got := press(t, bare, key)
 		assert.Equal(t, shell.FocusSidebar, got.focus, key)
 		assert.Zero(t, got.queryPendingGen, key)

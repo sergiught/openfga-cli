@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // loggedAnswer is a check answered by a server, its request in the log.
@@ -36,6 +37,37 @@ func loggedAnswer(t *testing.T, w, h int) Model {
 	m = feed(t, m, send())
 	require.True(t, m.answerShown())
 	return m
+}
+
+func TestMovesEscReturnsFromTheAnswersRequest(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		m := keyed(t, loggedAnswer(t, size[0], size[1]), "ctrl+o")
+		require.Equal(t, secAPILogs, m.section)
+		assert.Contains(t, footer(m), "esc back", "at %v", size)
+		assert.NotContains(t, footer(m), "esc list", "at %v", size)
+
+		m = keyed(t, m, "esc")
+		assert.Equal(t, secQuery, m.section, "at %v", size)
+		assert.Equal(t, shell.FocusPanel, m.focus)
+		assert.True(t, m.answerShown(), "the answer is still there")
+		assert.Equal(t, []string{"user:anne", "viewer", "doc:1"}, m.qform.Values()[:3])
+	}
+}
+
+func TestMovesAnotherSectionForgetsTheWayBack(t *testing.T) {
+	m := keyed(t, loggedAnswer(t, 150, 42), "ctrl+o", "7", "9")
+	require.Equal(t, secAPILogs, m.section)
+	m = keyed(t, m, "esc")
+	assert.Equal(t, secAPILogs, m.section)
+	assert.Equal(t, shell.FocusSidebar, m.focus)
+}
+
+// A check asked from a tuple is still one esc from it after a look at the request.
+func TestMovesTheRequestKeepsTheWayBackToATuple(t *testing.T) {
+	m := loggedAnswer(t, 150, 42)
+	m.checkedFrom = secTuples
+	m = keyed(t, m, "ctrl+o", "esc", "esc")
+	assert.Equal(t, secTuples, m.section)
 }
 
 func TestMovesUpFromTheFirstFieldReachesTheModes(t *testing.T) {

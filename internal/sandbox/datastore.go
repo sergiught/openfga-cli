@@ -14,7 +14,8 @@ import (
 	"github.com/openfga/openfga/pkg/storage/sqlcommon"
 	"github.com/openfga/openfga/pkg/storage/sqlite"
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite" // pure-Go driver, registers "sqlite"
+	sqlitedriver "modernc.org/sqlite" // pure-Go driver, registers "sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // ErrSchemaTooNew is returned (wrapped) by OpenDatastore when the database
@@ -71,4 +72,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("run sqlite migrations: %w", err)
 	}
 	return nil
+}
+
+// damaged reports whether err is SQLite saying that a file is not a database, or
+// not a whole one.
+func damaged(err error) bool {
+	var se *sqlitedriver.Error
+	if !errors.As(err, &se) {
+		return false
+	}
+	code := se.Code() & 0xff
+	return code == sqlite3.SQLITE_NOTADB || code == sqlite3.SQLITE_CORRUPT
 }

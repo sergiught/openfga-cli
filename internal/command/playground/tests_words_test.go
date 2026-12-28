@@ -7,10 +7,14 @@ import (
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // folderRun is the Tests section of a folder whose second test fails, run once,
@@ -114,4 +118,45 @@ func TestNewTestFileAsksForAFile(t *testing.T) {
 	assert.Contains(t, view, "doc")
 	assert.NotContains(t, view, "documents.test.yaml")
 	assert.Contains(t, view, "doc.test.yaml", "the path it becomes")
+}
+
+// The explanation of a failed test colours a tuple's parts as the answer of a
+// denied check does.
+func TestTheExplanationColoursTheTuple(t *testing.T) {
+	m, _ := folderRun(t, 141, 38)
+	m.focus = shell.FocusPanel
+	m = press(t, m, "v")
+	view := m.viewString()
+	for name, want := range map[string]string{
+		"the cross":  style.Failure.Render(testFailMark()),
+		"a user":     viz.Fg(style.TupleUser, "user:bob"),
+		"a relation": viz.Fg(style.TupleRelation, "viewer"),
+		"an object":  viz.Fg(style.TupleObject, "doc:a"),
+	} {
+		assert.Contains(t, view, want, "%s:\n%s", name, ansi.Strip(view))
+	}
+}
+
+func TestListFailuresColourTheirValues(t *testing.T) {
+	out := whyFailed(modeltest.AssertionResult{
+		Kind: "list_objects", Subject: "list_objects user:bob viewer doc", Expected: []string{"doc:a"}, Got: []string{},
+		Explain: &modeltest.Explain{SetDiff: &modeltest.SetDiff{Missing: []string{"doc:a"}}},
+	})
+	assert.Contains(t, out, viz.Fg(style.TupleObject, "doc:a"))
+	out = whyFailed(modeltest.AssertionResult{
+		Kind: "list_users", Subject: "list_users doc:a viewer", Expected: []string{}, Got: []string{"user:bob"},
+		Explain: &modeltest.Explain{SetDiff: &modeltest.SetDiff{Unexpected: []string{"user:bob"}}},
+	})
+	assert.Contains(t, out, viz.Fg(style.TupleUser, "user:bob"))
+}
+
+// A value from a test file cannot conceal or recolour the line that says what
+// was expected and got.
+func TestTheExpectedLineStripsEscapesFromValues(t *testing.T) {
+	out := whyFailed(modeltest.AssertionResult{
+		Kind: "list_objects", Expected: []string{"doc:a\x1b[8m"}, Got: []string{"doc:b\x1b[31m"},
+	})
+	assert.NotContains(t, out, "\x1b[8m")
+	assert.NotContains(t, out, "\x1b[31m")
+	assert.Contains(t, ansi.Strip(out), "expected doc:a, got doc:b")
 }

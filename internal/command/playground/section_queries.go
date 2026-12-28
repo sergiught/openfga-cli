@@ -341,8 +341,11 @@ func queriesWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 // runAction names the action behind the Run button.
 const runAction = "Run the query"
 
-// whyAction is what can be done with a check's answer.
-const whyAction = "Why it was answered this way"
+// whyAction and saveAction are what can be done with a check's answer.
+const (
+	whyAction  = "Why it was answered this way"
+	saveAction = "Save as assertion"
+)
 
 // queryFormWithStore is the form with something to ask: with no store the pane
 // says only why there is none.
@@ -377,11 +380,15 @@ func queryActions() []action {
 		formRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why it was answered this way"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
 		{key: "t", label: "write tuple", name: writeAction, title: "Write tuple", words: "add allow fix grant", help: [2]string{"t", "write the tuple that would allow a denied check"}, run: Model.writeOffered, when: func(m Model) bool { return queryForm(m) && m.offeredTuple() != nil }},
+		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the check as an assertion: opens a form with the answer filled in"}, when: func(m Model) bool {
+			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
+		}},
 		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, run: onAnswer("y"), when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
 		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryFormWithStore, anywhere: hasStore},
+		{key: "ctrl+o", label: "request", name: "Open the answer's request", words: "api log http curl", help: [2]string{"ctrl+o", "open the answer's request in API Logs"}, run: openAnswerRequest, when: func(m Model) bool { return queryForm(m) && m.answerHasRequest() }},
 		{key: "m", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"[ ]  m", "previous / next query mode (not while editing)"}, panelKey: true, when: queryFormWithStore},
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "scroll"}, when: func(m Model) bool { return treeOpen(m) && (graphTall(m.resVP) || graphWide(m.resVP)) }},
 		{key: "w", label: "close", name: "Close the tree", quiet: true, help: [2]string{"w", "close the tree"}, run: onAnswer("w"), when: treeOpen},
@@ -466,8 +473,50 @@ func runMode(mode int) func(Model) (tea.Model, tea.Cmd) {
 	}
 }
 
+// answerHasRequest is whether the answer or error shown came from a request.
+func (m Model) answerHasRequest() bool { return m.resultShown() && m.result.logged }
+
+// openAnswerRequest shows, in API Logs, the request that was last sent for the
+// answer on screen.
+func openAnswerRequest(m Model) (tea.Model, tea.Cmd) {
+	if !m.answerHasRequest() || m.recorder == nil {
+		return m, nil
+	}
+	tag := m.result.gen
+	all := m.recorder.All()
+	i := len(all) - 1
+	for i >= 0 && all[i].Tag != tag {
+		i--
+	}
+	if i < 0 {
+		return m, m.wbStatus(toast.Warn, "that request is no longer in the log")
+	}
+	m.editing = false
+	m.qform.Blur()
+	back := &queryBack{from: m.checkedFrom, walk: m.walk}
+	nm, cmd := inSection(m, secAPILogs, "")
+	m, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	if m.section == secAPILogs {
+		m.queryBack = back
+	}
+	m.apiLogFilter, m.apiLogFiltering, m.apiLogShut = "", false, false
+	m.selectAPILog(slices.Index(apiLogIDs(m.apiLogEntries()), all[i].ID))
+	m.apiLogTab, m.apiLogHeld = apiLogTabReqBody, true
+	if m.splitNarrow() {
+		m.openPanel()
+	}
+	return m, cmd
+}
+
 func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	key := msg.String()
+	if key == "ctrl+o" && !m.showRes {
+		nm, cmd := openAnswerRequest(m)
+		return handled(nm, cmd)
+	}
 	// While the resolution tree is open it captures navigation.
 	if m.showRes {
 		switch key {
@@ -552,6 +601,8 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		m.status = m.whyRefusal("w")
 		return handled(m, m.toasts.Push(toast.Info, m.status))
+	case "a":
+		return handled(m.saveAsAssertion())
 	case "y":
 		return handled(m.copySelected())
 	case "H":
@@ -572,4 +623,25 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	return handled(m, nil)
+}
+
+// saveAsAssertion offers to save the check on screen as an assertion of the
+// model it ran with.
+func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
+	var refusal string
+	switch {
+	case m.qmode != 0:
+		refusal = "Only a check can be saved as an assertion."
+	case m.queryPendingGen != 0:
+		refusal = "The query is still running."
+	case !m.queryWhyReady():
+		refusal = "Run a check first."
+	case m.assertionsWriting:
+		refusal = "An assertion is still being saved. Wait for it to finish."
+	}
+	if refusal != "" {
+		m.status = refusal
+		return m, m.toasts.Push(toast.Info, m.status)
+	}
+	return m.openSaveAssertion()
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // Moving around the question: up to the modes, on from an answer to the first
@@ -89,6 +90,29 @@ func vAskedObject(example string) func(string) error {
 		}
 		return shape(s)
 	}
+}
+
+// queryBack is what going to an answer's request would otherwise forget.
+type queryBack struct {
+	from section // whose c asked the question
+	walk *walkBack
+}
+
+// requestShown is whether API Logs shows the request of an answer and esc goes
+// back to it. A filter typed since is cleared first.
+func (m Model) requestShown() bool {
+	return m.section == secAPILogs && m.queryBack != nil && m.apiLogFilter == "" && m.focus == shell.FocusPanel
+}
+
+func (m Model) backToAnswer() (tea.Model, tea.Cmd) {
+	back := *m.queryBack
+	nm, cmd := m.gotoSection(secQuery)
+	mm, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	mm.checkedFrom, mm.walk = back.from, back.walk
+	return mm, cmd
 }
 
 // onModeRow marks the mode in use while the row has the keys, in the cells its

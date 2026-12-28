@@ -2,6 +2,7 @@ package playground
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -83,6 +84,18 @@ func TestFirstRunHintIsSeen(t *testing.T) {
 		tm, _ = m.Update(tea.MouseClickMsg{Button: tea.MouseLeft})
 		assert.False(t, tm.(Model).toasts.Active(), "%d columns: a click takes it away, left %q", w, tm.(Model).toasts.View())
 	}
+}
+
+// A kept copy or a damaged database is said with the hint, ahead of it, and
+// still said when the stores can't be listed.
+func TestFirstRunHintKeepsTheNotice(t *testing.T) {
+	o := SandboxOptions{Notice: "Your last playground was kept. Quit to see how to open it."}
+	m := hinted(t, 80, 24, o, samples)
+	assert.Len(t, m.toasts.Levels(), 1)
+	assert.Equal(t, o.Notice+" "+firstMessage, chipWords(t, m))
+
+	m = hinted(t, 120, 40, o, func(m Model) tea.Msg { return storesLoadedMsg{gen: m.storesGen, err: errors.New("boom")} })
+	assert.Contains(t, spaced(plainView(m)), "Your last playground")
 }
 
 // Where the screen is too small to spare the rows, the hint leaves on its own.

@@ -2,8 +2,10 @@ package playground
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/language/pkg/go/transformer"
 	openfga "github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
@@ -66,6 +68,21 @@ func TestDeniedWhyBlamesAButNotOnlyWhereItDecides(t *testing.T) {
 		for _, base := range bases {
 			tree := op(fga.ResExclusion, base, side(true, "banned"))
 			assert.Contains(t, plainView(deniedWhy(t, 141, 38, tree, false)), want)
+		}
+	}
+}
+
+func TestTheSuggestedTuplesOfAFailedTestAreColoured(t *testing.T) {
+	for _, reason := range []string{
+		"This tuple would allow it: user:eve viewer document:1",
+		"These tuples would allow it: folder:example parent document:1 and user:eve viewer folder:example",
+	} {
+		got := paintReason("check", "✗ document:1#viewer\n"+reason)
+		assert.Contains(t, ansi.Strip(got), reason)
+		_, tuples, _ := strings.Cut(reason, ": ")
+		for tuple := range strings.SplitSeq(tuples, " and ") {
+			p := strings.Fields(tuple)
+			assert.Contains(t, got, paintUser(p[0])+" "+paintRelation(p[1])+" "+paintObject(p[2]))
 		}
 	}
 }

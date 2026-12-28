@@ -72,7 +72,7 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 
 				got := reply(t, m, answerFor(mode))
 				set(&got)
-				why := "key:w"
+				why, save := "key:w", "key:a"
 				switch from {
 				case "a field":
 					why = fieldWhy
@@ -88,6 +88,7 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 				set(&answered)
 				if mode != "check" {
 					assert.NotContains(t, regionIDs(answered), why, at...)
+					assert.NotContains(t, regionIDs(answered), save, at...)
 					continue
 				}
 
@@ -110,6 +111,17 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 				for _, shut := range shuts {
 					assert.False(t, clickID(t, explained, shut).showRes, "%s: %s from %s at %v", shut, mode, from, size)
 				}
+
+				saved := answered
+				switch from {
+				case "a field":
+					saved = usePalette(t, saved, "Save as assertion")
+				default:
+					saved = clickID(t, saved, save)
+				}
+				assert.Equal(t, formWriteAssertion, saved.formKind, at...)
+				assert.False(t, saved.editing, at...)
+				assert.Equal(t, vals, saved.qform.Values()[:len(vals)], at...)
 			}
 		}
 	}
@@ -135,6 +147,12 @@ func TestQueryButtonsStayUnderALongAnswer(t *testing.T) {
 			}
 			assert.Contains(t, seen(m), "ALLOWED", "%v", size)
 			assert.Contains(t, ids, "key:w", "%v", size)
+			// A narrow row drops the last hints whole, and "?" has them.
+			if size[0] >= 80 {
+				assert.Contains(t, ids, "key:a", "%v", size)
+			}
+			_, saves := paletteRow(m, "Save as assertion")
+			assert.True(t, saves, "%v", size)
 		}
 		m := inMode(t, size[0], size[1], "check", buttonQueries["check"]...)
 		m = reply(t, m, answerFor("check"))

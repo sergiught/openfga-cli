@@ -54,6 +54,11 @@ type storeState struct {
 	tupleDraftSection section
 	// reask is the denied check the Write Tuple form was opened from.
 	reask *queryResultMsg
+	// assertOf is the check the assertion form was opened from, nil for the
+	// form of Assertions.
+	assertOf *queryResultMsg
+	// saveSent is what that form sent, kept until it is saved.
+	saveSent *saveDraft
 	// lastWritten is the tuple last written from the form, to start the next
 	// one from.
 	lastWritten *openfga.TupleKey
@@ -178,7 +183,9 @@ type storeState struct {
 	tryAt int
 	// checkedFrom is the section whose c asked the question, so esc goes back to
 	// it, and secProfiles, which has no such c, with none.
-	checkedFrom    section
+	checkedFrom section
+	// queryBack is set while API Logs shows the request of an answer.
+	queryBack      *queryBack
 	walk           *walkBack // the list the check on screen was asked from, if it was
 	assertExplain  bool
 	resCut         bool   // not every branch of resTree was checked
@@ -216,8 +223,12 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	m.queryStop()
 	m.dropObjectTuples()
 	m.leaveWrites(&m.modelApplying, &m.tupleMutating, &m.assertionsWriting)
+	var asked *queryResultMsg
+	if m.formKind == formWriteAssertion {
+		asked = m.assertOf // the open form keeps its title and words
+	}
 	typ := m.graphSel
-	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, storeProfile: m.profile}
+	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, storeProfile: m.profile, assertOf: asked}
 	if m.rel.open {
 		m.graphSel = typ // the next model may have the open relation too
 	}

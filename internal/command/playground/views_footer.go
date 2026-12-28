@@ -10,6 +10,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // statusKeys returns the right-aligned keycap hints for the current state.
@@ -143,9 +144,9 @@ func (m Model) statusKeys() []string {
 			keys = append(keys, "↓ choose")
 		}
 		// The keys of the answer: on the context switch they act at once.
-		why, write := "ctrl+w why", writeHint
+		why, save, write := "ctrl+w why", saveHint, writeHint
 		if !m.caretDrawn() {
-			why, write = "w why", writeKeyHint
+			why, save, write = "w why", "a save assertion", writeKeyHint
 			if m.queryWhyReady() {
 				// Ahead of what a narrow row can do without.
 				keys = slices.Insert(keys, len(keys)-1, why)
@@ -164,11 +165,17 @@ func (m Model) statusKeys() []string {
 		if m.caretDrawn() && m.queryWhyReady() {
 			keys = append(keys, why)
 		}
+		if !m.answers.buttons && slices.ContainsFunc(m.checkButtons(), func(b widget.Button) bool { return b.ID == "do:action:"+saveAction }) {
+			keys = append(keys, save)
+		}
 		if m.writeUndrawn() {
 			keys = slices.Insert(keys, 0, write)
 		}
 		if m.answers.tries {
 			keys = append(keys, tryHint)
+		}
+		if m.answerHasRequest() {
+			keys = append(keys, "ctrl+o request")
 		}
 		return append(keys, "esc done")
 	case m.section == secQuery && m.showRes && m.focus == shell.FocusPanel:
@@ -200,7 +207,7 @@ func (m Model) capHints(keys []string) []string {
 	if m.section != secQuery || !m.answerShown() {
 		return keys
 	}
-	keys = slices.DeleteFunc(keys, func(k string) bool { return k == "H recent" })
+	keys = slices.DeleteFunc(keys, func(k string) bool { return k == "H recent" || k == "ctrl+o request" })
 	for _, spare := range []string{"↵ edit", "↵ open"} {
 		if len(keys) <= 5 {
 			break
@@ -290,6 +297,9 @@ func (m Model) restKeys() []string {
 			keys[i] = "↵ open"
 		}
 		return keys
+	case m.requestShown():
+		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
+		return append(keys, "esc back")
 	case m.relationOpen():
 		// The keys that walk the card, or the panel; its buttons name their own.
 		var back []string
@@ -345,6 +355,9 @@ func (m Model) apiLogDetailDrawn() bool {
 
 // filterTyping is whether the active list's "/" filter is taking the keys.
 func (m Model) filterTyping() bool {
+	if m.section == secAPILogs && m.apiLogFiltering {
+		return true
+	}
 	lst := m.activeList()
 	return lst != nil && lst.SettingFilter()
 }

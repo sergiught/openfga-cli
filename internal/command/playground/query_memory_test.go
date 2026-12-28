@@ -239,7 +239,7 @@ func TestAtMostSixHintsStandAfterAnAnswer(t *testing.T) {
 			}
 			hints = append(hints, tail...)
 			assert.LessOrEqual(t, len(hints), 6, "%s: %v", name, hints)
-			want := []string{"w why", "y copy", "? help"}
+			want := []string{"w why", "a save assertion", "y copy", "? help"}
 			if !atSidebar {
 				want = append(want, "m mode")
 			}

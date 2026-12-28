@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -41,6 +42,9 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	focus := 0
 	if kind == formWriteTuple {
 		m.reask = nil // the check this form was offered for, if it was
+	}
+	if kind == formWriteAssertion {
+		m.assertOf = nil // likewise
 	}
 	switch kind {
 	case formCreateStore:
@@ -136,11 +140,11 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 	return m.form.FocusIndex(m.profileMethodIndex())
 }
 
-// expectField is the assertion form's Expect.
-const expectField = 3
-
 func (m Model) handleTakeoverForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "esc" {
+		if m.formKind == formWriteAssertion && m.assertOf != nil {
+			m.saveSent = nil // given up
+		}
 		m.formKind = formNone
 		m.dropKeptAssertion()
 		return m, nil
@@ -268,7 +272,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err != nil {
 				return resume(err.Error())
 			}
-			if at, why := m.assertionMisfit(key); why != "" {
+			// The open model has no say over one for another, which the server judges.
+			if at, why := m.assertionMisfit(key); why != "" && (m.assertOf == nil || m.assertOf.modelID == m.modelID) {
 				m.form.FocusIndex(at)
 				next, cmd := resume("")
 				form := next.(Model)
@@ -292,6 +297,13 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Expectation:      vals[3] == "true",
 				ContextualTuples: ctxTuples,
 				Context:          ctxMap,
+			}
+			if m.assertOf != nil {
+				cmd, refusal := m.submitSaveAssertion(a, vals)
+				if refusal != "" {
+					return resume(refusal)
+				}
+				return m, cmd
 			}
 			var list []openfga.Assertion
 			if was := m.assertEditing; was != nil {
@@ -875,6 +887,8 @@ func (m Model) queryCmd(mode string, vals [3]string, relations []string, qctx qu
 	if ctx == nil {
 		ctx = m.reqCtx
 	}
+	// The log marks the requests with gen, so that the answer can find them.
+	ctx = apilog.WithTag(ctx, gen)
 	switch mode {
 	case "check":
 		return checkCmd(ctx, m.client, m.storeID, m.modelID, user, relation, object, qctx, gen)

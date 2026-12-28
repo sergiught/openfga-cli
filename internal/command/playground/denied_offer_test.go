@@ -393,6 +393,36 @@ func TestTheDrawnScreenOffersTheWriteAtEverySize(t *testing.T) {
 	}
 }
 
+// Where the three don't fit in a row and there is height, the write has a row of
+// its own.
+func TestTheWriteButtonTakesItsOwnRow(t *testing.T) {
+	m := deniedAnne(t, 50, 40)
+	ids := regionIDs(m)
+	for _, name := range []string{whyAction, saveAction, writeAction} {
+		assert.Contains(t, ids, "do:action:"+name)
+	}
+	stops := m.queryStops()
+	require.NotEmpty(t, stops)
+	assert.Equal(t, "do:action:"+writeAction, stops[len(stops)-1].ID, "tab goes in the order drawn")
+	got := clickID(t, m, "do:action:"+writeAction)
+	assert.Equal(t, formWriteTuple, got.formKind)
+}
+
+// Without the height for that row the write leaves it to the status row, and
+// the other buttons stay.
+func TestTheOtherButtonsStayWhereTheWriteHasNoRow(t *testing.T) {
+	m := press(t, deniedAnne(t, 50, 12), "i")
+	ids := regionIDs(m)
+	for _, name := range []string{whyAction, saveAction} {
+		assert.Contains(t, ids, "do:action:"+name)
+	}
+	assert.NotContains(t, ids, "do:action:"+writeAction)
+	for _, b := range m.queryStops() {
+		assert.NotEqual(t, "do:action:"+writeAction, b.ID, "tab must not stop on it")
+	}
+	assert.Contains(t, seen(m), "t write after esc")
+}
+
 // Names as long as the demo's still show whole on the smallest screens: the gap
 // above the sentence gives way to them.
 func TestALongTupleIsNotCutOnAShortScreen(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -92,12 +93,14 @@ type apiLogFrame struct {
 type apiLogListed struct {
 	rec     *apilog.Recorder
 	version uint64
+	filter  string
 	entries []apilog.Entry
 }
 
-// apiLogEntries are the listed requests, oldest first, with the ones still
-// waiting for an answer last. A frame asks for them many times, so they are kept
-// until the log changes. Callers only read them.
+// apiLogEntries are the listed requests, oldest first: those the filter leaves,
+// with the ones still waiting for an answer last. A frame asks for them many
+// times, so they are kept until the log or the filter changes. Callers only read
+// them.
 func (m Model) apiLogEntries() []apilog.Entry {
 	if m.recorder == nil {
 		return nil
@@ -108,10 +111,26 @@ func (m Model) apiLogEntries() []apilog.Entry {
 	}
 	// Read before All, so that a change in between is picked up next time.
 	version := m.recorder.Version()
-	if c.rec != m.recorder || c.version != version {
-		*c = apiLogListed{rec: m.recorder, version: version, entries: m.recorder.All()}
+	if c.rec != m.recorder || c.version != version || c.filter != m.apiLogFilter {
+		words := strings.Fields(strings.ToLower(m.apiLogFilter))
+		entries := slices.DeleteFunc(m.recorder.All(), func(e apilog.Entry) bool { return !apiLogMatches(e, words) })
+		*c = apiLogListed{rec: m.recorder, version: version, filter: m.apiLogFilter, entries: entries}
 	}
 	return c.entries
+}
+
+// apiLogMatches is whether every word is in the request's method, path or
+// status.
+func apiLogMatches(e apilog.Entry, words []string) bool {
+	if len(words) == 0 {
+		return true
+	}
+	path := e.URL
+	if u, err := url.Parse(e.URL); err == nil {
+		path = u.RequestURI()
+	}
+	text := strings.ToLower(e.Method + " " + path + " " + statusWord(e))
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
 }
 
 // apiLogIDs are the entries' IDs, newest first, as the list shows them.
@@ -165,7 +184,7 @@ func (m Model) apiLogsBody() string {
 	if m.apiLogDrawn != nil {
 		*m.apiLogDrawn = apiLogFrame{ids: apiLogIDs(entries)}
 	}
-	if len(entries) == 0 {
+	if len(entries) == 0 && m.apiLogFilter == "" && !m.apiLogFiltering {
 		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as they happen")
 	}
 	w, h := m.contentSize()
@@ -197,7 +216,20 @@ func (m Model) apiLogsBody() string {
 			urlHeader = viz.Spread(urlHeader, spark, w)
 		}
 	}
-	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n\n"+list))
+	// The filter takes the blank row under the header.
+	filter := ""
+	if m.apiLogFiltering || m.apiLogFilter != "" {
+		text := safeText(m.apiLogFilter)
+		if m.apiLogFiltering {
+			text += icons.Bar()
+		}
+		// Its end is what is being typed.
+		if over := lipgloss.Width(text) - (w - 10); over > 0 {
+			text = ansi.TruncateLeft(text, over+1, "…")
+		}
+		filter = "  " + style.Faint.Render("Filter: ") + text
+	}
+	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n"+ansi.Truncate(filter, w, "…")+"\n"+list))
 }
 
 // apiLogsPanel is the selected request: its status line and section tabs, which
@@ -238,9 +270,13 @@ func (m Model) apiLogCount() string {
 	count := itoa(n)
 	// A full log's waiting requests are listed too, but are not among those
 	// kept: they are named beside them, filtered or not.
-	kept := "last " + itoa(held)
+	kept, total := "last "+itoa(held), itoa(m.recorder.Held())
 	if waiting := m.recorder.Held() - held; held == apiLogHistory && waiting > 0 {
-		kept += " + " + itoa(waiting) + " waiting"
+		total = itoa(held) + " + " + itoa(waiting) + " waiting"
+		kept = "last " + total
+	}
+	if m.apiLogFilter != "" {
+		count += " of " + total
 	}
 	if m.sh == nil {
 		return count
@@ -250,7 +286,7 @@ func (m Model) apiLogCount() string {
 	for _, b := range m.titleButtons() {
 		room -= lipgloss.Width(b.View()) + 2
 	}
-	if held == apiLogHistory {
+	if held == apiLogHistory && m.apiLogFilter == "" {
 		for _, long := range []string{kept, "last " + itoa(held)} {
 			if lipgloss.Width(long) <= room {
 				return long

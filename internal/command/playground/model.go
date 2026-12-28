@@ -423,8 +423,10 @@ type Model struct {
 	// firstRun asks Init for the one-time "how to get around" hint: the config
 	// file did not exist before this launch, or this is a sandbox session.
 	firstRun bool
-	// hintDue is set until the sandbox's hint has been shown.
-	hintDue bool
+	// hintDue is set until the sandbox's hint has been shown, and hintNotice
+	// is what it says first.
+	hintDue    bool
+	hintNotice string
 
 	storeCreating    bool
 	storeDeleting    bool
@@ -500,6 +502,10 @@ type Model struct {
 	ephemeralEndpoint string
 	ephemeralStoreID  string
 	ephemeralModelID  string
+
+	// A sandbox opens on the store that was open last, told to storeOpened.
+	reopenID, reopenName string
+	storeOpened          func(id, name string)
 
 	// sandboxWorkspaces is non-nil only in a `ofga playground` sandbox session:
 	// per-store sample workspaces keyed by store name, applied on store
@@ -649,6 +655,9 @@ type Model struct {
 	apiLogHeld    bool // the panel was pressed, so its request stays
 	apiLogGone    bool // the request being read has left the log
 	apiLogShut    bool // the details were closed
+
+	apiLogFilter    string // words a listed request has to hold
+	apiLogFiltering bool   // the filter is being typed
 
 	// Tests: which part of the tree is on screen.
 	testsTree *treeView
@@ -1147,6 +1156,12 @@ func (m *Model) adoptEphemeral(name string, cl *openfga.Client, endpoint, storeI
 type SandboxOptions struct {
 	Endpoint   string
 	Workspaces map[string]*modeltest.Workspace
+	// StoreID and StoreName are the store open when the last playground ended,
+	// and StoreOpened hears of each store opened in this one.
+	StoreID, StoreName string
+	StoreOpened        func(id, name string)
+	// Notice, when set, is said at startup, ahead of the first-run hint.
+	Notice string
 }
 
 // RunSandbox launches the playground against the embedded sandbox server,
@@ -1195,7 +1210,8 @@ func newSandboxModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, o Sa
 		}
 	}
 	m.adoptEphemeral(name, cl, o.Endpoint, "", "")
-	m.firstRun, m.hintDue = true, true
+	m.firstRun, m.hintDue, m.hintNotice = true, true, o.Notice
+	m.reopenID, m.reopenName, m.storeOpened = o.StoreID, o.StoreName, o.StoreOpened
 	return m
 }
 
@@ -1965,6 +1981,23 @@ func (m Model) storeInUse() bool {
 		m.filterTyping() && (m.section == secTuples || m.section == secChanges || m.section == secAssertions)
 }
 
+// firstStore is the store adopted when none is chosen: the one open when the
+// last sandbox ended, by ID, else by name (fresh samples get new IDs), else the
+// first of the list.
+func (m Model) firstStore() openfga.Store {
+	for _, s := range m.stores {
+		if s.ID == m.reopenID {
+			return s
+		}
+	}
+	for _, s := range m.stores {
+		if s.Name == m.reopenName {
+			return s
+		}
+	}
+	return m.stores[0]
+}
+
 func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// Every store-scoped read generation is bumped and all four loads
 	// re-dispatched below, so no store-scoped request in flight survives this
@@ -1986,6 +2019,9 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.refreshStoreRows() // the mark moves
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
 		m.ephemeralStoreID = s.ID
+		if m.storeOpened != nil {
+			m.storeOpened(s.ID, s.Name)
+		}
 	}
 	m.applySandboxWorkspace()
 	m.forgetFailures()

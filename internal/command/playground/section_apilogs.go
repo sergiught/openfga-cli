@@ -20,6 +20,8 @@ func apiLogsUI() sectionUI {
 func apiLogActions() []action {
 	return append(detailRow()[:2], []action{
 		detailTab,
+		{key: "y", label: "copy", title: "Copy as curl", name: "Copy the request as curl", words: "clipboard yank", help: [2]string{"y", "copy the request as a curl command"}, on: onSelected, at: inPanel},
+		{key: "/", label: "filter", name: "Filter the requests", words: "search find", help: [2]string{"/", "filter by method, path and status; esc clears"}, when: func(m Model) bool { return m.recorder != nil && m.recorder.Held() > 0 }},
 		{help: [2]string{"↑↓ / j k", "select request"}, when: hasRequests},
 		{help: [2]string{"pgup/pgdn g/G home/end", "page / jump the list"}, when: hasRequests},
 		{key: "tab", label: "section", name: "Next part of the details", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle the parts of the details"}, panelKey: true, on: onSelected, when: Model.panelShown},
@@ -278,13 +280,21 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.scrollAPILogURL(apiLogHStep)
 	case "v":
 		m.apiLogPretty, m.panelOff = !m.apiLogPretty, 0
+	case "/":
+		m.apiLogFiltering = true
+		if m.detailShown() {
+			m.detailFull = false
+		}
+	case "y":
+		nm, cmd := m.copySelected()
+		return handled(nm, cmd)
 	case "x":
 		if m.recorder.Held() == 0 {
 			break
 		}
 		m.confirm = &confirmAction{title: "Clear the API log?", action: "Clear", detail: "It forgets " + plural(m.recorder.Held(), "request") + ".", run: func(m *Model) tea.Cmd {
 			m.recorder.Clear()
-			m.apiLogSeen = nil
+			m.apiLogFilter, m.apiLogSeen = "", nil
 			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
 			m.apiLogHeld, m.apiLogGone, m.detailFull = false, false, false
 			return nil
@@ -293,4 +303,41 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	return handled(m, nil)
+}
+
+// apiLogFilterKey takes a key while the filter is typed.
+func (m Model) apiLogFilterKey(msg tea.KeyPressMsg) Model {
+	switch msg.String() {
+	case "enter":
+		m.apiLogFiltering = false
+	case "esc":
+		m.apiLogFiltering = false
+		m.setAPILogFilter("")
+	case "backspace":
+		if r := []rune(m.apiLogFilter); len(r) > 0 {
+			m.setAPILogFilter(string(r[:len(r)-1]))
+		}
+	default:
+		if text := msg.Key().Text; text != "" {
+			m.setAPILogFilter(m.apiLogFilter + text)
+		}
+	}
+	return m
+}
+
+// setAPILogFilter lists what words leaves, staying on the selected request if
+// it is one of them.
+func (m *Model) setAPILogFilter(words string) {
+	e, had := m.selectedAPILogEntry()
+	m.apiLogFilter = words
+	ids := apiLogIDs(m.apiLogEntries())
+	i := 0
+	if had {
+		i = max(slices.Index(ids, e.ID), 0)
+	}
+	m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
+	m.apiLogGone, m.apiLogSeen = false, ids
+	if i > 0 {
+		m.selectAPILog(i)
+	}
 }
