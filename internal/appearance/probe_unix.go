@@ -114,14 +114,14 @@ func probeFD(fd int) bool {
 	t := &ttyConn{fd: fd}
 	light, sawDA1 := probeReply(t, t, probeTimeout)
 	if !sawDA1 {
-		drainLate(t)
+		drainLate(t, drainGrace)
 	}
 	return light
 }
 
-// drainLate discards input until a DA1 reply arrives or drainGrace passes.
-func drainLate(t *ttyConn) {
-	_ = t.SetReadDeadline(time.Now().Add(drainGrace))
+// drainLate discards input until a DA1 reply arrives or grace passes.
+func drainLate(t *ttyConn, grace time.Duration) {
+	_ = t.SetReadDeadline(time.Now().Add(grace))
 	var buf []byte
 	chunk := make([]byte, 256)
 	for {
