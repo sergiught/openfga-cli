@@ -239,7 +239,7 @@ func TestRedactURLMasksSensitiveQueryValues(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet,
 		"https://api.example/stores?token=secret&continuation_token=safe", nil)
 	got := RedactURL(req.URL)
-	if strings.Contains(got, "token=secret") || !strings.Contains(got, "token=******") {
+	if strings.Contains(got, "token=secret") || !strings.Contains(got, "?******") {
 		t.Fatalf("RedactURL() = %q", got)
 	}
 	if !strings.Contains(got, "continuation_token=safe") {
@@ -247,16 +247,12 @@ func TestRedactURLMasksSensitiveQueryValues(t *testing.T) {
 	}
 }
 
-// An API URL configured with basic-auth credentials must not print its
-// password on every traced line.
-func TestRedactURLMasksUserinfoPassword(t *testing.T) {
+// An API URL configured with basic-auth credentials must not print them on every
+// traced line. The user goes too: it may be a token.
+func TestRedactURLMasksUserinfo(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "https://alice:s3cret@api.example/stores", nil)
-	got := RedactURL(req.URL)
-	if strings.Contains(got, "s3cret") {
-		t.Fatalf("RedactURL() = %q, want the password masked", got)
-	}
-	if !strings.Contains(got, "alice") {
-		t.Errorf("RedactURL() = %q, want the username kept for context", got)
+	if got, want := RedactURL(req.URL), "https://xxxxx@api.example/stores"; got != want {
+		t.Fatalf("RedactURL() = %q, want %q", got, want)
 	}
 }
 

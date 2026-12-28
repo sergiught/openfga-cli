@@ -206,10 +206,14 @@ func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 var _ io.Reader = errorReader{}
 
-// A path is not a URL, and the parser's error for one quotes all of it.
-func TestValidatePathDoesNotQuoteAURLWithAPassword(t *testing.T) {
-	err := validatePath("https://u:PWaa/SLASH@h")
-	if err == nil || strings.Contains(err.Error(), "PWaa") {
-		t.Fatalf("validatePath() = %v", err)
+// The parser's error quotes all of what it was given.
+func TestValidatePathDoesNotQuoteThePath(t *testing.T) {
+	for path, want := range map[string]string{
+		"https://u:PWaa/SLASH@h":              "API path must be relative to the configured server and begin with a single '/'",
+		"/bad path%zz?client_secret=PRE PWaa": `invalid API path: invalid URL escape "%zz"`,
+	} {
+		if err := validatePath(path); err == nil || err.Error() != want {
+			t.Errorf("validatePath(%q) = %v, want %s", path, err, want)
+		}
 	}
 }

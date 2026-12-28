@@ -451,10 +451,10 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if r.ModelID != "" {
 		opts2 = append(opts2, openfga.WithAuthorizationModelID(r.ModelID))
 	}
-	// The token request's error quotes this one the same way.
-	if a := r.Auth; (a.Method == config.AuthClientCredentials || a.Method == config.AuthPrivateKeyJWT) &&
-		apilog.UnreadableUserinfo(a.TokenURL) {
-		return nil, unreadableURL("token URL", a.TokenURL)
+	if a := r.Auth; a.Method == config.AuthClientCredentials || a.Method == config.AuthPrivateKeyJWT {
+		if err := checkAddress("token URL", a.TokenURL); err != nil {
+			return nil, err
+		}
 	}
 	authOpt, err := authOption(r.Auth)
 	if err != nil {
@@ -463,26 +463,11 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if authOpt != nil {
 		opts2 = append(opts2, authOpt)
 	}
-	// The SDK quotes an address it can't parse, password and all, and the
-	// warning below would name part of one as the server. Without "://" the
-	// message further down says what to add.
-	if strings.Contains(r.APIURL, "://") && apilog.UnreadableUserinfo(r.APIURL) {
-		return nil, unreadableURL("API URL", r.APIURL)
+	if err := checkAddress("API URL", r.APIURL); err != nil {
+		return nil, err
 	}
 	if msg := plaintextCredentialWarning(r.APIURL, r.Auth); msg != "" {
 		httpWarnOnce.Do(func() { fmt.Fprintln(os.Stderr, msg) })
-	}
-
-	// The SDK's own words for it, "need an http(s) scheme and host", don't say
-	// what to type.
-	if !strings.Contains(r.APIURL, "://") {
-		// Without "://" nothing says where a password ends, so an address
-		// that may hold one is not quoted.
-		quoted := ""
-		if !strings.Contains(r.APIURL, "@") {
-			quoted = fmt.Sprintf(" %q", apilog.MaskURL(r.APIURL))
-		}
-		return nil, fmt.Errorf("invalid API URL%s. Start the address with https:// or http://", quoted)
 	}
 
 	c, err := openfga.NewClient(r.APIURL, opts2...)
@@ -492,6 +477,25 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// checkAddress refuses an address that a request's error would quote with its
+// secrets in it: one with no "://", where nothing says where a password ends,
+// and one apilog.UnreadableUserinfo reports.
+func checkAddress(what, raw string) error {
+	if !strings.Contains(raw, "://") {
+		// The SDK's own words for it, "need an http(s) scheme and host", don't
+		// say what to type.
+		quoted := ""
+		if !strings.Contains(raw, "@") {
+			quoted = fmt.Sprintf(" %q", apilog.MaskURL(raw))
+		}
+		return fmt.Errorf("invalid %s%s. Start the address with https:// or http://", what, quoted)
+	}
+	if apilog.UnreadableUserinfo(raw) {
+		return unreadableURL(what, raw)
+	}
+	return nil
 }
 
 // unreadableURL is the error for an address apilog.UnreadableUserinfo reports.

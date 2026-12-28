@@ -256,12 +256,10 @@ func redactHeaders(h http.Header, configured []string) http.Header {
 	return c
 }
 
-// RedactURL is u as text with its password and secret query values hidden.
+// RedactURL is MaskURL for a parsed address.
 func RedactURL(u *url.URL) string {
 	if u == nil {
 		return ""
 	}
-	masked := *u
-	masked.User = MaskUserinfo(u.User, "******")
-	return MaskURL(masked.String())
+	return MaskURL(u.String())
 }

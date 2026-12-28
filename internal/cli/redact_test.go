@@ -13,12 +13,12 @@ func TestRedactedURL(t *testing.T) {
 		// These parse with "u:12" as the server.
 		{"https://u:12/PWaa@h", "<malformed URL hidden>"},
 		{"https://u:12?PWaa@h", "<malformed URL hidden>"},
-		{"https://svc:s3cr3t@fga.example.com", "https://svc:xxxxx@fga.example.com"},
+		{"https://svc:s3cr3t@fga.example.com", "https://xxxxx@fga.example.com"},
 		// url.Parse rejects this, but `profiles set api_url` stores it as-is.
 		{"https://svc:s3cr3t@fga.example.com/%zz", "<malformed URL hidden>"},
 		{"not a url %zz", "not a url %zz"},
-		{"https://fga.example.com/?b=1&client_secret=s3cr3t&token=t0k3n", "https://fga.example.com/?b=1&client_secret=******&token=******"},
-		{"https://svc:pw@fga.example.com/?token=t0k3n", "https://svc:xxxxx@fga.example.com/?token=******"},
+		{"https://fga.example.com/?b=1&client_secret=s3cr3t&token=t0k3n", "https://fga.example.com/?******&******&******"},
+		{"https://svc:pw@fga.example.com/?token=t0k3n", "https://xxxxx@fga.example.com/?******"},
 	} {
 		if got := RedactedURL(tc.in); got != tc.want {
 			t.Errorf("RedactedURL(%q) = %q, want %q", tc.in, got, tc.want)
@@ -28,7 +28,7 @@ func TestRedactedURL(t *testing.T) {
 
 func TestRedactedURLHidesASecretThatHoldsASpace(t *testing.T) {
 	got := RedactedURL("https://issuer/token?client_secret=PRE SEC")
-	if want := "https://issuer/token?client_secret=******"; got != want {
+	if want := "https://issuer/token?******"; got != want {
 		t.Fatalf("RedactedURL = %q, want %q", got, want)
 	}
 }

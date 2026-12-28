@@ -145,6 +145,11 @@ func validatePath(path string) error {
 			errors.New("API path must be relative to the configured server and begin with a single '/'"))
 	}
 	if _, err := url.Parse(path); err != nil {
+		// The reason alone: the whole error quotes the path, query included.
+		var bad *url.Error
+		if errors.As(err, &bad) {
+			err = bad.Err
+		}
 		return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("invalid API path: %w", err))
 	}
 	return nil

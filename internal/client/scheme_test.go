@@ -80,6 +80,17 @@ func TestTokenURLThatMayHoldAPasswordIsLeftOut(t *testing.T) {
 	}
 }
 
+// The request would fail with "unsupported protocol scheme", all of it quoted.
+func TestTokenURLWithoutSchemeSaysWhatToAdd(t *testing.T) {
+	_, err := New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
+		Method: config.AuthClientCredentials, ClientID: "id", ClientSecret: "s", TokenURL: "idp/token?client_secret=PRE SEC",
+	}})
+	const want = `invalid token URL "idp/token?******". Start the address with https:// or http://`
+	if err == nil || err.Error() != want {
+		t.Fatalf("New() error = %v, want %s", err, want)
+	}
+}
+
 func TestTokenURLWithAnAtInItsQueryIsAccepted(t *testing.T) {
 	_, err := New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
 		Method: config.AuthClientCredentials, ClientID: "id", ClientSecret: "s", Audience: "a",

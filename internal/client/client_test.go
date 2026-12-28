@@ -247,10 +247,10 @@ func TestAPITokenRedirectIsRejectedBeforeCredentialForwarding(t *testing.T) {
 // The message names where the redirect leads, without a password on the way.
 func TestRefusedRedirectHidesSecrets(t *testing.T) {
 	for location, want := range map[string]string{
-		"https://svc:SEC@h/x": "https://svc:%2A%2A%2A%2A%2A%2A@h/x",
-		"/x?token=SEC":        "https://api.example/x?token=******",
+		"https://svc:SEC@h/x": "https://xxxxx@h/x",
+		"/x?token=SEC":        "https://api.example/x?******",
 		"https://u:12/SEC@h":  "an address that cannot be read",
-		"https://h/?next=https%3A%2F%2Fsvc%3ASEC%40idp/x": "https://h/?next=******",
+		"https://h/?next=https%3A%2F%2Fsvc%3ASEC%40idp/x": "https://h/?******",
 	} {
 		rt := &rejectRedirectTransport{base: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{location}}}, nil

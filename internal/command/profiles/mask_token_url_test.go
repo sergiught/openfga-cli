@@ -15,7 +15,7 @@ func TestMaskProfileHidesTheTokenURLSecretOnACopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "QSEC") || !strings.Contains(string(b), "client_secret=******") {
+	if strings.Contains(string(b), "QSEC") || !strings.Contains(string(b), "?******") {
 		t.Fatalf("masked = %s", b)
 	}
 	if p.Auth.TokenURL != raw {
