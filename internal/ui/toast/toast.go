@@ -66,7 +66,7 @@ func New() Model { return Model{} }
 // Push adds a toast and returns the command that expires it. Errors dwell
 // longer than info/success so a failure can be read, but every toast eventually
 // auto-expires so none linger on screen indefinitely. When the stack is full the
-// oldest toast drops off.
+// oldest toast that is not sticky drops off.
 func (m *Model) Push(l Level, text string) tea.Cmd { return m.push("", l, text) }
 
 // PushKeyed is Push for a toast that replaces the live toast with the same key
@@ -133,7 +133,7 @@ func (m *Model) push(key string, l Level, text string) tea.Cmd {
 	// A repeat of a toast already showing moves it to newest and restarts its
 	// dwell; the old timer no-ops because its id is gone.
 	for i, t := range m.items {
-		if t.level == l && t.text == text {
+		if !t.sticky && t.level == l && t.text == text {
 			m.items = append(m.items[:i], m.items[i+1:]...)
 			break
 		}
@@ -141,8 +141,10 @@ func (m *Model) push(key string, l Level, text string) tea.Cmd {
 	m.nextID++
 	id := m.nextID
 	m.items = append(m.items, entry{id: id, text: text, level: l, key: key})
-	if len(m.items) > maxToasts {
-		m.items = m.items[len(m.items)-maxToasts:]
+	if last := len(m.items) - 1; last >= maxToasts {
+		if i := slices.IndexFunc(m.items[:last], func(t entry) bool { return !t.sticky }); i >= 0 {
+			m.items = slices.Delete(m.items, i, i+1)
+		}
 	}
 	dwell := infoDwell
 	if l == Error {

@@ -299,3 +299,22 @@ func TestLineColourSaysTheLevel(t *testing.T) {
 		}
 	}
 }
+
+// Only Drop takes a sticky toast away: not a full stack, nor its text again.
+func TestAStickyToastOutlivesNewerOnes(t *testing.T) {
+	m := New()
+	m.PushSticky("hint", Info, "press ? for help")
+	for _, text := range []string{"a", "b", "c", "d", "press ? for help"} {
+		m.Push(Info, text)
+	}
+	if !m.Has("hint") {
+		t.Error("the sticky toast is gone")
+	}
+	if n := len(m.Levels()); n != maxToasts {
+		t.Errorf("%d toasts, want %d", n, maxToasts)
+	}
+	m.Drop("hint")
+	if m.Has("hint") {
+		t.Error("the sticky toast is still there after Drop")
+	}
+}
