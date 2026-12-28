@@ -643,6 +643,46 @@ func TestWizardSaysTheEnvironmentSignsInInsteadOfNone(t *testing.T) {
 	}
 }
 
+// The note about the environment's sign-in is about the last test alone: it goes
+// when that test is undone, and when the next one cannot start.
+func TestWizardForgetsTheEnvironmentSignInOfAnOldTest(t *testing.T) {
+	probeNone := func(t *testing.T) *wizardModel {
+		c := profileCLI(t, oldProfile(signIns()["api token"]))
+		t.Setenv("OPENFGA_API_TOKEN", "t")
+		m, _, _ := existingWizard(t, c)
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		openRow(t, m, rowSignIn)
+		m.values.auth = config.Auth{Method: config.AuthNone}
+		m.enter(stepProbe)
+		if !strings.Contains(flat(m), "instead of None.") {
+			t.Fatalf("no note:\n%s", drawn(m))
+		}
+		return m
+	}
+	t.Run("undone", func(t *testing.T) {
+		m := probeNone(t)
+		m.warnings = []string{"a warning of that test"}
+		m.undoTrip()
+		if view := flat(m); m.step != stepReview || strings.Contains(view, "instead of None.") ||
+			strings.Contains(view, "of that test") {
+			t.Errorf("step %d:\n%s", m.step, drawn(m))
+		}
+	})
+	t.Run("not started", func(t *testing.T) {
+		m := probeNone(t)
+		locked := errors.New("the keyring is locked")
+		m.values.auth, m.seed.liveErr = m.seed.auth, locked
+		m.seed.resolve = func() (config.Auth, config.Overrides, error) { return config.Auth{}, config.Overrides{}, locked }
+		m.enter(stepProbe)
+		if pr, ok := m.prober().(failedProber); !ok || !errors.Is(pr.err, locked) {
+			t.Fatalf("prober = %#v", pr)
+		}
+		if strings.Contains(flat(m), "instead of None.") {
+			t.Errorf("the note stayed:\n%s", drawn(m))
+		}
+	})
+}
+
 // On a new server the environment's grant still replaces what is typed, as it
 // will for every command, so its secret never goes to the typed token URL.
 func TestWizardProbesANewSignInWithTheEnvironmentGrant(t *testing.T) {

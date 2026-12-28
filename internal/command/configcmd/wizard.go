@@ -145,6 +145,8 @@ type detour struct {
 	capped     bool
 	probed     bool
 	connErr    error
+	envMethod  string
+	warnings   []string
 	// The sign-in step as it was: its form and the URL its cursor was set for.
 	authForm    *field.Form
 	authFormFor string
@@ -616,6 +618,7 @@ func (m *wizardModel) openRow() tea.Cmd {
 	m.trip = &detour{
 		values: m.values, method: m.method, authCursor: m.authPick.Cursor(),
 		stores: m.stores, capped: m.capped, probed: m.probed, connErr: m.connErr,
+		envMethod: m.envMethod, warnings: m.warnings,
 		authForm: m.authForm, authFormFor: m.authFormFor, authPickURL: m.authPickURL,
 	}
 	// The sign-in steps start from today's values, not from an earlier trip's.
@@ -673,6 +676,7 @@ func (m *wizardModel) undoTrip() {
 	m.attempt++ // drop whatever is still in flight
 	m.values, m.method = t.values, t.method
 	m.stores, m.capped, m.probed, m.connErr = t.stores, t.capped, t.probed, t.connErr
+	m.envMethod, m.warnings = t.envMethod, t.warnings
 	m.connForm.SetValues([]string{m.urlText(t.values.apiURL)})
 	m.authPick.SetCursor(t.authCursor)
 	m.authForm, m.authFormFor, m.authPickURL = t.authForm, t.authFormFor, t.authPickURL
@@ -1219,6 +1223,7 @@ func localServer(apiURL string) bool {
 // one the commands will use: what the environment holds wins over what was
 // typed, and over "none".
 func (m *wizardModel) prober() prober {
+	m.envMethod = ""
 	auth, headers := m.values.auth, m.seed.extraHeaders
 	if m.sameServer() {
 		headers = append(slices.Clone(m.seed.headers), headers...)
@@ -1246,7 +1251,6 @@ func (m *wizardModel) prober() prober {
 	if err != nil {
 		return failedProber{err}
 	}
-	m.envMethod = ""
 	if cmp.Or(m.values.auth.Method, config.AuthNone) == config.AuthNone && auth.Method != config.AuthNone {
 		m.envMethod = auth.Method
 	}
