@@ -335,3 +335,25 @@ func TestClockRequestsNoFramesWhenDisabled(t *testing.T) {
 		t.Fatal("a disabled clock with nothing unsettled must not tick")
 	}
 }
+
+// Turning motion off ends what is moving at the next frame, however long it had
+// left, and the clock stops.
+func TestTurningMotionOffStopsTheClock(t *testing.T) {
+	enableForTest(t, true)
+	c := NewClock()
+	fakeNow(c)
+	c.SetTarget("x", 5)
+	c.Play("t", time.Hour)
+	c.StartLoop("l", time.Second)
+	Enable(false)
+	if handled, cmd := c.Update(FrameMsg{clock: c.id}); !handled || cmd != nil {
+		t.Fatalf("handled %v, next frame %v; want the clock to stop", handled, cmd != nil)
+	}
+	if c.Animating() || c.Moving("x") || c.Playing("t") || c.Value("x") != 5 {
+		t.Errorf("animating %v, moving %v, playing %v, value %v", c.Animating(), c.Moving("x"), c.Playing("t"), c.Value("x"))
+	}
+	Enable(true)
+	if c.SetTarget("x", 1) == nil {
+		t.Error("the clock does not start again")
+	}
+}

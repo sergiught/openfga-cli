@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
@@ -540,4 +541,45 @@ func TestAPressOnALoneCompletionsNoteTakesIt(t *testing.T) {
 	x, y := cellOf(t, f, "repo")
 	press(t, f, x+1, y)
 	assert.Equal(t, "writer", f.Values()[0])
+}
+
+// A press on a mark puts the caret before it, never among its letters.
+func TestAPressOnAMarkPutsTheCaretBeforeIt(t *testing.T) {
+	for kind, fl := range map[string]*Field{"text": New("User", ""), "area": NewArea("Context", "")} {
+		t.Run(kind, func(t *testing.T) {
+			f := NewForm(fl)
+			f.SetWidth(60)
+			f.Init()
+			f.SetName("f")
+			f.SetValues([]string{"ab\u200bcd"})
+			x, y := cellOf(t, f, "U+200B")
+			press(t, f, x+2, y)
+			assert.Equal(t, 2, f.Cursor(0))
+			typed(f, "-")
+			assert.Equal(t, "ab-\u200bcd", f.Values()[0])
+		})
+	}
+}
+
+// Widths of a sentence go by place, and enter follows the places too.
+func TestASentenceInAnotherOrder(t *testing.T) {
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	build := func() *Form {
+		f := NewForm(New("User", ""), New("Object", ""), New("Relation", ""))
+		f.SetWidth(80)
+		f.SetSentence([]string{"", " is ", " of ", ""}, []int{20, 10, 30}, 0, 2, 1)
+		f.Init()
+		return f
+	}
+	f := build()
+	assert.Equal(t, 30-4, f.fields[1].in.Width(), "the object is drawn last")
+	assert.Equal(t, 10-4, f.fields[2].in.Width(), "the relation is drawn second")
+
+	for _, want := range []int{2, 1} {
+		f.Update(enter)
+		assert.Equal(t, want, f.focus)
+		assert.False(t, f.Completed())
+	}
+	f.Update(enter)
+	assert.True(t, f.Completed(), "enter on the field drawn last submits")
 }

@@ -38,35 +38,32 @@ const areaMaxRows = 6
 // Field is one labeled input: a text entry, a multi-line text area, a
 // two-choice toggle, or a cycle-through select.
 type Field struct {
-	kind   fieldKind
-	marked bool // holds hidden characters as their marks
-	// candidates hold marks too, so one taken is read back the same way.
-	markedSuggest bool
-	label         string
-	in            textinput.Model // kindText
-	area          textarea.Model  // kindArea
-	tabbed        bool            // the area holds tabStand for loaded tabs
-	on            bool            // kindToggle value
-	onLabel       string          // kindToggle labels for the two choices
-	offLabel      string
-	options       []string // kindSelect choices
-	sel           int      // kindSelect index
-	validate      func(string) error
-	atSubmit      func(string) error // checked on submit only, never on blur
-	err           string
-	suggest       []string          // kindText candidates; nil means suggestions are off
-	notes         map[string]string // what the matches line says after a highlighted candidate
-	seed          string            // what the last SetValues or Reset gave it
-	set           string            // value() right after that
-	atFocus       string            // value() when the focus last came; see AtFocus
-	entered       bool              // the caret is placed for editing, not at the start for reading
-	oneHint       bool              // kindText: an empty input shows its candidates (see NewSuggested)
-	inline        bool              // kindToggle: drawn beside its label (see NewSwitch)
-	base          string            // value() as Dirty compares it
-	step          int               // kindText: the candidate stepped to in an empty field, from 1
-	below         bool              // kindText: its candidates are listed under it, never inside
-	fill          string            // the start of its completions' region IDs; "" marks none
-	taken         string            // kindText: a type put in whole, until something else is typed over it
+	kind     fieldKind
+	label    string
+	in       textinput.Model // kindText
+	area     textarea.Model  // kindArea
+	tabbed   bool            // the area holds tabStand for loaded tabs
+	on       bool            // kindToggle value
+	onLabel  string          // kindToggle labels for the two choices
+	offLabel string
+	options  []string // kindSelect choices
+	sel      int      // kindSelect index
+	validate func(string) error
+	atSubmit func(string) error // checked on submit only, never on blur
+	err      string
+	suggest  []string          // kindText candidates; nil means suggestions are off
+	notes    map[string]string // what the matches line says after a highlighted candidate
+	seed     string            // what the last SetValues or Reset gave it
+	set      string            // value() right after that
+	atFocus  string            // value() when the focus last came; see AtFocus
+	entered  bool              // the caret is placed for editing, not at the start for reading
+	oneHint  bool              // kindText: an empty input shows its candidates (see NewSuggested)
+	inline   bool              // kindToggle: drawn beside its label (see NewSwitch)
+	base     string            // value() as Dirty compares it
+	step     int               // kindText: the candidate stepped to in an empty field, from 1
+	below    bool              // kindText: its candidates are listed under it, never inside
+	fill     string            // the start of its completions' region IDs; "" marks none
+	taken    string            // kindText: a type put in whole, until something else is typed over it
 	// masked is what an unfocused text field draws in place of its value.
 	masked func(string) string
 }
@@ -282,9 +279,8 @@ func (f *Field) leave() {
 	f.entered = false
 	// A joiner still waiting for its next letter joins nothing now.
 	if f.kind == kindText {
-		if v := f.in.Value(); style.MarkTyped("", v, " ") != v {
-			f.marked = true
-			f.in.SetValue(style.MarkTyped("", v, " "))
+		if v := f.in.Value(); heldTyped("", v, " ") != v {
+			f.hold(heldTyped("", v, " "))
 		}
 	}
 	f.caretToEdge()
@@ -485,7 +481,7 @@ func (f *Field) matchesLine(width int) string {
 				st = faint.Bold(true)
 			}
 		}
-		b.WriteString(f.mark(i, st.Render(s)))
+		b.WriteString(f.mark(i, st.Render(asDrawn(s))))
 		used += sep + w
 		if i == cur && note != "" {
 			cut := ansi.Truncate(note, max(width-used-mark(i), 0), "…")
@@ -547,31 +543,22 @@ func (f *Field) value() string {
 		if f.tabbed {
 			v = strings.ReplaceAll(v, tabStand, "\t")
 		}
-		return f.unmarked(v)
+		return unheld(v)
 	}
-	return f.unmarked(f.in.Value())
-}
-
-// unmarked gives the true text back for a value that was filled with hidden
-// characters, which the input holds as their marks.
-func (f *Field) unmarked(s string) string {
-	if !f.holdsMarks() {
-		return s
-	}
-	return style.Unmark(s)
+	return unheld(f.in.Value())
 }
 
 // tabStand holds a loaded tab's place in an area, whose widget would turn the
 // tab into spaces. It counts as a space to word movement and is drawn as one.
 const tabStand = "\u1680"
 
-// sanitizeLines is style.SanitizeTerminal for each line of s: it keeps the
-// line breaks an area shows and drops every other control. A tab becomes a
+// sanitizeLines is s as an area holds it: style.SanitizeTerminal for each line,
+// so the line breaks stay and every other control is dropped. A tab becomes a
 // space, as dropping it would join the words it separates.
 func sanitizeLines(s string) string {
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
-		lines[i] = style.SanitizeTerminal(strings.ReplaceAll(l, "\t", " "))
+		lines[i] = held(strings.ReplaceAll(l, "\t", " "), style.SanitizeTerminal)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -590,7 +577,6 @@ func (f *Field) setValue(s string) {
 		}
 		return
 	case kindArea:
-		f.marked = style.HasHidden(s)
 		f.tabbed = strings.Contains(s, "\t") && !strings.Contains(s, tabStand)
 		if f.tabbed {
 			s = strings.ReplaceAll(s, "\t", tabStand)
@@ -599,8 +585,7 @@ func (f *Field) setValue(s string) {
 		f.caretToEdge()
 		return
 	}
-	f.marked = style.HasHidden(s)
-	clean := style.SanitizeValue(s)
+	clean := held(s, style.SanitizeValue)
 	f.taken = "" // a loaded value was not taken
 	// A loaded value is never cut, whatever its length.
 	f.in.CharLimit = max(maxTextRunes, utf8.RuneCountInString(clean))
@@ -677,7 +662,6 @@ func (f *Field) cursor() int {
 // insert splices text into the field's value at its caret, leaving the caret
 // after the inserted text. No-op on non-text fields.
 func (f *Field) insert(text string) {
-	f.marked = f.marked || style.HasHidden(text)
 	if f.kind == kindArea {
 		f.area.InsertString(sanitizeLines(text))
 		return
@@ -685,10 +669,10 @@ func (f *Field) insert(text string) {
 	if f.kind != kindText {
 		return
 	}
-	clean := []rune(style.SanitizeValue(text))
+	clean := []rune(held(f.fitting(text), style.SanitizeValue))
 	pos := f.in.Position()
 	val := []rune(f.in.Value())
-	f.in.SetValue(string(val[:pos]) + string(clean) + string(val[pos:]))
+	f.hold(string(val[:pos]) + string(clean) + string(val[pos:]))
 	f.in.SetCursor(pos + len(clean))
 }
 
@@ -744,7 +728,9 @@ func (f *Field) hintView(focused bool) string {
 }
 
 // inputView renders the field's input line (no label), honoring focus.
-func (f *Field) inputView(focused bool) string {
+func (f *Field) inputView(focused bool) string { return asDrawn(f.heldView(focused)) }
+
+func (f *Field) heldView(focused bool) string {
 	switch f.kind {
 	case kindText:
 		if f.oneHint && f.in.Value() == "" {
@@ -752,9 +738,9 @@ func (f *Field) inputView(focused bool) string {
 		}
 		if !focused && f.masked != nil {
 			if m := f.masked(f.in.Value()); m != f.in.Value() {
-				shown := *f
-				shown.in.SetValue(m)
-				return shown.textView()
+				masked := *f
+				masked.in.SetValue(m)
+				return masked.textView()
 			}
 		}
 		return f.textView()
@@ -852,8 +838,8 @@ func (f *Form) resize() {
 		if f.inRow(i) {
 			w = f.columnWidth(i)
 		}
-		if i < len(f.widths) {
-			w = f.widths[i]
+		if p := f.placeOf(i); p < len(f.widths) {
+			w = f.widths[p]
 		}
 		fl.setWidth(w)
 	}
@@ -990,8 +976,8 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 		case "shift+tab":
 			return f.moveFocus(-1)
 		case "enter":
-			// Enter advances to the next field; on the last visible field it
-			// submits. The last field can be hidden, and moveFocus wraps past
+			// Enter advances to the next field; on the visible field drawn last
+			// it submits. The last field can be hidden, and moveFocus wraps past
 			// hidden fields, so measuring from the last field alone never
 			// submitted.
 			if fl := f.fields[f.focus]; f.StayOnEmpty && fl.atSubmit != nil && strings.TrimSpace(fl.value()) == "" {
@@ -1001,10 +987,10 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 				}
 			}
 			last := len(f.fields) - 1
-			for last > 0 && !f.Visible(last) {
+			for last > 0 && !f.Visible(f.fieldAt(last)) {
 				last--
 			}
-			if f.placeOf(f.focus) >= f.placeOf(last) {
+			if f.placeOf(f.focus) >= last {
 				f.submit()
 				return nil
 			}
@@ -1124,12 +1110,11 @@ func (f *Form) SetSuggestions(i int, s []string) {
 	if len(s) > 0 {
 		f.offers = true
 	}
-	shown := make([]string, len(s))
+	marked := make([]string, len(s))
 	for j, c := range s {
-		shown[j] = style.SanitizeValue(c)
-		fl.markedSuggest = fl.markedSuggest || shown[j] != c
+		marked[j] = held(c, style.SanitizeValue)
 	}
-	s = shown
+	s = marked
 	// The playground sets them after each key, so only another list ends the
 	// stepping.
 	if !slices.Equal(fl.suggest, s) {
@@ -1166,7 +1151,7 @@ func (f *Form) SetSuggestionNotes(i int, notes map[string]string) {
 		if f.fields[i].notes == nil {
 			f.fields[i].notes = make(map[string]string, len(notes))
 		}
-		f.fields[i].notes[style.SanitizeValue(c)] = note
+		f.fields[i].notes[held(c, style.SanitizeValue)] = note
 	}
 }
 

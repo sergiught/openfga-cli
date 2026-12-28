@@ -225,7 +225,7 @@ func (c *Clock) Animating() bool {
 
 // Update handles the clock's own FrameMsg: it advances springs one step,
 // retires finished tweens and returns the next tick, or nil once nothing
-// animates.
+// animates. With motion turned off since the last frame, all of it ends here.
 func (c *Clock) Update(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 	f, ok := msg.(FrameMsg)
 	if !ok || f.clock != c.id {
@@ -236,13 +236,13 @@ func (c *Clock) Update(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 			continue
 		}
 		s.pos, s.vel = s.s.Update(s.pos, s.vel, s.target)
-		if math.Abs(s.target-s.pos) < s.eps && math.Abs(s.vel) < s.eps {
+		if !Enabled() || math.Abs(s.target-s.pos) < s.eps && math.Abs(s.vel) < s.eps {
 			s.pos, s.vel, s.settled = s.target, 0, true
 		}
 	}
 	now := c.now()
 	for id, t := range c.tweens {
-		if now.Sub(t.start) >= t.d {
+		if !Enabled() || now.Sub(t.start) >= t.d {
 			delete(c.tweens, id)
 		}
 	}

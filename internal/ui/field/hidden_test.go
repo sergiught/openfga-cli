@@ -252,3 +252,102 @@ func TestAnAreaKeepsLoadedTabs(t *testing.T) {
 		t.Errorf("value after typing = %q", got)
 	}
 }
+
+// Text that spells a mark out is never taken for one, next to a hidden
+// character or with a candidate that has one.
+func TestASpelledOutMarkStaysTextNextToAHiddenCharacter(t *testing.T) {
+	const both = "user:<U+200B>\u200b"
+	for kind, mk := range map[string]func() *Field{
+		"text": func() *Field { return New("User", "") },
+		"area": func() *Field { return NewArea("Context", "") },
+	} {
+		for how, fill := range map[string]func(*Form){
+			"load":          func(f *Form) { f.SetValues([]string{both}) },
+			"insert":        func(f *Form) { f.Insert(0, both) },
+			"paste":         func(f *Form) { f.Update(tea.PasteMsg{Content: both}) },
+			"type":          func(f *Form) { typed(f, both) },
+			"load and type": func(f *Form) { f.SetValues([]string{"user:<U+200B>"}); f.SetCursor(0, 100); typed(f, "\u200b") },
+		} {
+			t.Run(kind+"/"+how, func(t *testing.T) {
+				f := NewForm(mk())
+				f.SetWidth(60)
+				f.Init()
+				fill(f)
+				if got := f.Values()[0]; got != both {
+					t.Errorf("value = %q, want %q", got, both)
+				}
+				if view := ansi.Strip(f.View()); !strings.Contains(view, "user:<U+200B><U+200B>") || strings.Contains(view, markOpen) {
+					t.Errorf("view = %q", view)
+				}
+				f.SetCursor(0, 100)
+				back := tea.KeyPressMsg{Code: tea.KeyBackspace}
+				f.Update(back)
+				if got := f.Values()[0]; got != "user:<U+200B>" {
+					t.Errorf("after backspace = %q", got)
+				}
+				f.Update(back)
+				if got := f.Values()[0]; got != "user:<U+200B" {
+					t.Errorf("after a second backspace = %q", got)
+				}
+			})
+		}
+	}
+	t.Run("candidate", func(t *testing.T) {
+		f := NewForm(NewSuggested("User", ""))
+		f.SetWidth(60)
+		f.Init()
+		f.SetValues([]string{"user:<U+200B>"})
+		f.SetSuggestions(0, []string{"user:anne\u200b", both})
+		if got := f.Values()[0]; got != "user:<U+200B>" {
+			t.Errorf("value = %q", got)
+		}
+		if got := f.Completions(); len(got) != 1 || got[0] != "user:<U+200B><U+200B>" {
+			t.Errorf("completions = %q", got)
+		}
+		f.SetCursor(0, 100)
+		if view := ansi.Strip(f.View()); strings.Contains(view, markOpen) {
+			t.Errorf("view = %q", view)
+		}
+		f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+		if got := f.Values()[0]; got != both {
+			t.Errorf("accepted = %q", got)
+		}
+	})
+}
+
+// The limit counts the characters of the value: a mark takes the room of one,
+// and brings no room for others.
+func TestTheLimitCountsAMarkAsOneCharacter(t *testing.T) {
+	const zero = "\u200b"
+	for name, c := range map[string]struct {
+		loaded, pasted, typed string
+		want                  int
+	}{
+		"ordinary":         {pasted: strings.Repeat("a", 2*maxTextRunes), want: maxTextRunes},
+		"one hidden last":  {pasted: strings.Repeat("a", 2*maxTextRunes) + zero, want: maxTextRunes},
+		"one hidden first": {pasted: zero + strings.Repeat("a", 2*maxTextRunes), want: maxTextRunes},
+		"after a mark":     {loaded: "a" + zero, pasted: strings.Repeat("a", 2*maxTextRunes), want: maxTextRunes},
+		"typed when full":  {loaded: strings.Repeat("a", maxTextRunes), typed: zero + "b", want: maxTextRunes},
+		"the last one":     {loaded: strings.Repeat("a", maxTextRunes-1), typed: zero + "b", want: maxTextRunes},
+		"loaded over it":   {loaded: strings.Repeat("a", maxTextRunes+9), pasted: zero + "b", want: maxTextRunes + 9},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := NewForm(New("User", ""))
+			f.SetWidth(60)
+			f.Init()
+			f.SetValues([]string{c.loaded})
+			f.SetCursor(0, 2*maxTextRunes)
+			if c.pasted != "" {
+				f.Update(tea.PasteMsg{Content: c.pasted})
+			}
+			typed(f, c.typed)
+			got := f.Values()[0]
+			if n := len([]rune(got)); n != c.want {
+				t.Errorf("%d characters, want %d", n, c.want)
+			}
+			if strings.Contains(got, markOpen) || strings.Contains(got, "U+200B") {
+				t.Error("a mark was cut")
+			}
+		})
+	}
+}

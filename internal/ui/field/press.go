@@ -87,11 +87,17 @@ func (f *Form) pressField(i int, h hit.Hit) tea.Cmd {
 		}
 		pos := fl.letterAt(col)
 		fl.entered = true // so focusing leaves the window on the value alone
-		place = func() { fl.in.SetCursor(pos) }
+		place = func() {
+			fl.in.SetCursor(pos)
+			fl.snapCaret()
+		}
 	case fl.kind == kindArea:
 		top := fl.area.ScrollYOffset()
 		fl.entered = true
-		place = func() { CaretToCell(&fl.area, top, top+row, col) }
+		place = func() {
+			CaretToCell(&fl.area, top, top+row, col)
+			fl.snapCaret()
+		}
 	default:
 		k := tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 		// A select starts with "‹ ", which goes back as the left key does.
@@ -288,6 +294,9 @@ func (f *Form) Completions() []string {
 	m := fl.matches()
 	if len(m) == 1 && !offersCompletion(m[0], fl.in.Value()) {
 		return nil
+	}
+	for i, s := range m {
+		m[i] = asDrawn(s)
 	}
 	return m
 }
