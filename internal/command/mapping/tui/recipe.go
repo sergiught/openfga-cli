@@ -14,7 +14,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
 )
 
 // recipeView shows the worked mapping for a catalog event before anything is

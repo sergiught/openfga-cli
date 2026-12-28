@@ -13,7 +13,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 

@@ -24,11 +24,11 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 

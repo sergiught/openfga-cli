@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
-	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
 )
 
 func openPicker(s *Session) component {

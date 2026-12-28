@@ -12,7 +12,7 @@ import (
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/fga"
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 // TestGraphViewToggle covers the `v` key switching the model pane between the

@@ -12,7 +12,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
 )
 
 // componentCase is one component in a state worth drawing, built on a fresh

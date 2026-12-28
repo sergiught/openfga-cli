@@ -10,7 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
 )
 
 // checkView lists the findings for the document on screen. The host feeds it;

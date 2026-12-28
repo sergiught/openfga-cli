@@ -10,7 +10,7 @@ import (
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
 )
 
 // testsDoc is one member-added rule whose sample generates a test.

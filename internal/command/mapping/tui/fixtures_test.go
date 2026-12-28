@@ -7,7 +7,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
-	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
 )
 
 // memberAddedEvent is the catalog sample, inlined so the tests do not depend

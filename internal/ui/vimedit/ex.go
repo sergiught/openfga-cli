@@ -114,6 +114,8 @@ func (e *Editor) execEx(text string) Action {
 			return ForceClose
 		}
 		return Close
+	case "h", "help":
+		return Help
 	case "noh", "nohlsearch":
 		return None
 	case "s":

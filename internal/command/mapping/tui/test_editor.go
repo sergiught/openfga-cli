@@ -12,8 +12,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/field"
-	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
 )
 
 // testRow is what an editor row stands for: a part of the test, or the

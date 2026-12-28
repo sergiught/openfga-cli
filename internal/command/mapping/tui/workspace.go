@@ -15,8 +15,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
 )
 
 // Options configures `ofga mappings`.

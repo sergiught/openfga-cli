@@ -27,8 +27,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 func sampleGraph() fga.Graph {

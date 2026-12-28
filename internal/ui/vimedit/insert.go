@@ -141,9 +141,7 @@ func (e *Editor) insertDeleteToStart() {
 }
 
 func (e *Editor) insertMove(name string) {
-	e.snapped = false
-	e.recIns = false
-	e.insMoved = true
+	e.moveInInsert()
 	l := e.lines[e.row]
 	switch name {
 	case "left":

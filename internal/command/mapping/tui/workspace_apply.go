@@ -15,7 +15,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 // What the Apply pane says when it cannot list events, and on unsaved edits.

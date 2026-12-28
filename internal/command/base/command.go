@@ -424,6 +424,10 @@ func (c *Command) applyEnvironment() error {
 		return nil
 	}
 	name := a.Config.Theme
+	c.cli.ThemeWarning = ""
+	if name != "" && !style.SetTheme(name) {
+		c.cli.ThemeWarning = fmt.Sprintf("unknown theme %q in the config (available: %s)", name, themeList())
+	}
 	if name == "" || !style.SetTheme(name) {
 		fallback := theme.Default().Name
 		// In 16 colours a theme's shades collapse into one another and text
@@ -479,6 +483,8 @@ func (c *Command) applySecretFiles() error {
 		}
 		if warning := readlimit.SecretPermissionWarning(path, label); warning != "" {
 			_, _ = fmt.Fprintln(c.cmd.ErrOrStderr(), warning)
+			// A full-screen program would cover it, so it is said there too.
+			c.cli.ScreenWarnings = append(c.cli.ScreenWarnings, warning)
 		}
 		value := strings.TrimSpace(string(data))
 		if value == "" {

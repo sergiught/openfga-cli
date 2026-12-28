@@ -5,7 +5,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
-	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
 )
 
 // queryLabels returns the three field labels+placeholders for a query mode.

@@ -15,9 +15,9 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
 )
 
 // Row ids that are not files. Headings have no id: they are not choices.

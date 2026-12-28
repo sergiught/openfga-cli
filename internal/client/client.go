@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -509,8 +508,10 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if err := checkAddress("API URL", r.APIURL); err != nil {
 		return nil, err
 	}
-	if msg := plaintextCredentialWarning(r.APIURL, r.Auth); msg != "" {
-		httpWarnOnce.Do(func() { fmt.Fprintln(os.Stderr, msg) })
+	// A full-screen program hears it for every client it builds, so switching to
+	// such a profile says it again.
+	if msg := plaintextCredentialWarning(r.APIURL, r.Auth); msg != "" && !hold(msg) {
+		httpWarnOnce.Do(func() { _, _ = fmt.Fprintln(warnOut, msg) })
 	}
 
 	c, err := openfga.NewClient(r.APIURL, opts2...)
@@ -696,7 +697,7 @@ func signingKeyPEM(a config.Auth) ([]byte, error) {
 		return nil, fmt.Errorf("read signing key %s: %w", a.KeyFile, err)
 	}
 	if warning := readlimit.SecretPermissionWarning(a.KeyFile, "signing key"); warning != "" {
-		fmt.Fprintln(os.Stderr, warning)
+		Warn(warning)
 	}
 	return pem, nil
 }

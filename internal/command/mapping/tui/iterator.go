@@ -8,8 +8,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/field"
-	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
 )
 
 // iterHub is the iterator's own hub. An iterator is a source, a name for the

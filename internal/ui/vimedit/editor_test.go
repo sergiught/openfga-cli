@@ -1059,3 +1059,71 @@ func TestOperatorSearchPasteRepeats(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, "foo c")
 	}
 }
+
+// A paste over a selection replaces it, and what was there can be put back.
+func TestPasteOverASelectionReplacesIt(t *testing.T) {
+	for _, tc := range []struct{ keys, paste, want, reg string }{
+		{"ggVG", "new\ntext\n", "new\ntext", "one two\nthree"},
+		{"ggVG", "new", "new", "one two\nthree"},
+		{"ggV", "new\n", "new\nthree", "one two"},
+		{"ggwve", "2", "one 2\nthree", "two"},
+		{"ggv$", "x\ny", "x\ny\nthree", "one two"},
+	} {
+		e := New()
+		e.SetValue("one two\nthree")
+		e.HandleKey(Key{Name: "esc"})
+		for _, r := range tc.keys {
+			e.HandleKey(Key{Name: string(r), Text: string(r)})
+		}
+		e.InsertText(tc.paste)
+		if e.Value() != tc.want || e.Mode() != Normal || e.reg.text != tc.reg {
+			t.Errorf("%s + %q: value %q mode %v register %q", tc.keys, tc.paste, e.Value(), e.Mode(), e.reg.text)
+		}
+		e.HandleKey(Key{Name: "u", Text: "u"})
+		if e.Value() != "one two\nthree" {
+			t.Errorf("%s + %q: after u %q", tc.keys, tc.paste, e.Value())
+		}
+	}
+}
+
+// A paste in Normal mode lands where vim puts a bracketed one: before the
+// cursor in the first column, after it elsewhere. "." appends either way.
+// Each case was run in vim 9.2.
+func TestPasteInTheFirstColumnGoesBeforeTheCursor(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, keys, paste, after, want string
+		row, col                             int
+	}{
+		{"first column", "model", "", "NEW", "", "NEWmodel", 0, 2},
+		{"then dot", "model", "", "NEW", ".", "NEWNEWmodel", 0, 5},
+		{"then undo", "model", "", "NEW", "u", "model", 0, 0},
+		{"then dot on another line", "abc\ndef", "", "XY", "j0.", "XYabc\ndXYef", 1, 2},
+		{"whole lines", "model", "", "a\nb\n", "", "a\nb\nmodel", 2, 0},
+		{"two lines", "model", "", "a\nb", "", "a\nbmodel", 1, 0},
+		{"further on", "model", "ll", "NEW", "", "modNEWel", 0, 5},
+	} {
+		e := ed(tc.text)
+		feed(e, tc.keys)
+		e.InsertText(tc.paste)
+		feed(e, tc.after)
+		if got := e.Value(); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+		cursorIs(t, e, tc.row, tc.col)
+	}
+}
+
+// A count or an operator waiting for its motion does not outlive a paste.
+func TestPasteDropsWhatIsHalfTyped(t *testing.T) {
+	for _, keys := range []string{"3", "d"} {
+		e := ed("abcdef")
+		feed(e, keys)
+		e.InsertText("XY")
+		if e.Pending() != "" {
+			t.Errorf("%q: still pending %q", keys, e.Pending())
+		}
+		if got := e.Value(); got != "XYabcdef" {
+			t.Errorf("%q: got %q", keys, got)
+		}
+	}
+}

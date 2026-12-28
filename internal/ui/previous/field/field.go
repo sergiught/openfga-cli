@@ -1,0 +1,773 @@
+// Package field provides a minimal themed form: labeled text inputs with an
+// accent bar on focus, inline validation, tab-cycled focus, and enter-to-submit.
+// It replaces huh, which pinned bubbletea v1 and capped the visual ceiling.
+package field
+
+import (
+	"image/color"
+	"strconv"
+	"strings"
+
+	binding "charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+)
+
+type fieldKind int
+
+const (
+	kindText fieldKind = iota
+	kindToggle
+	kindSelect
+	kindArea
+)
+
+// areaMaxRows caps how tall an area grows before it scrolls.
+const areaMaxRows = 6
+
+// Field is one labeled input: a text entry, a multi-line text area, a
+// two-choice toggle, or a cycle-through select.
+type Field struct {
+	kind     fieldKind
+	label    string
+	in       textinput.Model // kindText
+	area     textarea.Model  // kindArea
+	on       bool            // kindToggle value
+	onLabel  string          // kindToggle labels for the two choices
+	offLabel string
+	options  []string // kindSelect choices
+	sel      int      // kindSelect index
+	validate func(string) error
+	err      string
+	seed     string // what the last SetValues or Reset gave it
+	set      string // value() right after that
+}
+
+// New returns a text field with the given label and placeholder.
+func New(label, placeholder string) *Field {
+	in := textinput.New()
+	in.Placeholder = placeholder
+	in.Prompt = ""
+	// Theme the input so it matches the rest of the UI: the library defaults
+	// leak a 256-color placeholder gray and a white reverse-video cursor.
+	st := in.Styles()
+	text := lipgloss.NewStyle().Foreground(style.Fg)
+	placeholderStyle := lipgloss.NewStyle().Foreground(style.Faintc)
+	st.Focused.Text, st.Focused.Placeholder = text, placeholderStyle
+	st.Blurred.Text, st.Blurred.Placeholder = text, placeholderStyle
+	st.Cursor.Color = style.Primary
+	in.SetStyles(st)
+	return &Field{kind: kindText, label: label, in: in}
+}
+
+// NewArea returns a multi-line text field, for values such as expressions whose
+// line breaks are part of what was written: a text field would join the lines.
+// alt+enter (or shift+enter, ctrl+j) starts a new line; enter moves on, as in
+// every other field. It grows with its value, up to areaMaxRows rows.
+func NewArea(label, placeholder string) *Field {
+	a := textarea.New()
+	a.Placeholder = placeholder
+	a.Prompt = ""
+	a.ShowLineNumbers = false
+	a.DynamicHeight = true
+	a.MaxHeight = areaMaxRows
+	// Without it the area refuses a line past MaxHeight, so a longer value
+	// would be cut short; MaxHeight should only bound what is on screen.
+	a.MaxContentHeight = 10000
+	a.KeyMap.InsertNewline = binding.NewBinding(binding.WithKeys("alt+enter", "shift+enter", "ctrl+j"))
+	f := &Field{kind: kindArea, label: label, area: a}
+	f.styleArea(nil)
+	return f
+}
+
+// styleArea themes an area like New themes a text input, with bg behind the
+// focused text when it is set.
+func (f *Field) styleArea(bg color.Color) {
+	text := lipgloss.NewStyle().Foreground(style.Fg)
+	placeholder := lipgloss.NewStyle().Foreground(style.Faintc)
+	focused := lipgloss.NewStyle()
+	if bg != nil {
+		text, placeholder, focused = text.Background(bg), placeholder.Background(bg), focused.Background(bg)
+	}
+	st := f.area.Styles()
+	st.Focused = textarea.StyleState{Base: focused, Text: text, CursorLine: text, Placeholder: placeholder, EndOfBuffer: focused}
+	plain := lipgloss.NewStyle().Foreground(style.Fg)
+	faint := lipgloss.NewStyle().Foreground(style.Faintc)
+	st.Blurred = textarea.StyleState{Text: plain, CursorLine: plain, Placeholder: faint}
+	st.Cursor.Color = style.Primary
+	f.area.SetStyles(st)
+}
+
+// NewToggle returns a two-choice toggle field (◉ on / ○ off). Space or ←→ flip
+// the choice; its value is "true"/"false".
+func NewToggle(label, onLabel, offLabel string, on bool) *Field {
+	return &Field{kind: kindToggle, label: label, onLabel: onLabel, offLabel: offLabel, on: on}
+}
+
+// NewSelect returns a field that cycles through options with ←→ or space; its
+// value is the selected option string.
+func NewSelect(label string, options []string, initial int) *Field {
+	if initial < 0 || initial >= len(options) {
+		initial = 0
+	}
+	return &Field{kind: kindSelect, label: label, options: options, sel: initial}
+}
+
+// WithValidate attaches a validation function, run on submit.
+func (f *Field) WithValidate(fn func(string) error) *Field {
+	f.validate = fn
+	return f
+}
+
+// Secret marks a text field as sensitive: its value is echoed as a dot mask
+// while typing so API tokens and client secrets are never shown in cleartext.
+// No-op on non-text fields.
+func (f *Field) Secret() *Field {
+	if f.kind == kindText {
+		f.in.EchoMode = textinput.EchoPassword
+		f.in.EchoCharacter = '•'
+	}
+	return f
+}
+
+// --- per-field behavior, dispatched on kind ---
+
+func (f *Field) focus() tea.Cmd {
+	f.err = "" // clear any inline error while the user edits; re-checked on blur
+	switch f.kind {
+	case kindText:
+		return f.in.Focus()
+	case kindArea:
+		return f.area.Focus()
+	}
+	return nil
+}
+
+func (f *Field) blur() {
+	switch f.kind {
+	case kindText:
+		f.in.Blur()
+	case kindArea:
+		f.area.Blur()
+	}
+	// Validate on tab-off so a bad value is flagged inline before submit.
+	if f.validate != nil {
+		if err := f.validate(f.value()); err != nil {
+			f.err = err.Error()
+		} else {
+			f.err = ""
+		}
+	}
+}
+
+func (f *Field) update(msg tea.Msg) tea.Cmd {
+	switch f.kind {
+	case kindToggle:
+		if k, ok := msg.(tea.KeyPressMsg); ok {
+			switch k.String() {
+			case " ", "space", "left", "right":
+				f.on = !f.on
+			}
+		}
+		return nil
+	case kindSelect:
+		if k, ok := msg.(tea.KeyPressMsg); ok && len(f.options) > 0 {
+			switch k.String() {
+			case "right", " ", "space":
+				f.sel = (f.sel + 1) % len(f.options)
+			case "left":
+				f.sel = (f.sel - 1 + len(f.options)) % len(f.options)
+			}
+		}
+		return nil
+	case kindArea:
+		var cmd tea.Cmd
+		f.area, cmd = f.area.Update(msg)
+		return cmd
+	}
+	var cmd tea.Cmd
+	f.in, cmd = f.in.Update(msg)
+	return cmd
+}
+
+// leaves reports whether moving the caret by d lines (±1) leaves the field:
+// always for a one-line field, and from an area's first or last line only.
+func (f *Field) leaves(d int) bool {
+	if f.kind != kindArea {
+		return true
+	}
+	if d < 0 {
+		return f.area.Line() == 0
+	}
+	return f.area.Line() >= f.area.LineCount()-1
+}
+
+func (f *Field) value() string {
+	switch f.kind {
+	case kindToggle:
+		return strconv.FormatBool(f.on)
+	case kindSelect:
+		if len(f.options) == 0 {
+			return ""
+		}
+		return f.options[f.sel]
+	case kindArea:
+		return f.area.Value()
+	}
+	return f.in.Value()
+}
+
+// sanitizeLines is style.StripTerminal for each line of s: it keeps the
+// line breaks an area shows and drops every other control. A tab becomes a
+// space, as dropping it would join the words it separates.
+func sanitizeLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = style.StripTerminal(strings.ReplaceAll(l, "\t", " "))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (f *Field) setValue(s string) {
+	switch f.kind {
+	case kindToggle:
+		f.on = s == "true" || s == "allowed" || s == "Allowed" || s == "t"
+		return
+	case kindSelect:
+		for i, o := range f.options {
+			if o == s {
+				f.sel = i
+				return
+			}
+		}
+		return
+	case kindArea:
+		f.area.SetValue(sanitizeLines(s))
+		f.area.MoveToBegin() // as below: start where reading starts
+		return
+	}
+	f.in.SetValue(style.StripTerminal(s))
+	// SetValue leaves the caret at the end, which scrolls a value wider than the
+	// field so only its tail is on screen — and the input marks no ellipsis, so
+	// "organization:{{ input.data.object.organization.id }}" is drawn as
+	// "ization:{{ input.data.object.organization.id }}" and reads as a corrupted
+	// value rather than a scrolled one. Every caller sets a value to show the
+	// user what is already there, so start where reading starts.
+	f.in.SetCursor(0)
+}
+
+// setWidth resizes the input and re-windows its value. textinput works out
+// which part of a value wider than itself is on screen when its caret moves,
+// not when its width changes, so a value set before the field had a width, or
+// windowed for a wider one, would draw past the edge. Moving the caret to the
+// end and back makes it measure again; the caret and the value stay as they
+// were.
+func (f *Field) setWidth(w int) {
+	if f.kind == kindArea {
+		f.area.SetWidth(w)
+		return
+	}
+	if f.kind != kindText || f.in.Width() == w {
+		return
+	}
+	pos := f.in.Position()
+	f.in.SetWidth(w)
+	f.in.CursorEnd()
+	f.in.SetCursor(pos)
+}
+
+// setCursor moves the caret within the field's text. No-op on non-text fields.
+func (f *Field) setCursor(pos int) {
+	switch f.kind {
+	case kindText:
+		f.in.SetCursor(pos)
+	case kindArea:
+		// The area moves by row and column, so find pos's line. CursorDown
+		// steps through wrapped rows too, so it goes until the line is reached.
+		row, col := 0, max(pos, 0)
+		for _, l := range strings.Split(f.area.Value(), "\n") {
+			n := len([]rune(l))
+			if col <= n || row == f.area.LineCount()-1 {
+				break
+			}
+			col -= n + 1
+			row++
+		}
+		f.area.MoveToBegin()
+		for f.area.Line() < row {
+			f.area.CursorDown()
+		}
+		f.area.SetCursorColumn(col)
+	}
+}
+
+// cursor is the caret's rune offset within the field's text. Non-text fields
+// have no caret and report 0.
+func (f *Field) cursor() int {
+	switch f.kind {
+	case kindText:
+		return f.in.Position()
+	case kindArea:
+		pos := f.area.Column()
+		for _, l := range strings.Split(f.area.Value(), "\n")[:f.area.Line()] {
+			pos += len([]rune(l)) + 1
+		}
+		return pos
+	}
+	return 0
+}
+
+// insert splices text into the field's value at its caret, leaving the caret
+// after the inserted text. No-op on non-text fields.
+func (f *Field) insert(text string) {
+	if f.kind == kindArea {
+		f.area.InsertString(sanitizeLines(text))
+		return
+	}
+	if f.kind != kindText {
+		return
+	}
+	clean := []rune(style.StripTerminal(text))
+	pos := f.in.Position()
+	val := []rune(f.in.Value())
+	f.in.SetValue(string(val[:pos]) + string(clean) + string(val[pos:]))
+	f.in.SetCursor(pos + len(clean))
+}
+
+// inputView renders the field's input line (no label), honoring focus and the
+// optional highlight background.
+func (f *Field) inputView(focused bool, hl color.Color) string {
+	switch f.kind {
+	case kindText:
+		return f.in.View()
+	case kindArea:
+		return f.area.View()
+	}
+	base := lipgloss.NewStyle()
+	if hl != nil && focused {
+		base = base.Background(hl)
+	}
+	if f.kind == kindSelect {
+		cur := ""
+		if len(f.options) > 0 {
+			cur = f.options[f.sel]
+		}
+		c := style.Fg
+		if focused {
+			c = style.Primary
+		}
+		capSt := base.Foreground(style.Faintc)
+		return capSt.Render("‹ ") + base.Bold(true).Foreground(c).Render(cur) + capSt.Render(" ›")
+	}
+	choice := func(sel bool, label string) string {
+		mark, st := "○", base.Foreground(style.Faintc)
+		if sel {
+			mark = "◉"
+			c := style.Fg
+			if focused {
+				c = style.Primary
+			}
+			st = base.Bold(true).Foreground(c)
+		}
+		return st.Render(mark + " " + label)
+	}
+	return choice(f.on, f.onLabel) + base.Render("   ") + choice(!f.on, f.offLabel)
+}
+
+// Form owns focus order and completion state for its fields.
+type Form struct {
+	fields    []*Field
+	focus     int
+	completed bool
+	width     int         // content width, for the focused row's full-width highlight
+	height    int         // maximum rendered rows; 0 means unconstrained
+	highlight color.Color // focused-row background; nil disables highlighting
+	visible   []bool      // per-field visibility; nil means every field is visible
+}
+
+// NewForm builds a form; the first field takes focus on Init.
+func NewForm(fields ...*Field) *Form { return &Form{fields: fields} }
+
+// SetHighlight sets the background that marks the focused field's row (label +
+// input). Unfocused fields render with no background so only the active field
+// is emphasized. The focused input carries the same background so its row fills
+// cleanly; blurred inputs stay transparent.
+func (f *Form) SetHighlight(c color.Color) {
+	f.highlight = c
+	for _, fl := range f.fields {
+		if fl.kind == kindArea {
+			fl.styleArea(c)
+			continue
+		}
+		if fl.kind != kindText {
+			continue // toggles carry the highlight via inputView
+		}
+		st := fl.in.Styles()
+		st.Focused.Text = lipgloss.NewStyle().Foreground(style.Fg).Background(c)
+		st.Focused.Placeholder = lipgloss.NewStyle().Foreground(style.Faintc).Background(c)
+		st.Blurred.Text = lipgloss.NewStyle().Foreground(style.Fg)
+		st.Blurred.Placeholder = lipgloss.NewStyle().Foreground(style.Faintc)
+		fl.in.SetStyles(st)
+	}
+}
+
+// SetWidth sizes every input to the available content width.
+func (f *Form) SetWidth(w int) {
+	f.width = w
+	iw := w - 3 // accent bar (2 cols) + gap
+	if iw < 1 {
+		iw = 1
+	}
+	for _, fl := range f.fields {
+		fl.setWidth(iw)
+	}
+}
+
+// SetHeight clamps the rendered form to a scrolling window. The window follows
+// the focused field, including its inline validation error when possible.
+func (f *Form) SetHeight(h int) {
+	if h < 1 {
+		h = 1
+	}
+	f.height = h
+}
+
+// Init focuses the first field.
+func (f *Form) Init() tea.Cmd {
+	if len(f.fields) == 0 {
+		return nil
+	}
+	f.focus = 0
+	return f.fields[0].focus()
+}
+
+// Update routes keys: tab/down and shift+tab/up cycle, enter submits,
+// everything else edits the focused field.
+func (f *Form) Update(msg tea.Msg) tea.Cmd {
+	if len(f.fields) == 0 || f.completed {
+		return nil
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		switch k.String() {
+		case "down":
+			if f.fields[f.focus].leaves(1) {
+				return f.moveFocus(1)
+			}
+		case "up":
+			if f.fields[f.focus].leaves(-1) {
+				return f.moveFocus(-1)
+			}
+		case "tab":
+			return f.moveFocus(1)
+		case "shift+tab":
+			return f.moveFocus(-1)
+		case "enter":
+			// Enter advances to the next field; on the last visible field it
+			// submits. The last field can be hidden, and moveFocus wraps past
+			// hidden fields, so measuring from the last field alone never
+			// submitted.
+			last := len(f.fields) - 1
+			for last > 0 && !f.Visible(last) {
+				last--
+			}
+			if f.focus >= last {
+				f.submit()
+				return nil
+			}
+			return f.moveFocus(1)
+		case "ctrl+s", "ctrl+enter":
+			// Submit from any field (e.g. skip optional trailing fields). ctrl+s
+			// is the portable binding; ctrl+enter also works where the terminal
+			// can distinguish it.
+			f.submit()
+			return nil
+		}
+	}
+	return f.fields[f.focus].update(msg)
+}
+
+func (f *Form) moveFocus(d int) tea.Cmd {
+	f.fields[f.focus].blur()
+	next := f.focus
+	for i := 0; i < len(f.fields); i++ {
+		next = (next + d + len(f.fields)) % len(f.fields)
+		if f.Visible(next) {
+			break
+		}
+	}
+	f.focus = next
+	return f.fields[f.focus].focus()
+}
+
+// FocusIndex focuses the field at index i (clamped), blurring the current one.
+// Used to keep the cursor on a control across a form rebuild.
+func (f *Form) FocusIndex(i int) tea.Cmd {
+	if len(f.fields) == 0 {
+		return nil
+	}
+	if i < 0 {
+		i = 0
+	}
+	if i >= len(f.fields) {
+		i = len(f.fields) - 1
+	}
+	f.fields[f.focus].blur()
+	f.focus = i
+	return f.fields[i].focus()
+}
+
+// FocusedIndex returns the index of the currently focused field. Used to
+// capture focus before a form rebuild so it can be restored via FocusIndex.
+func (f *Form) FocusedIndex() int { return f.focus }
+
+// FocusedLabel returns the label of the focused field.
+func (f *Form) FocusedLabel() string { return f.fields[f.focus].label }
+
+// SetVisible shows or hides a field. Hidden fields are skipped by focus
+// movement and omitted from View, but keep their value so unhiding restores it.
+func (f *Form) SetVisible(i int, visible bool) {
+	if i < 0 || i >= len(f.fields) {
+		return
+	}
+	f.ensureVisible()
+	f.visible[i] = visible
+}
+
+// Visible reports whether a field is shown.
+func (f *Form) Visible(i int) bool {
+	if i < 0 || i >= len(f.fields) || f.visible == nil {
+		return i >= 0 && i < len(f.fields)
+	}
+	return f.visible[i]
+}
+
+// SetCursor moves the caret within a field's text.
+func (f *Form) SetCursor(i, pos int) {
+	if i < 0 || i >= len(f.fields) {
+		return
+	}
+	f.fields[i].setCursor(pos)
+}
+
+// Cursor reports the caret's rune offset within field i, so a caller can see
+// what it is about to Insert into. Non-text fields have no caret and report 0.
+func (f *Form) Cursor(i int) int {
+	if i < 0 || i >= len(f.fields) {
+		return 0
+	}
+	return f.fields[i].cursor()
+}
+
+// Insert splices text into field i at its caret, leaving the caret after the
+// inserted text so the user can keep typing where they left off.
+func (f *Form) Insert(i int, text string) {
+	if i < 0 || i >= len(f.fields) {
+		return
+	}
+	f.fields[i].insert(text)
+}
+
+// Carets reports every field's caret, in field order; non-text fields have no
+// caret and report 0. Pair it with SetCarets to carry carets across a rebuild:
+// a form built from scratch starts every caret at 0.
+func (f *Form) Carets() []int {
+	out := make([]int, len(f.fields))
+	for i, fl := range f.fields {
+		out[i] = fl.cursor()
+	}
+	return out
+}
+
+// SetCarets restores carets saved by Carets, in field order. Each one is
+// clamped to its field's current value; extra entries are ignored and missing
+// ones leave the field's caret where it is.
+func (f *Form) SetCarets(carets []int) {
+	for i, fl := range f.fields {
+		if i < len(carets) {
+			fl.setCursor(carets[i])
+		}
+	}
+}
+
+func (f *Form) ensureVisible() {
+	if f.visible == nil {
+		f.visible = make([]bool, len(f.fields))
+		for i := range f.visible {
+			f.visible[i] = true
+		}
+	}
+}
+
+func (f *Form) submit() {
+	ok := true
+	firstInvalid := -1
+	for i, fl := range f.fields {
+		fl.err = ""
+		// A hidden field does not apply, so it cannot fail the submit: focus
+		// would move to a field nobody can see, and every enter after it would
+		// fail the same way.
+		if !f.Visible(i) {
+			continue
+		}
+		if fl.validate != nil {
+			if err := fl.validate(fl.value()); err != nil {
+				fl.err = err.Error()
+				ok = false
+				if firstInvalid < 0 {
+					firstInvalid = i
+				}
+			}
+		}
+	}
+	f.completed = ok
+	if !ok && firstInvalid >= 0 && firstInvalid != f.focus {
+		f.fields[f.focus].blur()
+		f.focus = firstInvalid
+		switch f.fields[f.focus].kind {
+		case kindText:
+			f.fields[f.focus].in.Focus()
+		case kindArea:
+			f.fields[f.focus].area.Focus()
+		}
+	}
+}
+
+// Completed reports whether a submit passed validation.
+func (f *Form) Completed() bool { return f.completed }
+
+// Resume reopens a completed form without discarding its values, allowing
+// application-level validation errors to be corrected in place.
+func (f *Form) Resume() {
+	f.completed = false
+	if len(f.fields) > 0 {
+		f.fields[f.focus].focus()
+	}
+}
+
+// Values returns every field's current value, in field order (toggles as
+// "true"/"false").
+func (f *Form) Values() []string {
+	vals := make([]string, len(f.fields))
+	for i, fl := range f.fields {
+		vals[i] = fl.value()
+	}
+	return vals
+}
+
+// SetValues fills each field with the corresponding entry in vals, in field
+// order. Bounds-safe: extra vals are ignored, missing ones leave the field
+// untouched.
+func (f *Form) SetValues(vals []string) {
+	for i, fl := range f.fields {
+		if i < len(vals) {
+			fl.setValue(vals[i])
+			fl.seed, fl.set = vals[i], fl.value()
+		}
+	}
+}
+
+// Source is field i's value to write back: what SetValues gave it until the
+// user edits it, then what it holds. A field shows its value sanitized, so
+// writing back what it shows would rewrite text nobody touched.
+func (f *Form) Source(i int) string {
+	if i < 0 || i >= len(f.fields) {
+		return ""
+	}
+	fl := f.fields[i]
+	if v := fl.value(); v != fl.set {
+		return v
+	}
+	return fl.seed
+}
+
+// Reset clears values, errors, and completion, refocusing the first field.
+func (f *Form) Reset() {
+	for _, fl := range f.fields {
+		fl.setValue("")
+		fl.seed, fl.set = "", fl.value()
+		fl.err = ""
+		fl.blur()
+	}
+	f.completed = false
+	f.focus = 0
+	if len(f.fields) > 0 {
+		f.fields[0].focus()
+	}
+}
+
+// View renders fields stacked: label, input, optional error. The focused
+// field's whole row (label + input) is filled with the highlight; the others
+// render plain so only the active field is emphasized.
+func (f *Form) View() string {
+	blocks := make([][]string, len(f.fields))
+	starts := make([]int, len(f.fields))
+	var lines []string
+	for i, fl := range f.fields {
+		if !f.Visible(i) {
+			starts[i] = len(lines)
+			continue
+		}
+		focused := i == f.focus && !f.completed
+		var b strings.Builder
+		if focused && f.highlight != nil {
+			hl := lipgloss.NewStyle().Background(f.highlight)
+			label := hl.Bold(true).Foreground(style.Primary).Width(f.width).Render(fl.label)
+			b.WriteString(label + "\n" + hl.Width(f.width).Render(fl.inputView(true, f.highlight)))
+		} else {
+			// Width, like the focused branch above: a label longer than the form's
+			// width otherwise renders at its natural size and pushes whatever the
+			// caller draws around the form — a frame, a neighbouring pane — wider
+			// than the space the form was given.
+			label := lipgloss.NewStyle().Foreground(style.Muted).Width(f.width).Render(fl.label)
+			b.WriteString(label + "\n" + fl.inputView(false, nil))
+		}
+		if fl.err != "" {
+			b.WriteString("\n" + lipgloss.NewStyle().Foreground(style.Red).Render("  "+fl.err))
+		}
+		block := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+		blocks[i] = block
+		starts[i] = len(lines)
+		if len(lines) > 0 {
+			lines = append(lines, "")
+			starts[i]++
+		}
+		lines = append(lines, block...)
+	}
+	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
+		focusBlock := blocks[f.focus]
+		if f.fields[f.focus].err != "" && len(focusBlock) > f.height {
+			if f.height == 1 {
+				return focusBlock[len(focusBlock)-1]
+			}
+			compact := append([]string(nil), focusBlock[:f.height]...)
+			compact[f.height-1] += "  " + focusBlock[len(focusBlock)-1]
+			return strings.Join(compact, "\n")
+		}
+		start := starts[f.focus]
+		end := start + len(blocks[f.focus])
+		if end-start >= f.height {
+			if f.fields[f.focus].err != "" {
+				start = end - f.height
+			} else {
+				end = start + f.height
+			}
+		} else {
+			padding := (f.height - (end - start)) / 2
+			start -= padding
+			if start < 0 {
+				start = 0
+			}
+			end = start + f.height
+			if end > len(lines) {
+				end = len(lines)
+				start = end - f.height
+			}
+		}
+		lines = lines[start:end]
+	}
+	return strings.Join(lines, "\n")
+}
