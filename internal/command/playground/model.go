@@ -653,16 +653,33 @@ func isPermissionErr(err error) bool {
 
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
-	r, err := cli.Resolve()
+	r, bootNotice, err := startupConnection(cli)
 	if err != nil {
 		return err
 	}
+	rec := apilog.NewRecorder(apiLogHistory)
+	cl, err := client.New(r, client.WithCapture(rec), client.WithTimeout(cli.RequestTimeout))
+	if err != nil {
+		return err
+	}
+	m := newModel(ctx, cli, cl, r.StoreID, r.ModelID)
+	m.bootNotice = bootNotice
+	return launch(ctx, cli, m, rec)
+}
+
+// startupConnection does the saves of a launch and returns what to connect to
+// after them, since a save may take in another program's changes.
+func startupConnection(cli *cli.CLI) (r config.Resolved, bootNotice string, err error) {
+	if r, err = cli.Resolve(); err != nil {
+		return r, "", err
+	}
+	merges := cli.Config.Merges()
 	// A pinned model_id that isn't a valid ULID makes client.New reject it and
 	// abort the TUI before it renders. A stale or hand-edited pin must heal like a
 	// valid-but-absent one: drop it (and clear it on disk) so the client builds and
 	// the Model panel loads the store's latest model, with a one-time notice.
-	bootNotice := ""
-	if r.ModelID != "" && !modelIDRE.MatchString(r.ModelID) {
+	badModel := func() bool { return r.ModelID != "" && !modelIDRE.MatchString(r.ModelID) }
+	if badModel() {
 		bootNotice = fmt.Sprintf("ignored invalid pinned model id %q — loading the store's latest model", r.ModelID)
 		if cli.Overrides.APIURL == "" {
 			active := cli.Config.ActiveName(cli.Overrides)
@@ -671,17 +688,9 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 				cli.Config.Set(active, p)
 				if err := cli.SaveConfig(); err != nil {
 					cli.Logger.Warn("failed to clear invalid pinned model id", "error", err)
-				} else if fresh, err := cli.Resolve(); err == nil {
-					r = fresh // the save may have taken in another program's changes
 				}
 			}
 		}
-		r.ModelID = ""
-	}
-	rec := apilog.NewRecorder(apiLogHistory)
-	cl, err := client.New(r, client.WithCapture(rec), client.WithTimeout(cli.RequestTimeout))
-	if err != nil {
-		return err
 	}
 	// On first run, materialize a starter config.toml (default profile, default
 	// API URL, no store/model yet) so the file exists to be updated as the user
@@ -694,9 +703,15 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 			cli.Logger.Warn("failed to write initial config", "error", err)
 		}
 	}
-	m := newModel(ctx, cli, cl, r.StoreID, r.ModelID)
-	m.bootNotice = bootNotice
-	return launch(ctx, cli, m, rec)
+	if cli.Config.Merges() != merges {
+		if r, err = cli.Resolve(); err != nil {
+			return r, "", err
+		}
+	}
+	if badModel() {
+		r.ModelID = ""
+	}
+	return r, bootNotice, nil
 }
 
 // launch applies the icon theme, wires the API-log recorder's repaint notify,
@@ -1517,6 +1532,11 @@ func (m *Model) persistModel() error {
 	if m.profileMoved() {
 		return m.profileMovedErr()
 	}
+	if p.StoreID != m.storeID {
+		// The profile uses another store than the one on screen, because of a
+		// flag or another program. This model means nothing there.
+		return nil
+	}
 	prev := p
 	p.ModelID = m.modelID
 	m.cli.Config.Set(active, p)
@@ -1622,7 +1642,7 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		m.cli.Overrides.APIURL = prevAPIURL
 		return m.toastErr("profile", err)
 	}
-	prevActive := m.cli.Config.Active
+	prevActive, merges := m.cli.Config.Active, m.cli.Config.Merges()
 	if err := m.cli.Config.Use(name); err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
@@ -1643,6 +1663,7 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	// profile while the UI claims the newly selected profile is active.
 	m.cli.Overrides.Profile = name
 	m.profile = name
+	r, cl = m.resolvedAfterSave(merges, r, cl)
 	return m.activateResolved(r, cl, "switched to profile "+name)
 }
 
@@ -1668,6 +1689,17 @@ func (m *Model) resolvedClient() (config.Resolved, *openfga.Client, error) {
 	}
 	cl, err := client.New(r, client.WithCapture(m.recorder), client.WithTimeout(m.cli.RequestTimeout))
 	return r, cl, err
+}
+
+// resolvedAfterSave is what to connect to once the config is saved: r and cl,
+// made before it, unless the save took in another program's changes.
+func (m *Model) resolvedAfterSave(merges int, r config.Resolved, cl *openfga.Client) (config.Resolved, *openfga.Client) {
+	if m.cli.Config.Merges() != merges {
+		if fresh, freshClient, err := m.resolvedClient(); err == nil {
+			return fresh, freshClient
+		}
+	}
+	return r, cl
 }
 
 func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status string) tea.Cmd {

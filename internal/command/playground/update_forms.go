@@ -274,7 +274,11 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return resume(err.Error())
 				}
 			}
+			merges := m.cli.Config.Merges()
 			saved, err := m.saveConfigWithSecretCleanup(name, false, cleanupFields...)
+			if saved && name == m.profile {
+				activeResolved, activeClient = m.resolvedAfterSave(merges, activeResolved, activeClient)
+			}
 			if err != nil {
 				if saved {
 					m.populateProfiles()

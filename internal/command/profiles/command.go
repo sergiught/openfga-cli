@@ -406,11 +406,12 @@ func (c *Command) setCmd() *cobra.Command {
 func authForMethod(a config.Auth, method string) config.Auth {
 	switch method {
 	case config.AuthAPIToken:
-		return config.Auth{Method: method, Token: a.Token}
+		return config.Auth{Method: method, Token: a.Token, SecretRevision: a.SecretRevision}
 	case config.AuthClientCredentials:
 		return config.Auth{
 			Method: method, ClientID: a.ClientID, ClientSecret: a.ClientSecret,
 			TokenURL: a.TokenURL, Audience: a.Audience, Scopes: a.Scopes,
+			SecretRevision: a.SecretRevision,
 		}
 	case config.AuthPrivateKeyJWT:
 		return config.Auth{
@@ -418,6 +419,7 @@ func authForMethod(a config.Auth, method string) config.Auth {
 			Audience: a.Audience, APIAudience: a.APIAudience, Scopes: a.Scopes,
 			KeyFile: a.KeyFile, PrivateKey: a.PrivateKey,
 			SigningMethod: a.SigningMethod, KeyID: a.KeyID,
+			SecretRevision: a.SecretRevision,
 		}
 	default:
 		return config.Auth{Method: config.AuthNone}
