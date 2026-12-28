@@ -104,6 +104,34 @@ func TestWideQueryProgressAndError(t *testing.T) {
 	}
 }
 
+func TestWideCheckAnswer(t *testing.T) {
+	vals := [3]string{"user:anne", "admin", "repo:x"}
+	m := inMode(t, 140, 34, "check", vals[:]...)
+	for _, c := range []struct {
+		msg   queryResultMsg
+		wants []string
+	}{
+		{queryResultMsg{ms: 7}, []string{"DENIED 7ms", "No tuple mentions repo:x. Check the spelling."}},
+		{queryResultMsg{ok: true, path: &accessPath{tooBig: true}}, []string{"ALLOWED", "Not found within 40 checks"}},
+		{queryResultMsg{ok: true, path: &accessPath{failed: true}}, []string{"Could not read the way in. ctrl+s tries again."}},
+		{queryResultMsg{ok: true, path: &accessPath{}}, []string{"depends on context or contextual tuples"}},
+	} {
+		c.msg.vals = vals
+		right := rightColumn(withAnswer(m, c.msg))
+		words := strings.Join(strings.Fields(right), " ")
+		for _, want := range c.wants {
+			if !strings.Contains(words, want) {
+				t.Errorf("answer lacks %q:\n%s", want, right)
+			}
+		}
+		for _, not := range []string{"Result", "Can user:anne"} {
+			if strings.Contains(right, not) {
+				t.Errorf("answer should not say %q:\n%s", not, right)
+			}
+		}
+	}
+}
+
 func TestWideListAnswer(t *testing.T) {
 	m := inMode(t, 140, 34, "list-objects", "user:anne", "admin", "repo")
 	msg := queryResultMsg{title: "user:anne can admin these repo objects:", vals: [3]string{"user:anne", "admin", "repo"}, ms: 4}
@@ -229,8 +257,11 @@ func TestQueryBodyFitsEverySize(t *testing.T) {
 					"unanswered": m,
 					"allowed":    withAnswer(m, queryResultMsg{vals: vals, ok: true, lines: []string{"repo:x"}}),
 					"no":         withAnswer(m, queryResultMsg{vals: vals}), // denied, or an empty list
-					"rows":       withAnswer(m, queryResultMsg{vals: vals, ok: true, lines: rows}),
-					"error":      withAnswer(m, queryResultMsg{vals: vals, err: errors.New(strings.Repeat("no ", 300))}),
+					"granted": withAnswer(m, queryResultMsg{vals: vals, ok: true, path: &accessPath{
+						nodes: []pathNode{{ref: "user:anne"}, {ref: "repo:x", rels: []string{"admin"}}},
+					}}),
+					"rows":  withAnswer(m, queryResultMsg{vals: vals, ok: true, lines: rows}),
+					"error": withAnswer(m, queryResultMsg{vals: vals, err: errors.New(strings.Repeat("no ", 300))}),
 				}
 				for name, c := range cases {
 					body := c.queryBody()
@@ -460,9 +491,50 @@ func TestWideListAnswerRows(t *testing.T) {
 	}
 }
 
-func TestADeniedCheckOffersItsWhy(t *testing.T) {
+func TestWideCheckGrantedByTheTupleItself(t *testing.T) {
+	const granted = "Granted by this exact tuple."
+	one := nodes(at("user:anne"), at("repo:x", "admin"))
+	borrowed := one
+	borrowed.borrowed = true
+	for _, c := range []struct {
+		name  string
+		path  accessPath
+		exact bool
+	}{
+		{"direct", one, true},
+		{"wildcard", borrowed, false},
+		{"group", nodes(at("user:anne"), at("team:eng", "member"), at("repo:x", "admin")), false},
+		{"another relation", nodes(at("user:anne"), at("repo:x", "owner", "admin")), false},
+	} {
+		m := inMode(t, 140, 34, "check", annes[:]...)
+		m = withAnswer(m, queryResultMsg{vals: annes, ok: true, path: &c.path})
+		right := rightColumn(m)
+		if got := strings.Contains(right, granted); got != c.exact {
+			t.Errorf("%s: says granted = %v, want %v:\n%s", c.name, got, c.exact, right)
+		}
+		if !strings.Contains(right, "│ user:anne │") {
+			t.Errorf("%s: path not drawn:\n%s", c.name, right)
+		}
+	}
+}
+
+func TestFindPathTellsAWildcardFromTheTupleItself(t *testing.T) {
+	for tuple, want := range map[string]bool{"user:anne member team:eng": false, "user:* member team:eng": true} {
+		g := &fakeGraph{
+			model:  dslGraph(t, groupModel),
+			tuples: map[string]bool{tuple: false},
+			trees:  map[string]*fga.ResNode{"team:eng#member": {Users: []string{strings.Fields(tuple)[0]}}},
+		}
+		if got := find(g, "member", "team:eng"); len(got.nodes) != 2 || got.borrowed != want {
+			t.Errorf("%s: path = %+v, want borrowed %v", tuple, got, want)
+		}
+	}
+}
+
+func TestWideDeniedSaysSo(t *testing.T) {
 	m := inMode(t, 140, 34, "check", annes[:]...)
 	m = withAnswer(m, queryResultMsg{vals: annes})
+	said := func(m Model) string { return strings.Join(strings.Fields(rightColumn(m)), " ") }
 	for _, c := range []struct {
 		name  string
 		setup func(*Model)
@@ -474,9 +546,16 @@ func TestADeniedCheckOffersItsWhy(t *testing.T) {
 	} {
 		mm := m
 		c.setup(&mm)
+		if got := said(mm); !strings.Contains(got, "No tuple mentions repo:x. Check the spelling.") {
+			t.Errorf("%s: denied = %q", c.name, got)
+		}
 		if keys := offered(mm); !slices.Contains(keys, c.key) {
 			t.Errorf("%s: footer %q, want %q", c.name, keys, c.key)
 		}
+	}
+	quiet := strings.TrimSuffix(viz.Fg(style.Muted, "No tuple mentions repo:x. Check the spelling."), "\x1b[m")
+	if !strings.Contains(m.queryBody(), quiet) {
+		t.Errorf("the refusal is not one quiet sentence:\n%q", m.queryBody())
 	}
 }
 
@@ -635,6 +714,28 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 	icons.Apply(icons.ModeOff)
 	if got := ansi.Strip(listAnswer(msg, 15, 6, false)); !strings.Contains(got, "… 2 more") || strings.Contains(got, "⋯") {
 		t.Errorf("with glyphs off:\n%s", got)
+	}
+}
+
+func TestWideUsersetIsNotTheTupleItself(t *testing.T) {
+	for _, c := range []struct {
+		name, user, model string
+		tree              *fga.ResNode
+	}{
+		{"computed", "document:1#editor", "type document\n  relations\n    define editor: [user]\n    define viewer: editor\n", computed("editor")},
+		{"tupleset", "folder:a#viewer", groupModel, fromParent("viewer", "folder:a")},
+	} {
+		g := &fakeGraph{model: dslGraph(t, c.model), trees: map[string]*fga.ResNode{"document:1#viewer": c.tree}}
+		p := findPath(g.client(), c.user, "viewer", "document:1", pathRequestCap)
+		if !p.borrowed {
+			t.Errorf("%s: path = %+v, want borrowed", c.name, p)
+		}
+		vals := [3]string{c.user, "viewer", "document:1"}
+		m := withAnswer(inMode(t, 140, 34, "check", vals[:]...), queryResultMsg{vals: vals, ok: true, path: &p})
+		right := rightColumn(m)
+		if strings.Contains(right, "exact tuple") || !strings.Contains(right, c.user) {
+			t.Errorf("%s: want the path drawn and no exact tuple:\n%s", c.name, right)
+		}
 	}
 }
 

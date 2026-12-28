@@ -64,8 +64,12 @@ func (m Model) quit() (tea.Model, tea.Cmd) {
 		return m, m.toasts.PushKeyed(quitToast, toast.Warn, said)
 	}
 	if edited := m.modelEdited(); edited || m.modelApplying {
-		// Quitting leaves a request that was sent with the server.
-		const leaving = "If you quit, it may still be written."
+		// Quitting leaves a request that was sent with the server, and ends the
+		// copy that was to follow it.
+		leaving := "If you quit, it may still be written."
+		if m.applyCopies {
+			leaving += " The assertions may then not be copied."
+		}
 		q := &confirmAction{
 			title:  "Quit and lose the edits?",
 			action: "Quit",

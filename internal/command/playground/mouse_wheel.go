@@ -101,7 +101,7 @@ func (m *Model) wheelDialog(rows int) {
 	switch {
 	case m.helpOpen:
 		m.scrollHelp(rows)
-	case m.formErr != "" || m.confirm != nil:
+	case m.formErr != "" || m.confirm != nil || m.shownReview() != nil:
 		for range wheelRows {
 			m.scrollMessageDialog(dir)
 		}

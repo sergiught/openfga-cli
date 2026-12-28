@@ -2,6 +2,7 @@ package playground
 
 import (
 	"context"
+	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -266,6 +268,15 @@ func (m Model) relationNote(key openfga.TupleKey, says string, rels []string, se
 		}
 	}
 	return lines
+}
+
+// relTrail joins relations with arrows, the i-th in at(i).
+func relTrail(rels []string, at func(int) color.Color) string {
+	parts := make([]string, len(rels))
+	for i, r := range rels {
+		parts[i] = viz.Fg(at(i), safeText(r))
+	}
+	return strings.Join(parts, style.Faint.Render(" "+icons.Arrow()+" "))
 }
 
 // tupleLink is text, which selects k when it is pressed and k is among the loaded

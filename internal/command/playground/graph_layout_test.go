@@ -203,48 +203,22 @@ func TestCostViewShowsWhatIsAroundItsFirstCard(t *testing.T) {
 	assert.Equal(t, want, m.graphVP.YOffset(), "card at %d of %d rows", b.Y, h)
 }
 
-// A press on a card shows, and never puts away: it selects, then opens. The
-// presses are the drawn view's, those of a double click with nothing between.
+// A press selects a card and a second one opens a relation of it. Neither
+// opens or shuts the card itself.
 func TestAPressOnACardNeverShutsIt(t *testing.T) {
-	for _, c := range []struct {
-		open     bool
-		presses  int
-		wantOpen bool
-	}{
-		{false, 1, false},
-		{false, 2, true},
-		{true, 1, true},
-		{true, 2, true},
-		{true, 3, true},
-	} {
+	for _, open := range []bool{false, true} {
 		m := openSampleWithDSL(t, "github", 150, 42).(Model)
-		m.graphExpanded["organization"] = c.open
+		m.graphExpanded["organization"] = open
 		m.graphVP.SetContent(m.renderGraph())
 		require.NotEqual(t, "organization", m.graphSel)
-		x, y := regionAt(t, m, cardOf(t, m, "organization"))
+		x, y := cardName(t, m, "organization") // a relation's row would open it at once
 		m.guard = hit.Repeat{}
-		layouts := 0
-		for i := range c.presses {
+		for i := range 2 {
 			m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-			nm, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-			m = nm.(Model)
-			assert.Nil(t, cmd, "open=%v: press %d left something to do", c.open, i+1)
+			m = feed(t, m, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 			assert.Equal(t, "organization", m.graphSel)
-			if c.open && i > 0 {
-				assert.Equal(t, layouts, m.graphCache.Layouts(), "press %d laid the graph out", i+1)
-			}
-			layouts = m.graphCache.Layouts()
+			assert.Equal(t, i == 1, m.relationOpen(), "open=%v: press %d", open, i+1)
+			assert.Equal(t, open, m.graphExpanded["organization"], "open=%v: press %d", open, i+1)
 		}
-		assert.Equal(t, c.wantOpen, m.graphExpanded["organization"], "open=%v after %d presses", c.open, c.presses)
 	}
-}
-
-func TestTheFooterShutsAnOpenCard(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42).(Model)
-	x, y := regionAt(t, m, cardOf(t, m, "organization"))
-	m.guard = hit.Repeat{}
-	m = pressAt(t, pressAt(t, m, x, y), x, y)
-	require.True(t, m.graphExpanded["organization"])
-	m = clickID(t, m, "key:enter")
-	assert.False(t, m.graphExpanded["organization"])
 }

@@ -311,7 +311,7 @@ func TestEveryKeyTheHelpListsWorksThere(t *testing.T) {
 	for _, sec := range sectionNames {
 		names = append(names, sec, "empty "+sec, "sidebar focus "+sec, "detail "+sec, "panel toggled "+sec)
 	}
-	names = append(names, "weighted graph", "card expanded", "review", "review accepted",
+	names = append(names, "weighted graph", "definition open", "card expanded", "review", "review accepted",
 		"benchmark idle", "benchmark running", "benchmark result", "changes entry open", "query allowed",
 		"query denied", "query listed", "query users", "query relations", "query recent", "query tree",
 		"tests with results", "tests expanded", "tests coverage", "tuples capped", "server filter",
@@ -443,7 +443,7 @@ func TestTheEditorHasItsOwnHelp(t *testing.T) {
 // The keys of a dialog and of a picker are theirs: ? does not open over them.
 func TestHelpDoesNotOpenOverAPickerOrADialog(t *testing.T) {
 	states := walkStates(t)
-	for _, name := range []string{"model picker", "history picker", "write dialog"} {
+	for _, name := range []string{"model picker", "history picker", "write dialog", "apply review"} {
 		m := press(t, states[name](t, 150, 42), "?")
 		assert.False(t, m.helpOpen, name)
 	}

@@ -23,12 +23,19 @@ const (
 
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
-	w, _ := m.sh.MainSize()
-	return fga.DiagramOptions{
-		Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(),
+	opts := fga.DiagramOptions{
+		Expanded: m.graphExpanded, Selected: m.graphSel, Width: m.graphWidth(), ViewportHeight: m.graphBodyHeight(),
 		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(), From: m.costFrom,
 		Mark: func(k int, line string) string { return hit.Mark(cardID+strconv.Itoa(k), line) },
+		MarkRow: func(k, i int, cells string) string {
+			return hit.Mark(cardID+strconv.Itoa(k)+":"+strconv.Itoa(i), cells)
+		},
 	}
+	if m.rel.open {
+		// Beside the panel every card is plain; those opened by E come back.
+		opts.Plain, opts.Walked, opts.Expanded = true, m.rel.rel, nil
+	}
+	return opts
 }
 
 // graphAnim is the diagram's current motion frame, or nil when nothing
@@ -143,7 +150,7 @@ func (m *Model) pinGraphHeader(out string) string {
 	for i := range m.graphBounds {
 		m.graphBounds[i].Y -= removed
 	}
-	w, _ := m.sh.MainSize()
+	w := m.graphWidth()
 	// Wrapped by legend item, in both views; fitGraphHeader trims what a short
 	// pane cannot spare.
 	// A note under the legend is a sentence, wrapped by word.
@@ -219,7 +226,7 @@ func graphIsSmall(g fga.Graph) bool {
 // first with relations, and the weighted view carries no diagram state.
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
-	m.graphHeld, m.graphReveal, m.graphWidened = false, graphPlace{}, graphPlace{}
+	m.graphHeld, m.graphReveal = false, graphPlace{}
 	m.costFrom = ""
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
@@ -346,6 +353,7 @@ func (m *Model) revealSelectedGraphCard() {
 		m.snapGraphTo(b.Y)
 	}
 	m.uncoverGraphCard()
+	m.keepWalkedInView()
 }
 
 // keepGraphInView fixes up the scroll after a resize. The viewport clamps only
@@ -363,6 +371,7 @@ func (m *Model) keepGraphInView(moved bool) {
 		m.snapGraphTo(b.Y)
 	}
 	m.uncoverGraphCard()
+	m.keepWalkedInView()
 }
 
 // hasRelations reports whether typ has relations to expand; leaf types
@@ -374,45 +383,6 @@ func (m *Model) hasRelations(typ string) bool {
 		}
 	}
 	return false
-}
-
-// toggleGraphCard expands or collapses the selected card, keeping its title on
-// the same screen row.
-func (m *Model) toggleGraphCard() {
-	if !m.hasRelations(m.graphSel) {
-		return
-	}
-	if m.graphExpanded == nil {
-		m.graphExpanded = map[string]bool{}
-	}
-	m.graphExpanded[m.graphSel] = !m.graphExpanded[m.graphSel]
-	m.redrawGraphAnchored()
-}
-
-// redrawGraphAnchored renders the diagram again with the selected card's title
-// on the screen row it is on now, and its whole width on show: an opened card
-// grows to the right.
-func (m *Model) redrawGraphAnchored() {
-	old, _ := m.cardBounds(m.graphSel)
-	// The screen row counts the pinned legend above the viewport.
-	row := m.graphHeaderHeight() + old.Y - m.graphVP.YOffset()
-	body := m.renderGraph()
-	if b, ok := m.cardBounds(m.graphSel); ok {
-		m.graphTop = row - (b.Y - m.graphLead())
-		m.graphHeld = true
-		body = m.renderGraph()
-	}
-	m.graphVP.SetContent(body)
-	// The diagram may have narrowed under the pan.
-	m.graphVP.SetXOffset(m.graphVP.XOffset())
-	if b, ok := m.cardBounds(m.graphSel); ok {
-		m.snapGraphTo(max(0, m.graphHeaderHeight()+b.Y-row))
-		m.revealGraphColumns(b)
-	}
-	if m.graphWant != nil {
-		// Still the old picture: the width is shown when the new one lands.
-		m.graphWidened = m.graphPlace()
-	}
 }
 
 // toggleGraphAll collapses every card when all are expanded, else expands all.

@@ -211,40 +211,27 @@ func TestSelectedRequestRowIsTinted(t *testing.T) {
 	}
 }
 
-func TestModelEnterSaysCollapse(t *testing.T) {
+func TestModelEnterSaysOpen(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section, m.focus = secModel, shell.FocusPanel
 	tm, _ := m.Update(key("tab"))
 	m = tm.(Model)
-	// A type with nothing to expand names no key for it.
+	// A type with nothing to open names no key for it.
 	for !m.hasRelations(m.graphSel) {
 		m = press(t, m, "tab")
 	}
-	for _, expanded := range []bool{false, true} {
-		m.graphExpanded = map[string]bool{m.graphSel: expanded}
-		want, other := "Expand the type", "Collapse the type"
-		if expanded {
-			want, other = other, want
-		}
-		if row, ok := paletteRow(m, want); !ok || row.keyHint != "enter" {
-			t.Errorf("palette lacks %q on enter: %+v", want, row)
-		}
-		if _, ok := paletteRow(m, other); ok {
-			t.Errorf("palette offers %q beside %q", other, want)
-		}
-		if !inHelp(m, "enter") {
-			t.Error("? does not name enter")
-		}
-		if got := press(t, m, "enter").graphExpanded[m.graphSel]; got == expanded {
-			t.Errorf("expanded=%v: enter did not flip the card", expanded)
-		}
-		m.graphExpanded = map[string]bool{m.graphSel: expanded}
-		for _, w := range []int{100, 120} {
-			tm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
-			for _, line := range strings.Split(tm.(Model).View().Content, "\n") {
-				if ansi.StringWidth(line) > w {
-					t.Errorf("at %d columns a line is %d wide", w, ansi.StringWidth(line))
-				}
+	if row, ok := paletteRow(m, "Open a relation"); !ok || row.keyHint != "enter" {
+		t.Errorf("palette lacks %q on enter: %+v", "Open a relation", row)
+	}
+	if !inHelp(m, "enter") {
+		t.Error("? does not name enter")
+	}
+	m = press(t, m, "enter")
+	for _, w := range []int{100, 120} {
+		tm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		for _, line := range strings.Split(tm.(Model).View().Content, "\n") {
+			if ansi.StringWidth(line) > w {
+				t.Errorf("at %d columns a line is %d wide", w, ansi.StringWidth(line))
 			}
 		}
 	}

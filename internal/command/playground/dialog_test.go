@@ -307,6 +307,7 @@ func TestTheWriteDialogStartsOnCancel(t *testing.T) {
 	t.Parallel()
 	tm, _ := writeDialog(t, referenceDSL(t), true)
 	m := tm.(Model)
+	m.opt.carry = nil // the copy box has its own test
 	assert.Equal(t, "Write [Cancel]", buttons(m))
 	nm, cmd := m.Update(key("enter"))
 	assert.Nil(t, cmd)

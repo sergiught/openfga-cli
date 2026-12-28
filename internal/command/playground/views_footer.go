@@ -27,6 +27,24 @@ func (m Model) statusKeys() []string {
 		return []string{"↵ " + strings.ToLower(m.confirm.verb()), "esc cancel"}
 	case m.confirm != nil:
 		return []string{"y " + strings.ToLower(m.confirm.verb()), "esc cancel"}
+	case m.shownReview() != nil && !m.review.latest:
+		var keys []string
+		if m.review.unread {
+			keys = append(keys, "r try again")
+		}
+		if !m.review.reading {
+			keys = append(keys, "y apply")
+		}
+		if m.review.fit > 0 {
+			keys = append(keys, "c toggle copy")
+		}
+		return append(keys, "esc cancel")
+	case m.shownReview() != nil && m.review.fit > 0:
+		return []string{"↵ apply", "c toggle copy", "esc back"}
+	case m.shownReview() != nil:
+		return []string{"↵ apply", "esc back"}
+	case m.pal != nil && m.pal.find:
+		return []string{"↑↓ choose", "↵ open", "esc close"}
 	case m.pal != nil:
 		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.opt.dialog && m.modelApplying:
@@ -34,6 +52,14 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ scroll", "writing…"}
 	case m.opt.dialog && (!m.opt.canWrite() || m.opt.subset != nil && !m.writeDialogShows()):
 		return []string{"↑↓ scroll", "esc cancel"}
+	case m.opt.dialog && m.opt.carry != nil && m.opt.carry.fit > 0:
+		keys := []string{"↑↓ scroll", "y write", "c toggle copy", "esc cancel"}
+		// A narrow row drops hints from their end; two columns lie between
+		// them, with a margin of one.
+		if lipgloss.Width(strings.Join(keys, "  "))+2 > m.width {
+			keys[2] = "c copy"
+		}
+		return keys
 	case m.opt.dialog:
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
 	case m.sidebarCoversTyping():
@@ -52,6 +78,8 @@ func (m Model) statusKeys() []string {
 			return []string{"esc cancel"} // ↵ only closes it: nothing to apply
 		}
 		return []string{"↵ apply", "esc cancel"}
+	case m.section == secModel && writingReviewed(m):
+		return []string{"writing…"}
 	case m.section == secModel && m.editorOpen:
 		apply, shut := m.hintOf("ctrl+s"), m.hintOf("esc")
 		switch m.editor.Mode() {
@@ -115,9 +143,9 @@ func (m Model) statusKeys() []string {
 			keys = append(keys, "↓ choose")
 		}
 		// The keys of the answer: on the context switch they act at once.
-		why := "ctrl+w why"
+		why, write := "ctrl+w why", writeHint
 		if !m.caretDrawn() {
-			why = "w why"
+			why, write = "w why", writeKeyHint
 			if m.queryWhyReady() {
 				// Ahead of what a narrow row can do without.
 				keys = slices.Insert(keys, len(keys)-1, why)
@@ -136,6 +164,9 @@ func (m Model) statusKeys() []string {
 		if m.caretDrawn() && m.queryWhyReady() {
 			keys = append(keys, why)
 		}
+		if m.writeUndrawn() {
+			keys = slices.Insert(keys, 0, write)
+		}
 		if m.answers.tries {
 			keys = append(keys, tryHint)
 		}
@@ -144,6 +175,15 @@ func (m Model) statusKeys() []string {
 		return m.actionHints()
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.answers != nil && m.answers.tries:
 		return append([]string{tryHint}, m.sectionKeys()...)
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.writeUndrawn():
+		rest := slices.DeleteFunc(m.sectionKeys(), func(k string) bool { return k == writeKeyHint })
+		// After edit and why. A narrow row has no room for those and the write,
+		// so there the write goes first.
+		at := 2
+		if m.width < 60 {
+			at = 0
+		}
+		return m.capHints(slices.Insert(rest, min(at, len(rest)), writeKeyHint))
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.listShown():
 		return m.capHints(append([]string{"↓ choose"}, m.sectionKeys()...))
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.walk != nil:
@@ -250,6 +290,23 @@ func (m Model) restKeys() []string {
 			keys[i] = "↵ open"
 		}
 		return keys
+	case m.relationOpen():
+		// The keys that walk the card, or the panel; its buttons name their own.
+		var back []string
+		if len(m.rel.back) > 0 {
+			back = []string{"⌫ back"}
+		}
+		if m.rel.inside {
+			keys := append([]string{"↑↓ choose", "↵ go there", "← back to the card"}, back...)
+			return append(keys, "esc close")
+		}
+		keys := []string{"↑↓ relation"}
+		if len(m.leads()) > 0 {
+			keys = append(keys, "→ look inside")
+		}
+		keys = append(append(keys, back...), "tab next type", m.hintOf("d"), m.hintOf("/"))
+		keys = append(keys, m.panelHints()...)
+		return append(keys, "esc close")
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")
 	case m.panelFocused():
@@ -295,7 +352,7 @@ func (m Model) filterTyping() bool {
 // overlayOpen is whether a modal that swallows every key (help, a confirmation,
 // the optimizer's write dialog, the palette) is up, so the footer names its keys.
 func (m Model) overlayOpen() bool {
-	return m.helpOpen || m.confirm != nil || m.opt.dialog || m.pal != nil
+	return m.helpOpen || m.confirm != nil || m.shownReview() != nil || m.opt.dialog || m.pal != nil
 }
 
 // queryWhyReady is whether Tuple Queries shows a check result "w" can explain.
@@ -319,14 +376,6 @@ func (m Model) wbEnterLabel() string {
 	case ok && node.kind == wbNodeTest:
 		return "explain"
 	case ok && !m.wb.collapsed[m.wb.files[node.fileIdx].Path]:
-		return "collapse"
-	}
-	return "expand"
-}
-
-// graphEnterLabel says what enter does to the selected card.
-func (m Model) graphEnterLabel() string {
-	if m.graphExpanded[m.graphSel] {
 		return "collapse"
 	}
 	return "expand"
@@ -452,7 +501,8 @@ func (m Model) positionText() string {
 	switch {
 	case m.section == secQuery && m.showRes && m.resTree != nil:
 		return scrollCue(m.resVP)
-	case m.section == secModel && len(m.graph.Types) > 0 && m.opt.view == optNone && !m.editorOpen:
+	// In a narrow window an open relation hides the diagram.
+	case m.section == secModel && len(m.graph.Types) > 0 && m.opt.view == optNone && !m.editorOpen && (!m.relationOpen() || !m.splitNarrow()):
 		cue := scrollCue(m.graphVP)
 		if m.graphView == 1 { // the cost view is panned, like its footer says
 			cue = strings.Replace(cue, " scroll", " pan", 1)

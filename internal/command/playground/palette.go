@@ -59,6 +59,8 @@ type palette struct {
 	pick  *picker.Picker
 	view  picker.View
 	note  string
+	// Whether the rows are the types and relations of the model alone.
+	find bool
 	// themeOrig is the theme active before a row previewed another.
 	themeOrig string
 }
@@ -87,14 +89,23 @@ func (m Model) paletteQuery() []string {
 }
 
 // paletteRows are the rows the typed words find, the best first. Loaded tuples
-// join them once there is a word.
+// join them once there is a word, and so do the model's types and relations,
+// which stand after the commands, right before the tuples.
 func (m Model) paletteRows() []paletteCmd {
 	words := m.paletteQuery()
+	if m.pal.find {
+		return matchRows(m.findCommands(), words)
+	}
 	cmds := m.paletteCommands()
 	if len(words) == 0 {
 		return cmds
 	}
-	return matchRows(append(cmds, m.tupleCommands()...), words)
+	rows := matchRows(append(cmds, m.tupleCommands()...), words)
+	at := slices.IndexFunc(rows, func(c paletteCmd) bool { return c.group == tupleGroup })
+	if at < 0 {
+		at = len(rows)
+	}
+	return slices.Insert(rows, at, matchRows(m.findCommands(), words)...)
 }
 
 // tupleRowsShown bounds the tuples one search lists.
@@ -110,7 +121,7 @@ func (m *Model) searchPalette() {
 func (m *Model) fillPalette(at int) {
 	typed := len(m.paletteQuery()) > 0
 	var items []picker.Item
-	tuples, left := 0, 0
+	tuples, left, found, more := 0, 0, 0, 0
 	for _, c := range m.paletteRows() {
 		if c.group == tupleGroup {
 			if tuples == tupleRowsShown {
@@ -119,13 +130,29 @@ func (m *Model) fillPalette(at int) {
 			}
 			tuples++
 		}
+		if c.group == findGroup {
+			if m.pal.find {
+				c.group = "" // the menu's title says it
+			} else if found == findRowsShown {
+				more++
+				continue
+			}
+			found++
+		}
 		items = append(items, picker.Item{Group: c.group, Title: c.title, Key: icons.ASCII(c.keyHint), Value: c.rowID()})
 	}
 	var notes []string
+	if more > 0 {
+		notes = append(notes, itoa(more)+" more types and relations match: type more")
+	}
 	if left > 0 {
 		notes = append(notes, itoa(left)+" more tuples match: type more")
 	}
 	switch {
+	case m.pal.find:
+		if len(items) == 0 {
+			notes = append(notes, "No type or relation matches.")
+		}
 	case typed && m.tuplesCapped:
 		notes = append(notes, "only the "+itoa(len(m.tuples))+" tuples loaded were searched")
 	case typed && m.tupleFilters.applied.Active():
@@ -255,7 +282,11 @@ func (m Model) drawPalette() {
 	field.StyleInput(&m.pal.input) // a theme row previews its theme
 	m.pal.input.SetWidth(m.sh.InputWidth())
 	m.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: m.pal.input.View()})
-	m.sh.SetMenu(picker.Menu(&m.pal.view, m.pal.pick, paletteTitle, m.pal.note, w, m.height/2, h))
+	title := paletteTitle
+	if m.pal.find {
+		title = findTitle
+	}
+	m.sh.SetMenu(picker.Menu(&m.pal.view, m.pal.pick, title, m.pal.note, w, m.height/2, h))
 }
 
 // inSection jumps to sec with its panel focused (running the section's enter

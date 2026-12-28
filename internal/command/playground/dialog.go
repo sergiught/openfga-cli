@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
@@ -44,6 +45,8 @@ func (m Model) dialogID() dialogID {
 		return dialogID{kind: "write"}
 	case m.confirm != nil:
 		return dialogID{kind: "confirm", confirm: m.confirm}
+	case m.shownReview() != nil:
+		return dialogID{kind: "review"}
 	case m.wb.newPromptOpen:
 		return dialogID{kind: "file"}
 	case m.formDialogActive():
@@ -63,13 +66,30 @@ func (m Model) asks() bool {
 		return true
 	case "confirm":
 		return m.confirm.require == ""
+	case "review":
+		return !m.review.latest // an older version: Cancel has the focus
 	}
 	return false
 }
 
-// writeButtons are the write dialog's, before anything disables one.
-func writeButtons() []widget.Button {
-	return []widget.Button{{ID: "type:y", Label: "Write", Main: true}, {ID: "type:esc", Label: "Cancel"}}
+// writeButtons are the write dialog's, before anything disables one. Their
+// labels alone say how many rows they take.
+func (m Model) writeButtons() []widget.Button {
+	bs := []widget.Button{{ID: "type:y", Label: "Write", Main: true}}
+	cancel := widget.Button{ID: "type:esc", Label: "Cancel"}
+	if r := m.opt.carry; r != nil {
+		if box := r.copyButtons(); len(box) > 0 {
+			// Where the full label would cost the changes two rows of buttons,
+			// a shorter one still says what the box is about.
+			w, _ := m.sh.WideDialogSize()
+			rows := func(bs ...widget.Button) int { return lipgloss.Height(widget.ButtonRow(bs, w, 2)) }
+			if rows(bs[0], box[0], cancel)-rows(bs[0], cancel) > 1 {
+				box[0].Label = strings.Replace(box[0].Label, "Copy "+plural(r.fit, "assertion"), "Assertions", 1)
+			}
+			bs = append(bs, box...)
+		}
+	}
+	return append(bs, cancel)
 }
 
 // dialogButtons are the open dialog's buttons in tab order, the way out last.
@@ -91,9 +111,11 @@ func (m Model) dialogButtons() []widget.Button {
 		b.Main = true
 		bs = []widget.Button{b}
 	case "write":
-		bs = writeButtons()
+		bs = m.writeButtons()
 		bs[0].Disabled = m.modelApplying || !m.opt.canWrite() || !m.writeDialogShows()
-		bs[1].Disabled = m.modelApplying
+		for i := range bs[1:] {
+			bs[1+i].Disabled = m.modelApplying
+		}
 	case "confirm":
 		verb := m.confirm.verb()
 		if m.confirm.require == "" {
@@ -103,6 +125,8 @@ func (m Model) dialogButtons() []widget.Button {
 			bs[0].Disabled = m.confirm.input != m.confirm.require
 		}
 		bs[0].Danger = true
+	case "review":
+		bs = m.review.buttons()
 	case "file":
 		bs = pair("Create", "enter")
 	case "form":
@@ -160,6 +184,19 @@ func nextButton(bs []widget.Button, at, d int) int {
 		}
 	}
 	return -1
+}
+
+// keepFocus makes change and leaves the focus on the button it was on: one
+// that comes or goes beside it moves the others along.
+func (m *Model) keepFocus(change func()) {
+	on := ""
+	if bs := m.dialogButtons(); m.dlg.chosen && m.dlg.button >= 0 && len(bs) > 0 {
+		on = bs[m.buttonAt(bs)].ID
+	}
+	change()
+	if on != "" {
+		m.dlg.button = slices.IndexFunc(m.dialogButtons(), func(b widget.Button) bool { return b.ID == on })
+	}
 }
 
 // toContent takes the focus off the buttons.
@@ -233,6 +270,9 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 			return msg, nil, true
 		}
 		key := strings.TrimPrefix(bs[at].ID, "type:")
+		if key == copyKey {
+			return keyMsg(key), nil, false
+		}
 		if key == closeKey {
 			m.dropPickerFilter()
 			key = "esc"
@@ -244,12 +284,13 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 		}
 	default:
 		// On a button nothing is typed and no field is walked. A picker's list
-		// still answers, and a long question still scrolls.
+		// still answers, a long question still scrolls, and the box still ticks.
 		picker := kind == "models" || kind == "history"
 		if picker && msg.Text != "" { // typing is for the list and its filter
 			return msg, m.toContent(), false
 		}
-		answers := kind == "confirm" && slices.Contains(scrollKeys, k)
+		answers := kind == "confirm" && slices.Contains(scrollKeys, k) ||
+			kind == "review" && (slices.Contains(scrollKeys, k) || k == "ctrl+d" || k == "ctrl+u" || k == copyKey)
 		if at >= 0 && !m.asks() && !answers && !picker {
 			return msg, nil, true
 		}
@@ -259,6 +300,9 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 
 var scrollKeys = []string{"up", "down", "pgup", "pgdown", "home", "end"}
 
+// copyKey ticks the box that copies the assertions.
+const copyKey = "c"
+
 // closeKey is a picker's Cancel: an esc that closes at once, filter or not. The
 // key and its hint in the footer clear the filter first.
 const closeKey = "close"
@@ -267,8 +311,8 @@ const closeKey = "close"
 // the focus.
 func (m Model) pressButton(key string) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	// Scrolling answers nothing, so it leaves the focus.
-	if !slices.Contains(scrollKeys, key) {
+	// Scrolling and ticking answer nothing, so they leave the focus.
+	if !slices.Contains(scrollKeys, key) && key != copyKey {
 		cmd = m.toContent()
 	}
 	if key == closeKey {

@@ -1011,6 +1011,7 @@ func TestOptimizer_DialogDiffReadableAt80And120(t *testing.T) {
 				break
 			}
 		}
+		mm.opt.carry = nil // the assertion lines above the list have their own test
 		// the whole wrapped body, unstyled, in order
 		for _, l := range mm.wrappedDialogBody() {
 			lines = append(lines, ansi.Strip(l))

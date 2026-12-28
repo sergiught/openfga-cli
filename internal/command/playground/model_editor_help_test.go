@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -125,6 +126,19 @@ func TestTheFooterSaysHowToGetBackInNormalMode(t *testing.T) {
 	m = keysIn(t, m, "d")
 	assert.Contains(t, foot(m), "esc cancel")
 	assert.NotContains(t, foot(m), "esc close")
+}
+
+// The rule a card cuts is read in full in the panel's Definition tab.
+func TestALongRuleWrapsInThePanel(t *testing.T) {
+	m := definitionOpen(t, 80, 24)
+	_, rows := m.relationSheetAt(60)
+	var lines []string
+	for _, r := range rows {
+		assert.LessOrEqual(t, ansi.StringWidth(r.text), 60, "%q", ansi.Strip(r.text))
+		lines = append(lines, r.text)
+	}
+	assert.Contains(t, words(strings.Join(lines, "\n")),
+		"define reader: [user, team#member] or triager or repo_reader from owner")
 }
 
 // The line under the editor names one error: pressing it goes to that one.

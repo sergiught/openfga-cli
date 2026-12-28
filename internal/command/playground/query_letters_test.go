@@ -58,6 +58,7 @@ func TestTypingAfterAnAnswerWritesNothing(t *testing.T) {
 		asked := m.history[0].vals
 		m = fieldType(t, m, word)
 		assert.False(t, m.tupleMutating, word)
+		assert.Equal(t, 1, storedTuples(t, m), word)
 		assert.Equal(t, asked, m.history[0].vals, word)
 	}
 	for _, mode := range queryModes {
@@ -219,15 +220,6 @@ func TestTheContextSwitchNamesTheKeysThatActThere(t *testing.T) {
 	assert.NotContains(t, hints, "after esc")
 
 	denied := onSwitch(t, deniedAnne(t, 40, 12))
+	assert.Contains(t, footer(denied), "t write tuple", seen(denied))
 	assert.NotContains(t, footer(denied), "after esc")
-}
-
-// deniedAnne has been denied reader on document:1.
-func deniedAnne(t *testing.T, w, h int) Model {
-	t.Helper()
-	vals := [3]string{"user:anne", "viewer", "document:1"}
-	m := inMode(t, w, h, "check", vals[:]...)
-	m.client = (&whyStub{}).client(t)
-	m.history = []histEntry{{mode: "check", vals: vals}}
-	return withAnswer(m, queryResultMsg{vals: vals, ms: 14})
 }

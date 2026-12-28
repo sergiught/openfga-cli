@@ -246,6 +246,7 @@ func TestAtMostSixHintsStandAfterAnAnswer(t *testing.T) {
 			for _, want := range want {
 				assert.Contains(t, hints, want, "%s: %v", name, hints)
 			}
+			assert.Equal(t, name == "denied", slices.Contains(hints, "t write tuple"), "%s: %v", name, hints)
 		}
 	}
 }

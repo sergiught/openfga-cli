@@ -461,6 +461,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.beginLoad()
 			m.beginLoad()
 			m.beginAssertRun(it.Index)
+			m.cancelPath()
 			m.dropQuery()
 			m.status = "resolving assertion…"
 			why := m.startWhy(m.assertModelID, u, rel, obj, qc)

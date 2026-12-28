@@ -65,7 +65,8 @@ func (m Model) viewString() string {
 	title := m.mainTitle()
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
-	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
+	// An open relation is beside the graph, not instead of the section.
+	if title == sectionNames[m.section] && (!m.detailShown() || m.relationOpen()) { // not under a "▸ Edit DSL"-style suffix
 		// The Tests subtitle speaks of a workspace, so it waits for an open one.
 		if (m.section != secModel || m.modelCount() == "") && (m.section != secTestResults || m.wb.workspace != nil) {
 			sub := sectionSubtitles[m.section]
@@ -99,6 +100,8 @@ func (m Model) viewString() string {
 		for _, a := range acts {
 			st.Typing = append(st.Typing, a.Key+" "+a.Label)
 		}
+		// Its press leaves the fields, which the key alone would type into.
+		st.Typing = slices.DeleteFunc(st.Typing, func(h string) bool { return h == writeHint })
 	}
 	m.drawPalette()
 	m.sh.SetHover(m.hover)
@@ -132,7 +135,7 @@ func (m Model) viewString() string {
 		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
 			m.sh.SetDialog(dlgTitle, dlgBody, style.Red) // error / destructive: red title + border
-		} else if m.opt.dialog || m.helpOpen || m.formDialogActive() && sideBySide(m.formKind) {
+		} else if m.opt.dialog || m.helpOpen || m.shownReview() != nil || m.formDialogActive() && sideBySide(m.formKind) {
 			m.sh.SetWideDialog(dlgTitle, dlgBody)
 		} else {
 			m.sh.SetDialog(dlgTitle, dlgBody)

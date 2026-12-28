@@ -1,15 +1,11 @@
 package playground
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/openfga/language/pkg/go/transformer"
-	"github.com/sergiught/go-openfga/openfga"
 
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
@@ -92,29 +88,4 @@ func TestRenderResultOfAList(t *testing.T) {
 	if strings.Contains(got, "user:anne  any") {
 		t.Errorf("only the public row is explained:\n%s", got)
 	}
-}
-
-// dslGraph parses a model written in the DSL.
-func dslGraph(t *testing.T, dsl string) *fga.Graph {
-	t.Helper()
-	js, err := transformer.TransformDSLToJSON("model\n  schema 1.1\ntype user\n" + dsl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var am openfga.AuthorizationModel
-	if err := json.Unmarshal([]byte(js), &am); err != nil {
-		t.Fatal(err)
-	}
-	am.ID = "m1"
-	g := fga.ParseModel(&am)
-	return &g
-}
-
-// shownAnswer is the stored answer as laid out for the pane.
-func shownAnswer(m Model) string {
-	w, h := m.sh.MainSize()
-	if m.result.badge {
-		return checkCard(m.result, w, h-3)
-	}
-	return listAnswer(m.worded(m.result), w, 0, false)
 }

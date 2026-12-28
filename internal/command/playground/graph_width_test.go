@@ -339,8 +339,8 @@ func TestSmallModelOpensWithACardSelected(t *testing.T) {
 		if m.graphFocusEdges {
 			t.Errorf("%s: a small model must draw every edge", name)
 		}
-		// ↵ shows the relations of the selected card and a its lines.
-		for _, hint := range []string{"↵ expand", "a edges"} {
+		// ↵ opens a relation and a shows the lines of the selected card.
+		for _, hint := range []string{"↵ open", "a edges"} {
 			if got := working(m); !slices.Contains(got, hint) {
 				t.Errorf("%s: %q does not work: %q", name, hint, got)
 			}
@@ -348,34 +348,5 @@ func TestSmallModelOpensWithACardSelected(t *testing.T) {
 		if got := footerKeys(m); !strings.Contains(got, "v cost") || !strings.Contains(got, "tab next type") {
 			t.Errorf("%s: footer: %s", name, got)
 		}
-	}
-}
-
-func TestCollapsingKeepsTheDiagramInPlace(t *testing.T) {
-	m := openSample(t, "github", 160, 45)
-	at := func(mm Model) int {
-		t.Helper()
-		b, ok := mm.cardBounds(mm.graphSel)
-		if !ok {
-			t.Fatalf("no bounds for %q", mm.graphSel)
-		}
-		return mm.graphHeaderHeight() + b.Y - mm.graphVP.YOffset()
-	}
-	row := at(m.(Model))
-	m, _ = m.Update(key("enter"))
-	before := m.(Model)
-	if !before.graphExpanded[before.graphSel] {
-		t.Fatal("setup: enter did not expand the card")
-	}
-	if r := at(before); r != row {
-		t.Errorf("expanding moved the title row %d -> %d", row, r)
-	}
-	m, _ = m.Update(key("enter"))
-	after := m.(Model)
-	if after.graphExpanded[after.graphSel] {
-		t.Fatal("setup: enter did not collapse the card")
-	}
-	if r := at(after); r != row {
-		t.Errorf("collapsing moved the title row %d -> %d", row, r)
 	}
 }

@@ -87,6 +87,38 @@ func TestStackedAnswerGoesWithItsQuestion(t *testing.T) {
 	}
 }
 
+func TestDirectGrantIsDrawnTopToBottom(t *testing.T) {
+	user, object := "user:anne.margaret.vanderbilt@example.com", "document:engineering/2026-roadmap-final"
+	for _, size := range [][2]int{{70, 14}, {52, 10}} {
+		m := inMode(t, size[0], size[1], "check", user, "viewer", object)
+		p := nodes(at(user), at(object, "viewer"))
+		m = withAnswer(m, queryResultMsg{vals: [3]string{user, "viewer", object}, ok: true, path: &p})
+		assert.Contains(t, seen(m), "user:anne.margaret", "%v", size)
+		assert.Contains(t, seen(m), "document:engineering", "%v", size)
+	}
+}
+
+func TestPathNamesAreCutOnlyWithoutRoom(t *testing.T) {
+	team := "team:openfga/backend-platform-engineers" // 39 cells
+	m := inMode(t, 70, 24, "check", longQuestion[:]...)
+	p := nodes(at("user:diane"), at(team, "member"), at("repo:openfga/openfga", "admin"))
+	rows := strings.Join(m.pathRows(p, 52, 20), "\n")
+	assert.Contains(t, rows, team)
+}
+
+func TestStepsNotShownCountsSteps(t *testing.T) {
+	m := inMode(t, 150, 42, "check", longQuestion[:]...)
+	m = withAnswer(m, queryResultMsg{vals: longQuestion, ok: true, path: &longPath})
+	for rows := 1; rows < 8; rows++ {
+		got := drawn(m, 30, rows)
+		assert.NotContains(t, got, "4 steps", "%d rows", rows)
+		// Drawn whole or counted: the object end is never cut off unsaid.
+		if rows >= 3 && !strings.Contains(got, "3 steps not shown") {
+			assert.Contains(t, got, "repo:openfga", "%d rows", rows)
+		}
+	}
+}
+
 func TestCrossIsPlainWithGlyphsOff(t *testing.T) {
 	before := icons.Current()
 	icons.Apply(icons.ModeOff)
@@ -120,7 +152,8 @@ func TestTypingDoesNotMoveTheForm(t *testing.T) {
 		return slices.IndexFunc(strings.Split(seen(m), "\n"), func(l string) bool { return strings.Contains(l, "user:anne") })
 	}
 	m := inMode(t, 80, 24, "check", "user:anne", "reader", "repo:x")
-	m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "reader", "repo:x"}, ok: true})
+	p := nodes(at("user:anne"), at("team:openfga/backend", "member"), at("team:openfga/core", "member"), at("repo:x", "admin"))
+	m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "reader", "repo:x"}, ok: true, path: &p})
 	m.enterQueryEdit()
 	m.qform.FocusIndex(1)
 	before := row(m)

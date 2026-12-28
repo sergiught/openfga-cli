@@ -9,6 +9,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -21,6 +22,61 @@ import (
 // resDenied reports whether the open tree is of a denied check.
 func (m Model) resDenied() bool {
 	return m.resTree != nil && !m.resTree.Granted && !m.resTree.NotDenied
+}
+
+// noneLine says the answer above the tree of a denied check, whose boxes alone
+// do not. It is "" where not every branch was checked, which settles nothing.
+func (m Model) noneLine(w int) string {
+	if !m.resDenied() || m.resCut {
+		return ""
+	}
+	user, relation := m.result.vals[0], m.result.vals[1]
+	say := func(s string) string { return viz.Fg(style.Muted, s) }
+	who := viz.Fg(style.TupleUser, safeText(user))
+	line := who + say(" is in none of these.")
+	switch n := m.resTree; {
+	case n.Op == fga.ResExclusion && len(n.Children) == 2 && n.Children[1].Granted &&
+		(n.Children[0].Granted || m.denial(m.result).takenAway):
+		// The first side does give it, and the second takes it away.
+		article, _, _ := strings.Cut(asRelation(relation), relation)
+		line = who + say(" would be "+article) + viz.Fg(style.TupleRelation, safeText(relation)) +
+			say(", but "+takerName(n.Children[1])+" takes that away.")
+	case inSomeBranch(n, user) || listsGroup(n):
+		line = say("None of these branches gives ") + who + " " +
+			viz.Fg(style.TupleRelation, safeText(relation)) + say(".")
+	}
+	return ansi.Truncate(line, max(w, 0), "…")
+}
+
+// theRule stands for a side of a rule that has no short name.
+const theRule = "the rule"
+
+// takerName is the name of the side a "but not" takes away with, as the model
+// writes it, or theRule where it has no short one.
+func takerName(n *fga.ResNode) string {
+	if _, rel, ok := strings.Cut(n.Computed, "#"); ok {
+		return safeText(rel)
+	}
+	if _, tupleset, ok := strings.Cut(n.TTUFrom, "#"); ok && len(n.TTUTo) > 0 {
+		_, rel, _ := strings.Cut(n.TTUTo[0], "#")
+		return safeText(rel + " from " + tupleset)
+	}
+	return theRule
+}
+
+// inSomeBranch reports whether some part of the tree holds user or lists them,
+// which a failing condition or the other side of an "and" can leave them in.
+func inSomeBranch(n *fga.ResNode, user string) bool {
+	return n.Granted ||
+		slices.ContainsFunc(n.Users, func(entry string) bool { return fga.Names(entry, user) }) ||
+		slices.ContainsFunc(n.Children, func(c *fga.ResNode) bool { return inSomeBranch(c, user) })
+}
+
+// listsGroup reports whether some part of the tree lists a group, whose members
+// it does not name.
+func listsGroup(n *fga.ResNode) bool {
+	return slices.ContainsFunc(n.Users, func(entry string) bool { return strings.Contains(entry, "#") }) ||
+		slices.ContainsFunc(n.Children, listsGroup)
 }
 
 // resHeader builds the resolution-view header line: the checked tuple, the two
@@ -337,12 +393,18 @@ type answerCache struct {
 	seq int // the last number given to a result
 	// buttons says the last frame drew "Why" and "Save assertion".
 	buttons bool
+	// noWrite says that frame had no room for "Write tuple", ownRow that it
+	// drew it under the others.
+	noWrite, ownRow bool
 	// scrolls says the last frame drew a list that runs off.
 	scrolls bool
 	// tries says the last frame drew the offered questions.
 	tries bool
 	key   listKey
 	out   string
+	// The last denied check's reason, kept for the same cause.
+	denialKey denialKey
+	denial    denial
 }
 
 // listKey is the answer, by its number, and what else its drawing depends on.
@@ -368,18 +430,6 @@ func (c *answerCache) list(msg queryResultMsg, w, rows int, copies bool) string 
 	}
 	c.scrolls = c.scrolls || hit.HasArea(c.out, "scroll:answer")
 	return c.out
-}
-
-// checkCard is a check's verdict and what the server said about it, at most w
-// by rows.
-func checkCard(msg queryResultMsg, w, rows int) string {
-	out := []string{answerChip(msg) + "  " + style.Faint.Render(itoa(int(msg.ms))+"ms")}
-	if len(msg.lines) > 1 { // the first repeats the question
-		for _, l := range msg.lines[1:] {
-			out = append(out, style.Faint.Render(safeText(l)))
-		}
-	}
-	return clip(out, w, rows)
 }
 
 // setResult replaces the stored result. Each gets its own number, which the
@@ -445,7 +495,7 @@ func (m Model) answerBody(w, rows int, onForm bool) []string {
 			s = style.Chip(" ! FAILED ", style.OnAccent, style.Amber) + "\n" + s
 		}
 	case r.badge:
-		s = checkCard(r, w, rows)
+		s = m.checkCard(w, rows)
 	default:
 		r = m.worded(r)
 		r.away = m.focus != shell.FocusPanel

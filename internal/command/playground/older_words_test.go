@@ -2,6 +2,7 @@ package playground
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
@@ -12,6 +13,40 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
+
+func TestASmallReviewCountsTheThingsThatWillBeGone(t *testing.T) {
+	one := applyReview{gone: []string{"type billing"}, assertionsRead: true}
+	two := applyReview{gone: []string{"type billing", "type folder"}, assertionsRead: true}
+
+	assert.Equal(t, "1 thing will be gone", one.counts())
+	assert.Equal(t, "2 things will be gone", two.counts())
+}
+
+// Neither "older" nor "newest" was learned of the open version, and the newest
+// is not read either: the title claims neither.
+func TestTheTitleDoesNotCallAVersionOlderWithoutKnowing(t *testing.T) {
+	down := &atomic.Bool{}
+	down.Store(true)
+	m, _ := olderEditing(t, 120, 36, reviewNewest, down)
+	m.modelIsOlder = false
+
+	m, cmd := save(t, m, added)
+	assert.Contains(t, seen(m), "Apply this model?", "while the newest is read")
+
+	m = newestAnswered(t, m, cmd)
+	assert.Contains(t, seen(m), "Apply this model?", "after the read failed")
+	assert.NotContains(t, seen(m), "older model")
+	assert.NotContains(t, seen(m), "older version")
+	assert.Contains(t, seen(m), "Changes from the version you opened")
+	assert.Equal(t, "Apply [Cancel]", buttons(m))
+	assert.Contains(t, oneLine(m), "r tries again.")
+
+	down.Store(false)
+	m, cmd = send(t, m, key("r"))
+	assert.Contains(t, seen(m), "Apply this model?", "while it is read again")
+	m = newestAnswered(t, m, cmd)
+	assert.Contains(t, seen(m), "Write an older model as the newest?")
+}
 
 // A note under one version says nothing about where the others are.
 func TestPickerKeepsTheNoteOnlyUnderTwoVersions(t *testing.T) {

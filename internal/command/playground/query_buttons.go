@@ -15,14 +15,14 @@ import (
 // m.qbtn is the one that is highlighted, with no caret drawn, and the fields
 // keep the last one used.
 
-// checkButtons is "Why", as far as it works now.
+// checkButtons are "Why" and "Write tuple", as far as they work now.
 func (m Model) checkButtons() []widget.Button {
 	if !m.queryWhyReady() {
 		return nil
 	}
 	var out []widget.Button
 	for _, a := range queryActions() {
-		if a.name == whyAction && a.when(m) {
+		if (a.name == whyAction || a.name == writeAction) && a.when(m) {
 			b := a.button()
 			if m.caretDrawn() {
 				// Its letter goes to the field now, so it is not marked as a key.
@@ -50,11 +50,42 @@ func (m Model) answerBar(bar string, w, rows int, onForm bool) string {
 	}
 	row := widget.ButtonRow(bs, w, 1)
 	if lipgloss.Height(row) > 1 {
-		return bar
+		// The write leaves the row first, for one of its own while the answer
+		// stays whole above both; else the footer says it.
+		at := slices.IndexFunc(bs, isWriteButton)
+		var write widget.Button
+		if at >= 0 {
+			write = bs[at] // before Delete shifts the rest down
+			bs = slices.Delete(bs, at, at+1)
+		}
+		if row = widget.ButtonRow(bs, w, 1); lipgloss.Height(row) > 1 {
+			return bar
+		}
+		if at >= 0 {
+			// Under roomyCard rows the card is measured without its spare gaps.
+			if len(m.answerBody(w, roomyCard-1, onForm)) <= rows-2 {
+				row += "\n" + widget.ButtonRow([]widget.Button{write}, w, 1)
+				m.answers.ownRow = true
+			} else {
+				m.answers.noWrite = true
+			}
+		}
 	}
 	m.answers.buttons = true
 	return row
 }
+
+// writeWraps reports whether the write needs a row beside the one the other
+// buttons share.
+func (m Model) writeWraps(w int) bool {
+	bs := m.checkButtons()
+	if _, h := m.sh.MainSize(); h < buttonsMin || !slices.ContainsFunc(bs, isWriteButton) {
+		return false
+	}
+	return lipgloss.Height(widget.ButtonRow(append([]widget.Button{m.runButton()}, bs...), w, 1)) > 1
+}
+
+func isWriteButton(b widget.Button) bool { return b.ID == "do:action:"+writeAction }
 
 // queryStops are the buttons tab goes through, in order, as last drawn.
 func (m Model) queryStops() []widget.Button {
@@ -64,6 +95,16 @@ func (m Model) queryStops() []widget.Button {
 	}
 	if m.answers.buttons {
 		out = append(out, m.checkButtons()...)
+		at := slices.IndexFunc(out, isWriteButton)
+		switch {
+		case at < 0:
+		case m.answers.noWrite:
+			out = slices.Delete(out, at, at+1)
+		case m.answers.ownRow: // drawn last
+			write := out[at]
+			out = slices.Delete(out, at, at+1)
+			out = append(out, write)
+		}
 	}
 	return out
 }

@@ -3,7 +3,6 @@ package playground
 import (
 	"context"
 	"io"
-	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -319,9 +318,4 @@ func TestSeeingTheModelKeepsWhatWasRead(t *testing.T) {
 func TestHelpSaysWhatEnterDoesOnTheStoreInUse(t *testing.T) {
 	m := keyed(t, playground(t, 141, 38), "2", "enter", "esc", "2", "?")
 	assert.Contains(t, oneLine(m), "see the store's model")
-}
-
-// oneLine is the screen with the wrapping taken out.
-func oneLine(m Model) string {
-	return strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┃", " ").Replace(seen(m))), " ")
 }

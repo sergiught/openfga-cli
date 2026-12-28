@@ -7,8 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 func TestAnUnreachableTokenServerIsNamedOnTheStatusLine(t *testing.T) {
@@ -102,5 +105,21 @@ func TestAMissingValueDoesNotHideAnotherError(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q: %q", want, got)
 		}
+	}
+}
+
+func TestALongerChainOpensTheWidenedTreeAtItsRoot(t *testing.T) {
+	m := pathModel(t, &pathStub{}, 100, 40)
+	m, _ = send(t, m, checkResult(m, true))
+	leaf := &fga.ResNode{Name: "document:roadmap#editor", Op: fga.ResLeaf, Users: []string{"group:a#member"}, Granted: true, Via: "group:a#member", Steps: []string{"user:anne"}}
+	// Under a root of its own, so the steps widen a box below it.
+	m.openRes(&fga.ResNode{Name: "document:roadmap#viewer", Computed: "document:roadmap#editor", Granted: true, Children: []*fga.ResNode{leaf}}, false)
+	m.result.finding = true
+	chain := nodes(at("user:anne"), at("group:"+strings.Repeat("deep", 40), "member"), at("group:a", "member"), at("document:roadmap", "editor"))
+	var tm tea.Model = m
+	tm, _ = tm.Update(answer(m, chain))
+	m = tm.(Model)
+	if got, want := m.resVP.XOffset(), rootScrollX(m.resVP.GetContent(), m.resVP.Width()); got != want || want == 0 {
+		t.Errorf("x offset = %d, want the root's %d", got, want)
 	}
 }
