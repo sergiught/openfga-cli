@@ -11,8 +11,16 @@ const HiddenURL = "<malformed URL hidden>"
 
 var (
 	// harmless is a query parameter to show with its value: one of the OpenFGA
-	// API's own, holding nothing that could start another parameter or address.
-	harmless = regexp.MustCompile(`^(?:page_size|continuation_token|name|type|start_time)=[\w.~%+:-]*=*$`)
+	// API's own, in the form the API gives it. None of them can hold an address
+	// or another parameter, encoded or not.
+	harmless = regexp.MustCompile(`^(?:page_size=\d*|continuation_token=[\w-]*(?:=|%3D)*|(?:name|type)=[\w.~+-]*|start_time=(?:[\dTZ.:+-]|%3A|%2B)*)$`)
+	// anchor is a fragment to show: the name of a section, or a relation as in
+	// "group:https://idp/eng#member", with what may follow it in a sentence.
+	anchor = regexp.MustCompile(`^#[\w.,;:!)'-]*$`)
+	// nested is a server and path with a user or a query inside, encoded or not,
+	// or with the rest of a password that has a "/" in it: "u:12/SEC@h". The "@"
+	// of an address in the path may be behind a "?" or "#" of its password.
+	nested = regexp.MustCompile(`(?is)^[^?#]*(?:(?::|%3a)[^?#]*(?:@|%40)|(?:/|%2f){2}.*(?:@|%40)|%3f|%25)`)
 	// address is an address in a text: up to the closing quote where one is
 	// quoted as %q does, which is how errors quote it, else up to a space.
 	address = regexp.MustCompile(`"[^\s"\\:]*://(?:\\.|[^"\\])*"|://[^\s"]*`)
@@ -21,7 +29,7 @@ var (
 // MaskURL is an address with only its harmless parts: the scheme, the server, the
 // path and the OpenFGA API's own parameters. A user may be a token, and so may
 // the name of a parameter, as in "?dG9rZW4=". An address that can be read in two
-// ways is hidden whole.
+// ways, or has a user or a query in its path, is hidden whole.
 func MaskURL(raw string) string {
 	head, rest := "", raw
 	if i := strings.Index(raw, "//"); i >= 0 && !strings.ContainsAny(raw[:i], "/?#") {
@@ -46,13 +54,14 @@ func MaskURL(raw string) string {
 	}
 	i := strings.IndexAny(rest, "?#")
 	if i < 0 {
-		return head + rest
+		i = len(rest)
 	}
-	if rest[i] == '#' {
-		// An anchor, or a relation: "group:https://idp/eng#member".
-		if !strings.Contains(rest[i:], "=") {
-			return head + rest
-		}
+	switch {
+	case nested.MatchString(rest):
+		return HiddenURL
+	case i == len(rest) || anchor.MatchString(rest[i:]):
+		return head + rest
+	case rest[i] == '#':
 		return head + rest[:i+1] + "******"
 	}
 	query, _, cut := strings.Cut(rest[i+1:], "#")

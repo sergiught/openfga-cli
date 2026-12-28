@@ -34,6 +34,20 @@ func TestMaskURL(t *testing.T) {
 		"https://h/x?name=https://u:SEC@idp":                               "https://h/x?******",
 		"https://h/cb#access_token=SEC&state=1":                            "https://h/cb#******",
 		"https://h/x?page_size=5#access_token=SEC":                         "https://h/x?******",
+		// An address in the path or behind the "#", and a password with a "/".
+		"https://h/https://u:SEC@idp":           HiddenURL,
+		"https://h/https%3A%2F%2Fu%3ASEC%40idp": HiddenURL,
+		"https://h//SEC@idp":                    HiddenURL,
+		"https://h/%2F%2fSEC%40idp":             HiddenURL,
+		"https://h/cb%3Ftoken%3DSEC":            HiddenURL,
+		"https://h/https://u:SEC?x=1@idp":       HiddenURL,
+		"https://h/https://SEC#x@idp":           HiddenURL,
+		"https://h//stores":                     "https://h//stores",
+		"https://h:80/x?name=a@b":               "https://h:80/x?******",
+		"https://u:12/SEC@h":                    HiddenURL,
+		"https://h/cb#https://u:SEC@idp":        "https://h/cb#******",
+		"https://h/cb#u%3ASEC%40idp":            "https://h/cb#******",
+		"https://h/x%20y/document%3A1":          "https://h/x%20y/document%3A1",
 		// An anchor, a relation and somebody's name.
 		"https://h/docs#section":             "https://h/docs#section",
 		"https://idp/groups/eng#member":      "https://idp/groups/eng#member",
@@ -107,6 +121,21 @@ func TestNoSecretIsShownWhateverItHolds(t *testing.T) {
 						t.Errorf("%s(%q) = %q", name, in, text)
 					}
 				}
+			}
+		}
+	}
+}
+
+// Nor can a parameter that is shown hold an address or another parameter.
+func TestAShownParameterCannotHoldAnAddress(t *testing.T) {
+	for _, name := range []string{"page_size", "continuation_token", "name", "type", "start_time"} {
+		for _, value := range []string{"https://svc:SEC@idp/token", "svc:SEC@idp", "//SEC@idp", "/cb?token=SEC", "token=SEC", "a&token=SEC", "a#token=SEC"} {
+			for range 4 {
+				in := "https://h/x?" + name + "=" + value
+				if got := MaskURL(in); strings.Contains(got, "SEC") {
+					t.Errorf("MaskURL(%q) = %q", in, got)
+				}
+				value = url.QueryEscape(value)
 			}
 		}
 	}
