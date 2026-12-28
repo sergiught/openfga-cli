@@ -77,6 +77,40 @@ func TestRedactURLMatchesQueryNamesInAnyCase(t *testing.T) {
 	}
 }
 
+func TestRedactHidesAValueThatHoldsASpace(t *testing.T) {
+	const raw = "https://h/token?client_secret=PRE SEC&a=1"
+	if got, want := MaskURL(raw), "https://h/token?client_secret=******&a=1"; got != want {
+		t.Errorf("MaskURL(%q) = %q, want %q", raw, got, want)
+	}
+	for in, want := range map[string]string{
+		`Post "https://h?client_secret=PRE SEC": refused`:   `Post "https://h?client_secret=******": refused`,
+		`Post "https://h?token=PRE \"SEC&a=1": refused`:     `Post "https://h?token=******&a=1": refused`,
+		`open "https://h?code=SEC" and then "sign in" here`: `open "https://h?code=******" and then "sign in" here`,
+	} {
+		if got := RedactText(in); got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// An "@" that is a value in the query, behind a server with no port, is not the
+// end of a password.
+func TestUnreadableUserinfoAllowsAnAtInAQueryValue(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://issuer/token?login_hint=anne@example.com": false,
+		"https://issuer/token#login_hint=anne@example.com": false,
+		"https://u:12?a=SEC@h":                             true,
+		"https://u:12/x?a=SEC@h":                           true,
+		"https://tok/en@h":                                 true,
+		"https://tok?en@h":                                 true,
+		"https://tok/a=b@h":                                true,
+	} {
+		if got := UnreadableUserinfo(raw); got != want {
+			t.Errorf("UnreadableUserinfo(%q) = %t, want %t", raw, got, want)
+		}
+	}
+}
+
 // An "@" further along is somebody's name, not the end of a password.
 func TestRedactTextStopsAtTheEndOfTheAddress(t *testing.T) {
 	for _, s := range []string{

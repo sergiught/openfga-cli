@@ -13,6 +13,11 @@ var (
 	// to it unless nothing but punctuation follows up to a space, "&", "#" or the end,
 	// which is how the quote closing a quoted URL looks.
 	querySegment = regexp.MustCompile(`([?&#])((?:[^&#\s"']|["'][.,:;!?)\]}'"]*[^&#\s"'.,:;!?)\]}])*)`)
+	// rawSegment is querySegment for a text that is a URL and nothing else, where
+	// spaces and quotes are part of a value.
+	rawSegment = regexp.MustCompile(`([?&#])([^&#]*)`)
+	// quotedURL is a URL in double quotes, as an error quotes one.
+	quotedURL = regexp.MustCompile(`"[A-Za-z][A-Za-z0-9+.-]*://(?:\\.|[^"\\])*"`)
 	// urlUserinfo takes all up to the last "@" of the authority, since a
 	// password may hold one. It ends at "|", a quote or a backslash: no address
 	// that parses has them there, and what follows is often somebody's name.
@@ -27,7 +32,7 @@ var (
 // UnreadableUserinfo reports an address that may hold a password where none can
 // be told apart: it has an "@" and no "://", doesn't parse, or has the "@" after
 // the server, as "https://u:12/x@host" does, which reads with u:12 as the
-// server. Such an address is not to be quoted, and neither is its parse error,
+// server. An "@" in a query value behind a server with no port is data. Such an address is not to be quoted, and neither is its parse error,
 // which quotes it.
 func UnreadableUserinfo(raw string) bool {
 	if !strings.Contains(raw, "@") {
@@ -37,8 +42,14 @@ func UnreadableUserinfo(raw string) bool {
 	if !ok {
 		return true
 	}
-	if i := strings.IndexAny(rest, "/?#"); i >= 0 && strings.Contains(rest[i:], "@") {
-		return true
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		if before, _, found := strings.Cut(rest[i:], "@"); found {
+			q := strings.IndexAny(before, "?#")
+			// A ":" before the "/" may be the one between a user and a password.
+			if strings.Contains(rest[:i], ":") || q < 0 || !strings.Contains(before[q:], "=") {
+				return true
+			}
+		}
 	}
 	_, err := url.Parse(raw)
 	return err != nil
@@ -46,10 +57,15 @@ func UnreadableUserinfo(raw string) bool {
 
 // MaskQuery hides the secrets among a URL's query values and leaves the rest of
 // the text as it was, unlike redactURL, which encodes the query again.
-func MaskQuery(s string) string {
+func MaskQuery(s string) string { return maskSegments(querySegment, s) }
+
+// MaskURL is MaskQuery for a text that is a URL and nothing else.
+func MaskURL(s string) string { return maskSegments(rawSegment, s) }
+
+func maskSegments(segment *regexp.Regexp, s string) string {
 	var out strings.Builder
 	done := 0
-	for _, at := range querySegment.FindAllStringIndex(s, -1) {
+	for _, at := range segment.FindAllStringIndex(s, -1) {
 		out.WriteString(s[done:at[0]])
 		out.WriteString(maskSegment(s[:at[0]], s[at[0]:at[1]]))
 		done = at[1]
@@ -115,6 +131,10 @@ func RedactText(s string) string {
 			return "://" + user + ":xxxxx@"
 		}
 		return "://xxxxx@"
+	})
+	// First the quoted URLs, whose end is known.
+	s = quotedURL.ReplaceAllStringFunc(s, func(m string) string {
+		return `"` + MaskURL(m[1:len(m)-1]) + `"`
 	})
 	return MaskQuery(s)
 }

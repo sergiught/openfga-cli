@@ -155,7 +155,7 @@ func orUnset(s string) string {
 // resolved value — would otherwise print in full. A value url.Parse rejects
 // (a profile's api_url is stored unvalidated) or reads wrongly is hidden whole if
 // it might carry userinfo, since its password cannot be located reliably.
-func RedactedURL(raw string) string { return apilog.MaskQuery(redactedPassword(raw)) }
+func RedactedURL(raw string) string { return apilog.MaskURL(redactedPassword(raw)) }
 
 func redactedPassword(raw string) string {
 	if apilog.UnreadableUserinfo(raw) {

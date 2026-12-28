@@ -480,7 +480,7 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 		// that may hold one is not quoted.
 		quoted := ""
 		if !strings.Contains(r.APIURL, "@") {
-			quoted = fmt.Sprintf(" %q", apilog.RedactText(r.APIURL))
+			quoted = fmt.Sprintf(" %q", apilog.MaskURL(r.APIURL))
 		}
 		return nil, fmt.Errorf("invalid API URL%s. Start the address with https:// or http://", quoted)
 	}

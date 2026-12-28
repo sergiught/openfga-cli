@@ -79,3 +79,20 @@ func TestTokenURLThatMayHoldAPasswordIsLeftOut(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenURLWithAnAtInItsQueryIsAccepted(t *testing.T) {
+	_, err := New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
+		Method: config.AuthClientCredentials, ClientID: "id", ClientSecret: "s", Audience: "a",
+		TokenURL: "https://issuer/token?login_hint=anne@example.com",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAddressWithoutSchemeIsQuotedWithoutItsSecret(t *testing.T) {
+	_, err := New(config.Resolved{APIURL: "h:8080?token=PRE SEC"})
+	if err == nil || strings.Contains(err.Error(), "SEC") {
+		t.Fatalf("New() error = %v", err)
+	}
+}

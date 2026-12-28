@@ -22,3 +22,10 @@ func TestRedactedURL(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactedURLHidesASecretThatHoldsASpace(t *testing.T) {
+	got := RedactedURL("https://issuer/token?client_secret=PRE SEC")
+	if want := "https://issuer/token?client_secret=******"; got != want {
+		t.Fatalf("RedactedURL = %q, want %q", got, want)
+	}
+}
