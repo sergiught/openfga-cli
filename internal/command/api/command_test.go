@@ -205,3 +205,11 @@ type errorReader struct{ err error }
 func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 var _ io.Reader = errorReader{}
+
+// A path is not a URL, and the parser's error for one quotes all of it.
+func TestValidatePathDoesNotQuoteAURLWithAPassword(t *testing.T) {
+	err := validatePath("https://u:PWaa/SLASH@h")
+	if err == nil || strings.Contains(err.Error(), "PWaa") {
+		t.Fatalf("validatePath() = %v", err)
+	}
+}

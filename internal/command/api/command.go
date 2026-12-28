@@ -138,14 +138,14 @@ func validateMethod(method string) error {
 }
 
 func validatePath(path string) error {
-	parsed, err := url.Parse(path)
-	if err != nil {
-		return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("invalid API path: %w", err))
-	}
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") ||
-		parsed.IsAbs() || parsed.Host != "" {
+	// Before parsing: the parser's error quotes the whole of what it was given,
+	// and a full URL may hold a password.
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
 		return clierr.WithCode(clierr.CodeUsage,
 			errors.New("API path must be relative to the configured server and begin with a single '/'"))
+	}
+	if _, err := url.Parse(path); err != nil {
+		return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("invalid API path: %w", err))
 	}
 	return nil
 }

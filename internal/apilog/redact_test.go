@@ -111,6 +111,39 @@ func TestUnreadableUserinfoAllowsAnAtInAQueryValue(t *testing.T) {
 	}
 }
 
+// Without a scheme in front, a "://" in the query leaves "admin:" to be read as
+// one, and the password as an opaque address.
+func TestUnreadableUserinfoSeesAnOpaqueAddress(t *testing.T) {
+	const raw = "admin:SEC@h:8080/path?next=https://example.com"
+	if !UnreadableUserinfo(raw) {
+		t.Fatalf("UnreadableUserinfo(%q) = false", raw)
+	}
+}
+
+// "TOKEN:@h" names a user that is a token, with an empty password.
+func TestAnEmptyPasswordDoesNotLeaveTheUser(t *testing.T) {
+	if got, want := RedactText(`Get "https://SEC:@h/x": EOF`), `Get "https://xxxxx@h/x": EOF`; got != want {
+		t.Errorf("RedactText = %q, want %q", got, want)
+	}
+	u, err := url.Parse("https://SEC:@h/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := redactURL(u); strings.Contains(got, "SEC") {
+		t.Errorf("redactURL = %q", got)
+	}
+}
+
+func TestRedactURLMasksTheFragment(t *testing.T) {
+	u, err := url.Parse("https://h/x?token=SEC1#access_token=SEC2&state=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := redactURL(u); strings.Contains(got, "SEC") || !strings.HasSuffix(got, "#access_token=******&state=1") {
+		t.Fatalf("redactURL = %q", got)
+	}
+}
+
 // An "@" further along is somebody's name, not the end of a password.
 func TestRedactTextStopsAtTheEndOfTheAddress(t *testing.T) {
 	for _, s := range []string{

@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRedactedURL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
@@ -27,5 +30,13 @@ func TestRedactedURLHidesASecretThatHoldsASpace(t *testing.T) {
 	got := RedactedURL("https://issuer/token?client_secret=PRE SEC")
 	if want := "https://issuer/token?client_secret=******"; got != want {
 		t.Fatalf("RedactedURL = %q, want %q", got, want)
+	}
+}
+
+func TestRedactedURLHidesAnOpaqueAddressAndAUserWithAnEmptyPassword(t *testing.T) {
+	for _, raw := range []string{"admin:SEC@h:8080/path?next=https://example.com", "https://SEC:@h/x"} {
+		if got := RedactedURL(raw); strings.Contains(got, "SEC") {
+			t.Errorf("RedactedURL(%q) = %q", raw, got)
+		}
 	}
 }

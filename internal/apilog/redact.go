@@ -51,8 +51,9 @@ func UnreadableUserinfo(raw string) bool {
 			}
 		}
 	}
-	_, err := url.Parse(raw)
-	return err != nil
+	// Without a host, the "://" was not the one after a scheme.
+	u, err := url.Parse(raw)
+	return err != nil || u.Host == ""
 }
 
 // MaskQuery hides the secrets among a URL's query values and leaves the rest of
@@ -108,9 +109,9 @@ func inURL(text string) bool {
 }
 
 // MaskUserinfo is u with its secret replaced by mask: the password, or, when
-// there is none, the user, which is then a token.
+// there is none or an empty one, the user, which is then a token.
 func MaskUserinfo(u *url.Userinfo, mask string) *url.Userinfo {
-	if _, ok := u.Password(); ok {
+	if password, _ := u.Password(); password != "" {
 		return url.UserPassword(u.Username(), mask)
 	}
 	if u.Username() == "" {
@@ -127,7 +128,7 @@ func RedactText(s string) string {
 		if info == "" {
 			return m
 		}
-		if user, _, ok := strings.Cut(info, ":"); ok {
+		if user, password, _ := strings.Cut(info, ":"); password != "" {
 			return "://" + user + ":xxxxx@"
 		}
 		return "://xxxxx@"
