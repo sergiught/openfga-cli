@@ -7,8 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
 )
 
 // queryModelWithHistory returns a model sitting in the Tuple Queries panel

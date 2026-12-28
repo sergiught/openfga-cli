@@ -5,7 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 // --- TUI-F8: enterQueryEdit mutates the model through a pointer (editing, and

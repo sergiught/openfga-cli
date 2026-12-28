@@ -9,7 +9,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
 )
 
 // RulesRequest is what the rules hub asks of its host: the actions that leave

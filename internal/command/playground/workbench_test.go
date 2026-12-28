@@ -16,7 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 func TestSeededModelHoldsWorkspace(t *testing.T) {

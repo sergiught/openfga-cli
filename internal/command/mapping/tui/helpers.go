@@ -3,7 +3,7 @@ package tui
 import (
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
 )
 
 // Glyph prefixes text with an icon and a space, or leaves it alone when the

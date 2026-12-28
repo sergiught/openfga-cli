@@ -14,7 +14,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 // testsMsgs runs cmd (and the batches in it) and returns the badge results it

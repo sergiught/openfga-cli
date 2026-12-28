@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
 )
 
 // windowAround returns at most h of lines, keeping line cursor in view, with

@@ -15,8 +15,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/field"
-	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
 )
 
 // Probe caps: the wizard fetches at most this many stores/models to fill its

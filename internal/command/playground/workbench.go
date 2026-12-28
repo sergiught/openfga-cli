@@ -12,7 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/extedit"
-	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
 )
 
 // wbNodeKind distinguishes the two selectable row kinds in the Tests

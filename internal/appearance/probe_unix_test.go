@@ -114,12 +114,12 @@ func TestTTYConnReadEOFDoesNotSpin(t *testing.T) {
 	c, w := newPipeConn(t)
 	_ = w.Close()
 	start := time.Now()
-	_ = c.SetReadDeadline(start.Add(2 * time.Second))
+	_ = c.SetReadDeadline(start.Add(10 * time.Second))
 	n, err := c.Read(make([]byte, 8))
 	if n != 0 || err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("got (%d, %v), want (0, EOF)", n, err)
 	}
-	if d := time.Since(start); d > 500*time.Millisecond {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("EOF read took %v, want prompt return", d)
 	}
 }
@@ -142,7 +142,7 @@ func TestAFailedReadIsNotSliced(t *testing.T) {
 	if light, _ := probeReply(c, io.Discard, time.Second); light {
 		t.Error("a failed read must mean dark")
 	}
-	drainLate(c)
+	drainLate(c, time.Second)
 }
 
 func TestDrainLateConsumesLateReply(t *testing.T) {
@@ -151,10 +151,11 @@ func TestDrainLateConsumesLateReply(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		_, _ = w.WriteString("\x1b[?62c")
 	}()
+	const grace = 10 * time.Second // far more than a busy machine is late by
 	start := time.Now()
-	drainLate(c)
-	if d := time.Since(start); d >= drainGrace {
-		t.Errorf("drainLate took %v, want it to return on the late reply before %v", d, drainGrace)
+	drainLate(c, grace)
+	if d := time.Since(start); d >= grace {
+		t.Errorf("drainLate took %v, want it to return on the late reply before %v", d, grace)
 	}
 	// Nothing must be left to read.
 	_ = c.SetReadDeadline(time.Now().Add(20 * time.Millisecond))

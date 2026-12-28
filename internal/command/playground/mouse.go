@@ -3,7 +3,7 @@ package playground
 import (
 	tea "charm.land/bubbletea/v2"
 
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 // This file holds the mouse-input handlers (wheel scroll and click hit-testing),

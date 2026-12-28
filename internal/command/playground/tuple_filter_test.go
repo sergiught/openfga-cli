@@ -23,8 +23,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 )
 
 // The tuples pane's /read request carries a tuple_key filter only when a

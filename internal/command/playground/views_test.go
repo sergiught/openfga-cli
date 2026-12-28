@@ -10,8 +10,8 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/dsl"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 

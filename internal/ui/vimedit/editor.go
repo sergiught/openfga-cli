@@ -58,6 +58,7 @@ const (
 	Apply             // :w, :wq, :x — host validates and applies
 	Close             // :q, or Esc in Normal mode with nothing pending
 	ForceClose        // :q! — close without confirming
+	Help              // :help, :h — the host shows its keys
 )
 
 // Key is one key press, mirroring tea.KeyPressMsg.
@@ -304,10 +305,18 @@ func (e *Editor) InsertText(s string) {
 	case Insert:
 		e.clamp()
 		e.insertKey(Key{Name: pasteKey, Text: s})
+	case Visual, VisualLine:
+		e.clamp()
+		e.pasteOver(s)
 	default:
 		e.clamp()
+		// What was half typed is dropped, not the paste: vim drops the paste,
+		// which would lose the text without a word.
+		e.cancel()
+		// Vim puts a bracketed paste after the cursor, but before it in the
+		// first column.
 		at := Pos{e.row, e.col}
-		if len(e.lines[e.row]) > 0 {
+		if e.col > 0 {
 			at.Col++
 		}
 		end := e.insertAt(at, s)
@@ -320,7 +329,30 @@ func (e *Editor) InsertText(s string) {
 	e.clamp()
 }
 
+// pasteOver replaces the selection with s, as "p" does in Visual mode: what
+// was selected goes to the unnamed register.
+func (e *Editor) pasteOver(s string) {
+	whole := e.mode == VisualLine
+	if whole {
+		// Whole lines go, so the last newline of s ends no extra line.
+		s = strings.TrimSuffix(s, "\n")
+	}
+	e.reg = register{text: s, linewise: whole}
+	e.visualPut()
+	e.cancel()
+	e.dot = dotRec{}
+	e.snapped = false
+	e.want = e.col
+}
+
 // ---- cursor helpers ----
+
+// moveInInsert is what any cursor move in Insert mode does to undo and ".".
+func (e *Editor) moveInInsert() {
+	e.snapped = false
+	e.recIns = false
+	e.insMoved = true
+}
 
 func (e *Editor) lastRow() int { return len(e.lines) - 1 }
 

@@ -8,8 +8,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/field"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
 )
 
 // pathPick is what the path picker closes with: the expression chosen. The

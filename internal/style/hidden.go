@@ -265,16 +265,6 @@ func MarkTyped(before, text, after string) string {
 	return b.String()
 }
 
-// HasHidden reports whether s holds a character drawn as a mark in a value.
-func HasHidden(s string) bool {
-	for i, r := range s {
-		if r == '\t' || hidden(r, s[:i], s[i+utf8.RuneLen(r):]) {
-			return true
-		}
-	}
-	return false
-}
-
 var markPattern = regexp.MustCompile(`<U\+[0-9A-F]{4,6}>`)
 
 // Unmark turns the marks written for hidden characters back into them, for text
