@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -140,22 +141,29 @@ func validateMethod(method string) error {
 var errOtherServer = clierr.WithCode(clierr.CodeUsage,
 	errors.New("API path must be relative to the configured server and begin with a single '/'"))
 
+// schemed tells a full URL by the parser's own rule, so also one that it can't
+// parse: its error for that one quotes a piece of the password.
+var schemed = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+
 func validatePath(path string) error {
 	// Before parsing: the parser's error quotes the whole of what it was given,
 	// and a full URL may hold a password.
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || schemed.MatchString(path[1:]) {
 		return errOtherServer
 	}
 	// The SDK drops the "/" and resolves the rest, so that "/https://h" would be
 	// another server, and get the credentials.
 	ref, err := url.Parse(strings.TrimPrefix(path, "/"))
 	if err != nil {
-		// The reason alone: the whole error quotes the path, query included.
+		// The reason alone, up to what it quotes: the whole error quotes the path,
+		// query included, and the reason a piece of it.
+		reason := err.Error()
 		var bad *url.Error
 		if errors.As(err, &bad) {
-			err = bad.Err
+			reason = bad.Err.Error()
 		}
-		return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("invalid API path: %w", err))
+		reason, _, _ = strings.Cut(reason, ` "`)
+		return clierr.WithCode(clierr.CodeUsage, errors.New("invalid API path: "+reason))
 	}
 	if ref.Scheme != "" {
 		return errOtherServer

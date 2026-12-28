@@ -206,11 +206,15 @@ func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 var _ io.Reader = errorReader{}
 
-// The parser's error quotes all of what it was given.
+// The parser's error quotes all of what it was given, and its reason a piece.
 func TestValidatePathDoesNotQuoteThePath(t *testing.T) {
 	for path, want := range map[string]string{
 		"https://u:PWaa/SLASH@h":              "API path must be relative to the configured server and begin with a single '/'",
-		"/bad path%zz?client_secret=PRE PWaa": `invalid API path: invalid URL escape "%zz"`,
+		"/https://u:PWaa/SLASH@h":             "API path must be relative to the configured server and begin with a single '/'",
+		"/https://h:PWaa":                     "API path must be relative to the configured server and begin with a single '/'",
+		"/bad path%zz?client_secret=PRE PWaa": "invalid API path: invalid URL escape",
+		"/stores/%PW":                         "invalid API path: invalid URL escape",
+		"/stores#%PW":                         "invalid API path: invalid URL escape",
 		"/1:token?client_secret=PRE PWaa":     "invalid API path: first path segment in URL cannot contain colon",
 		"/stores?client_secret=PRE PWaa":      "invalid API path: write a space in the query as %20",
 	} {
