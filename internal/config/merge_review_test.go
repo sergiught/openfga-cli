@@ -91,3 +91,31 @@ func TestNoProfileHintKnowsTheEnvironmentPicked(t *testing.T) {
 		}
 	}
 }
+
+// A reload counts as a merge only when the file is another one.
+func TestAReloadCountsOnlyANewFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	load := func() *Config {
+		c, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if err := load().Save(); err != nil {
+		t.Fatal(err)
+	}
+	ours, theirs := load(), load()
+	for want := range 2 {
+		if err := ours.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		if ours.Merges() != want {
+			t.Fatalf("%d merges, want %d", ours.Merges(), want)
+		}
+		theirs.Theme = "nord"
+		if err := theirs.Save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

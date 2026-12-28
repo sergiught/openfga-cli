@@ -165,6 +165,7 @@ type Model struct {
 	profile       string
 	apiURL        string
 	profileURL    string // the profile's own address when we connected; see profileMoved
+	connMerges    int    // cli.Config.Merges() when we connected
 
 	section section
 	focus   shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
@@ -511,6 +512,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		profile:        profile,
 		apiURL:         apiURL,
 		profileURL:     profileURL,
+		connMerges:     cli.Config.Merges(),
 		graphSpring:    graphSpring,
 		graphCache:     &fga.DiagramCache{},
 		loading:        true,
@@ -1575,6 +1577,9 @@ func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...
 // success message on the very next line).
 func (m *Model) configSaveErrCmd(err error) tea.Cmd {
 	m.status = "config not saved: " + err.Error()
+	if conflict := (*config.ConflictError)(nil); errors.As(err, &conflict) {
+		m.status += "; select your profile in Profiles to load that change"
+	}
 	return m.toasts.Push(toast.Error, m.status)
 }
 
@@ -1621,7 +1626,15 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		}
 		return m.switchToEphemeral()
 	}
-	if name == m.profile && name == m.cli.Config.Active && !m.profileMoved() {
+	// The pick is made from the file as it is now. A save that clashed with
+	// another program's change would clash again on every try without this.
+	if m.cli.Config.Path() != "" && m.cli.Config.Existed() {
+		if err := m.cli.Config.Reload(); err != nil {
+			return m.toastErr("profile", err)
+		}
+		m.populateProfiles()
+	}
+	if name == m.profile && name == m.cli.Config.Active && m.cli.Config.Merges() == m.connMerges {
 		m.status = "already on profile " + name
 		return nil
 	}
@@ -1731,6 +1744,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.profile = r.Profile
 	m.apiURL = r.APIURL
 	m.profileURL = r.ProfileURL
+	m.connMerges = m.cli.Config.Merges()
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.storeID = r.StoreID

@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 const (
@@ -220,8 +221,12 @@ func TestSettingsThatCannotConnectAreSaid(t *testing.T) {
 		live := m.client
 
 		m.switchProfile("other")
-		if m.profile != "default" || m.client != live || !strings.Contains(m.status, "can't connect") {
-			t.Fatalf("on %s: %q", m.profile, m.status)
+		levels := m.toasts.Levels()
+		if m.profile != "default" || m.client != live || len(levels) == 0 || levels[len(levels)-1] != toast.Error {
+			t.Fatalf("on %s: %v", m.profile, levels)
+		}
+		if got := loadConfig(t, path).Active; got != "default" {
+			t.Fatalf("saved %s as the active profile", got)
 		}
 	})
 	t.Run("edit", func(t *testing.T) {
