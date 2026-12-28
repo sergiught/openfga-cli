@@ -239,7 +239,7 @@ func cellRune(r rune) rune {
 	if r >= 0x20 && r < 0x7f {
 		return r
 	}
-	if r == '\t' || style.SanitizeTerminal(string(r)) == "" {
+	if r == '\t' || style.StripTerminal(string(r)) == "" {
 		return ' '
 	}
 	return r

@@ -16,6 +16,7 @@ import (
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/appearance"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -655,6 +656,7 @@ func isPermissionErr(err error) bool {
 
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
+	appearance.Detect(cli)
 	r, bootNotice, err := startupConnection(cli)
 	if err != nil {
 		return err
@@ -768,6 +770,7 @@ type SeedOptions struct {
 // presses ctrl+g: that sets a global display preference rather than persisting
 // anything about the ephemeral store/model this run was seeded with.
 func RunSeeded(ctx context.Context, cli *cli.CLI, o SeedOptions) error {
+	appearance.Detect(cli)
 	m := newSeededModel(ctx, cli, o)
 	return launch(ctx, cli, m, apilog.NewRecorder(apiLogHistory))
 }
@@ -837,6 +840,7 @@ type SandboxOptions struct {
 // presented under the synthetic `playground` profile. Nothing about it is ever
 // written to config.toml.
 func RunSandbox(ctx context.Context, cli *cli.CLI, o SandboxOptions) error {
+	appearance.Detect(cli)
 	rec := apilog.NewRecorder(apiLogHistory)
 	cl, err := newSandboxClient(cli, o.Endpoint, rec)
 	if err != nil {

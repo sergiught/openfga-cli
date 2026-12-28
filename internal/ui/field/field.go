@@ -221,13 +221,13 @@ func (f *Field) value() string {
 	return f.in.Value()
 }
 
-// sanitizeLines is style.SanitizeTerminal for each line of s: it keeps the
+// sanitizeLines is style.StripTerminal for each line of s: it keeps the
 // line breaks an area shows and drops every other control. A tab becomes a
 // space, as dropping it would join the words it separates.
 func sanitizeLines(s string) string {
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
-		lines[i] = style.SanitizeTerminal(strings.ReplaceAll(l, "\t", " "))
+		lines[i] = style.StripTerminal(strings.ReplaceAll(l, "\t", " "))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -250,7 +250,7 @@ func (f *Field) setValue(s string) {
 		f.area.MoveToBegin() // as below: start where reading starts
 		return
 	}
-	f.in.SetValue(style.SanitizeTerminal(s))
+	f.in.SetValue(style.StripTerminal(s))
 	// SetValue leaves the caret at the end, which scrolls a value wider than the
 	// field so only its tail is on screen — and the input marks no ellipsis, so
 	// "organization:{{ input.data.object.organization.id }}" is drawn as
@@ -331,7 +331,7 @@ func (f *Field) insert(text string) {
 	if f.kind != kindText {
 		return
 	}
-	clean := []rune(style.SanitizeTerminal(text))
+	clean := []rune(style.StripTerminal(text))
 	pos := f.in.Position()
 	val := []rune(f.in.Value())
 	f.in.SetValue(string(val[:pos]) + string(clean) + string(val[pos:]))
