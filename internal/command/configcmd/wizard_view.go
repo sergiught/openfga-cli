@@ -61,7 +61,7 @@ func authTitle(method string) string {
 func (m *wizardModel) View() tea.View {
 	v := tea.NewView(m.viewString())
 	v.AltScreen = true
-	v.BackgroundColor = style.BgBase
+	v.BackgroundColor = style.ViewBackground()
 	return v
 }
 

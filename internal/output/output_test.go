@@ -269,7 +269,7 @@ func TestStatusPrintersSanitizeInterpolatedText(t *testing.T) {
 	// An OSC 52 clipboard-write sequence, a bidi override, and a bare control
 	// character — none of which may reach the terminal.
 	const hostile = "na\x1b]52;c;evil\ame\u202edeknil\x1b[31m"
-	const want = "namedeknil"
+	const want = "name<U+202E>deknil" // shown, so the name is not taken for another
 
 	printers := map[string]func(io.Writer, string, ...any){
 		"Successf": Successf,

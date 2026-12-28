@@ -287,11 +287,12 @@ func Table(w io.Writer, headers []string, rows [][]string) error {
 
 	// Header.
 	var hb strings.Builder
+	bold := lipgloss.NewStyle().Bold(true).Foreground(style.Primary)
 	for i, h := range headers {
 		if i > 0 {
 			hb.WriteString("   ")
 		}
-		hb.WriteString(style.TableHeader.Render(cell(h, i)))
+		hb.WriteString(bold.Render(cell(h, i)))
 	}
 	fmt.Fprintln(&buf, hb.String())
 
@@ -378,7 +379,7 @@ func PlainField(s string) string {
 	s = strings.ReplaceAll(s, "\t", " ")
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
-	return SanitizeField(s)
+	return style.StripTerminal(s)
 }
 
 // HumanBlankLine preserves a visual separator in human output without
@@ -462,7 +463,7 @@ func Title(w io.Writer, s string) {
 // before they are embedded in human-readable output. Structured output must
 // keep the original data, so callers apply this only at terminal render sites.
 func SanitizeField(s string) string {
-	return style.SanitizeTerminal(s)
+	return style.SanitizeValue(s)
 }
 
 func sanitizeText(s string) string {

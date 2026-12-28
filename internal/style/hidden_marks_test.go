@@ -1,0 +1,75 @@
+package style_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+)
+
+func TestLookAlikesAreMarked(t *testing.T) {
+	for _, r := range []rune{0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0x00AD, 0x034F, 0x061C, 0x3164, 0xE0061} {
+		for _, in := range []string{"user:an" + string(r) + "ne", "user:anne" + string(r)} {
+			got := style.SanitizeTerminal(in)
+			assert.Containsf(t, got, "<U+", "%q", in)
+			assert.Equalf(t, in, style.Unmark(got), "%q", in)
+		}
+	}
+	assert.Equal(t, "user:an<U+0009>ne", style.SanitizeValue("user:an\tne"))
+	assert.Equal(t, "ab", style.SanitizeTerminal("a\tb"), "code text is not a value")
+}
+
+// Spaces and blanks that pass for a plain space, or for nothing at all.
+func TestOddSpacesAndBlanksAreMarked(t *testing.T) {
+	runes := []rune{0x00A0, 0x202F, 0x205F, 0x3000, 0x2028, 0x2029, 0x2800}
+	for r := rune(0x2000); r <= 0x200A; r++ {
+		runes = append(runes, r)
+	}
+	for r := rune(0x206A); r <= 0x206F; r++ {
+		runes = append(runes, r)
+	}
+	// A variation selector after a letter selects nothing.
+	runes = append(runes, 0xFE0E, 0xFE0F)
+	for _, r := range runes {
+		in := "user:an" + string(r) + "ne"
+		got := style.SanitizeValue(in)
+		assert.Containsf(t, got, "<U+", "%q", in)
+		assert.Equalf(t, in, style.Unmark(got), "%q", in)
+		assert.Truef(t, style.HasHidden(in), "%q", in)
+	}
+}
+
+func TestRealWritingStaysAsItIs(t *testing.T) {
+	for _, s := range []string{
+		"مَرْحَبًا بالعالم",
+		"क्\u200dषत्रिय हिन्दी",
+		"می\u200cروم",
+		"👨\u200d👩\u200d👧 ❤️\u200d🔥 👩🏽\u200d💻",
+		"🏴\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F",
+		"abc \u200fשלום\u200e",
+		"caf\u00e9 cafe\u0301",
+		"❤️ ⚠️ ©️ ℹ️ ‼️ ↔️ 1️⃣ #️⃣ 🏳️\u200d🌈",
+	} {
+		assert.Equalf(t, s, style.SanitizeValue(s), "%q", s)
+	}
+}
+
+func TestPlainTextIsLeftAsItWas(t *testing.T) {
+	style.DropHidden = true
+	t.Cleanup(func() { style.DropHidden = false })
+	// The old rule: overrides, U+200B and U+FEFF go, everything else stays.
+	assert.Equal(t, "ab\u200dc\u2060d\u00adef", style.SanitizeValue("a\u200bb\u200dc\u2060d\u00ade\u202ef\t"))
+	assert.Equal(t, "ab\u200d", style.SanitizeTerminalKeepSGR("a\ufeffb\u200d"))
+}
+
+// Without U+20E3 after it, a selector after a digit, # or * selects nothing that
+// can be told from the bare character.
+func TestASelectorOutsideAKeycapIsMarked(t *testing.T) {
+	for _, in := range []string{"user:1\ufe0f", "user:#\ufe0fx", "user:*\ufe0e"} {
+		got := style.SanitizeValue(in)
+		assert.Containsf(t, got, "<U+FE0", "%q", in)
+		assert.Equalf(t, in, style.Unmark(got), "%q", in)
+	}
+	assert.Equal(t, "1\ufe0f\u20e3 *\ufe0f\u20e3", style.SanitizeValue("1\ufe0f\u20e3 *\ufe0f\u20e3"))
+}
