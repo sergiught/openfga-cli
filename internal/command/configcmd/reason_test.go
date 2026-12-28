@@ -23,7 +23,7 @@ func TestWizardHidesSecretsInItsErrors(t *testing.T) {
 			m.modelLoading, m.modelManual = false, false
 		}
 		view := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(m.viewString()), "│", " ")), "")
-		if strings.Contains(view, "WIZSEC") || !strings.Contains(view, "client_secret=******") {
+		if strings.Contains(view, "WIZSEC") || !strings.Contains(view, "https://i/t?******") {
 			t.Errorf("step %d:\n%s", step, ansi.Strip(m.viewString()))
 		}
 	}

@@ -1015,6 +1015,42 @@ func TestWizardUnreadableKeyringSaysSo(t *testing.T) {
 	}
 }
 
+// Unlocking the keyring while the wizard is open is enough for Retry.
+func TestWizardRetryReadsTheKeyringAgain(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	keyring.MockInitWithError(io.ErrClosedPipe)
+	t.Cleanup(keyring.MockInit)
+	m, seen, _ := existingWizard(t, c)
+	openRow(t, m, rowSignIn)
+	send(m, key("enter"))
+	_, cmd := m.Update(key("enter"))
+	send(m, reply(t, cmd))
+	if len(*seen) != 0 || m.connErr == nil {
+		t.Fatalf("probed %+v, err %v", *seen, m.connErr)
+	}
+
+	keyring.MockInit()
+	other, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := other.Get("prod")
+	marker := p.Auth.Token
+	p.Auth.Token = "readable"
+	other.Set("prod", p)
+	if err := other.Save(); err != nil {
+		t.Fatal(err)
+	}
+	_, cmd = m.Update(key("r"))
+	send(m, reply(t, cmd))
+	if len(*seen) != 1 || (*seen)[0].auth.Token != "readable" || m.connErr != nil {
+		t.Fatalf("probed %+v, err %v", *seen, m.connErr)
+	}
+	if m.values.auth.Token != marker {
+		t.Fatalf("the secret would be saved: %q", m.values.auth.Token)
+	}
+}
+
 // toStoreList walks a new profile, without sign-in, to the store list.
 func toStoreList(t *testing.T, fake *fakeProber, w, h int) *wizardModel {
 	t.Helper()

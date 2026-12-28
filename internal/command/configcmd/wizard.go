@@ -106,6 +106,8 @@ type wizardSeed struct {
 	liveErr error
 	// passed is the token or secret given for this run in place of a stored one.
 	passed config.Overrides
+	// resolve reads live, passed and liveErr anew.
+	resolve func() (config.Auth, config.Overrides, error)
 	// env is the sign-in the environment brings of its own.
 	env config.Auth
 }
@@ -215,7 +217,7 @@ type wizardModel struct {
 	dragging bool
 	guard    hit.Repeat
 
-	// What Review opened with, and the question asked before leaving other
+	// What the wizard opened with, and the question asked before leaving other
 	// values behind: leave is which of its buttons has the focus.
 	opened wizardValues
 	asking bool
@@ -288,8 +290,8 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		}
 		m.values.storeID = m.defaultStore()
 		m.values.modelID = m.defaultModel()
-		m.opened = m.values
 	}
+	m.opened = m.values
 	return m
 }
 
@@ -770,6 +772,10 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		return m.authForm.Init()
 
 	case stepProbe:
+		// The keyring may have been unlocked since it could not be read.
+		if m.seed.liveErr != nil {
+			m.seed.live, m.seed.passed, m.seed.liveErr = m.seed.resolve()
+		}
 		m.probed, m.connErr, m.capped, m.onward = false, nil, false, false
 		m.stores, m.models, m.modelErr = nil, nil, nil
 		return tea.Batch(m.spin.Tick, m.probeStores())
@@ -816,7 +822,33 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 	return nil
 }
 
-// back steps one screen toward the start; on the welcome screen it cancels.
+// unsaved reports whether leaving now would lose an answer. On the way back to
+// Welcome the forms still hold what was typed and not submitted.
+func (m *wizardModel) unsaved() bool {
+	if !reflect.DeepEqual(m.values, m.opened) {
+		return true
+	}
+	if m.step != stepWelcome {
+		return false
+	}
+	typed := strings.TrimSpace(m.connForm.Values()[0])
+	if cmp.Or(typed, config.DefaultAPIURL) != m.opened.apiURL {
+		return true
+	}
+	return m.authForm != nil && strings.TrimSpace(strings.Join(m.authForm.Values(), "")) != ""
+}
+
+// quit leaves the wizard, asking first when that would lose an answer.
+func (m *wizardModel) quit() tea.Cmd {
+	if m.unsaved() {
+		m.asking, m.leave, m.hover = true, false, ""
+		return nil
+	}
+	m.cancelled = true
+	return tea.Quit
+}
+
+// back steps one screen toward the start; on the welcome screen it leaves.
 func (m *wizardModel) back() tea.Cmd {
 	if m.leavesTrip() {
 		m.undoTrip()
@@ -824,8 +856,7 @@ func (m *wizardModel) back() tea.Cmd {
 	}
 	switch m.step {
 	case stepWelcome:
-		m.cancelled = true
-		return tea.Quit
+		return m.quit()
 	case stepConnection:
 		m.step = stepWelcome
 	case stepAuthMethod:
@@ -856,12 +887,7 @@ func (m *wizardModel) back() tea.Cmd {
 	case stepReview:
 		// An existing profile starts here, so there is nowhere to go back to.
 		if m.seed.existing {
-			if !reflect.DeepEqual(m.values, m.opened) {
-				m.asking, m.leave, m.hover = true, false, ""
-				return nil
-			}
-			m.cancelled = true
-			return tea.Quit
+			return m.quit()
 		}
 		// Return to wherever review was reached from.
 		if m.values.storeID == "" {

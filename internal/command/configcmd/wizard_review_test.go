@@ -683,7 +683,7 @@ func TestWizardDrawsNoPasswordOrControlCodes(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
 	m.values.apiURL = address
 	m.step = stepProbe
-	if got := ansi.Strip(m.viewString()); strings.Contains(got, "s3cret") || !strings.Contains(got, "ann:xxxxx@fga.example") {
+	if got := ansi.Strip(m.viewString()); strings.Contains(got, "s3cret") || strings.Contains(got, "ann") || !strings.Contains(got, "xxxxx@fga.example") {
 		t.Errorf("connecting:\n%s", got)
 	}
 	m.probed, m.connErr = true, errors.New("bad gateway\x1b[2J\x1b]0;owned\a\nsecond line\u202e")
@@ -695,7 +695,7 @@ func TestWizardDrawsNoPasswordOrControlCodes(t *testing.T) {
 		t.Errorf("the reason is not all there:\n%s", plain)
 	}
 	m.step = stepReview
-	if got := ansi.Strip(m.viewString()); strings.Contains(got, "s3cret") || !strings.Contains(got, "ann:xxxxx@fga.example") {
+	if got := ansi.Strip(m.viewString()); strings.Contains(got, "s3cret") || strings.Contains(got, "ann") || !strings.Contains(got, "xxxxx@fga.example") {
 		t.Errorf("review:\n%s", got)
 	}
 }

@@ -232,7 +232,7 @@ func hasExisting(c *cli.CLI, name string) bool {
 }
 
 // madeUp reports whether p is the default profile as ofga makes it up, which
-// any command that saves writes into the file.
+// any command that saves writes into the file. init never saves one like it.
 func madeUp(name string, p config.Profile) bool {
 	return name == "default" && reflect.DeepEqual(p, config.New().Profiles[name])
 }
@@ -258,11 +258,14 @@ func seedFor(c *cli.CLI, name, apiURL, storeID, modelID string) wizardSeed {
 	if seed.auth.Method == config.AuthAPIToken {
 		o.APIToken = c.Overrides.APIToken // it would replace any other sign-in whole
 	}
-	r, err := c.Config.Resolve(o)
-	seed.live, seed.liveErr = r.Auth, err
-	if err == nil {
-		seed.passed = o
+	seed.resolve = func() (config.Auth, config.Overrides, error) {
+		r, err := c.Config.Resolve(o)
+		if err != nil {
+			return r.Auth, config.Overrides{}, err
+		}
+		return r.Auth, o, nil
 	}
+	seed.live, seed.passed, seed.liveErr = seed.resolve()
 	return seed
 }
 
@@ -336,6 +339,11 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 	p := config.Profile{APIURL: v.apiURL, StoreID: v.storeID, ModelID: v.modelID, Auth: v.auth}
 	if hasExisting(c, name) && sameServer(v.apiURL, previous.APIURL) {
 		p.Headers = previous.Headers
+	}
+	// Say "none" in so many words, or the next run would take this profile for
+	// the one nobody made.
+	if madeUp(name, p) {
+		p.Auth.Method = config.AuthNone
 	}
 
 	// init is the recovery path: if the existing file was unparseable or

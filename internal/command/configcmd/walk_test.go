@@ -39,6 +39,12 @@ func TestEveryRegionOfTheWizardAnswers(t *testing.T) {
 		send(m, key("esc"))
 		return m
 	}})
+	steps = append(steps, lookStep{"asking on welcome", func(t *testing.T, w, h int) *wizardModel {
+		m := typedURL(t)
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		send(m, key("esc"))
+		return m
+	}})
 
 	done := map[string]bool{}
 	walk := func(t *testing.T, kind string, w, h int) {

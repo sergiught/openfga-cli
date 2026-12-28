@@ -25,6 +25,7 @@ func TestInitTreatsAProfileNobodyMadeAsNew(t *testing.T) {
 		"no profiles":                    {"theme = \"nord\"\n", "default", false},
 		"a default with a store":         {"[profiles.default]\napi_url = \"" + config.DefaultAPIURL + "\"\nstore_id = \"01S\"\n", "default", true},
 		"a profile somebody added":       {"[profiles.prod]\napi_url = \"" + config.DefaultAPIURL + "\"\n", "prod", true},
+		"a default somebody made":        {"[profiles.default]\napi_url = \"" + config.DefaultAPIURL + "\"\n[profiles.default.auth]\nmethod = \"none\"\n", "default", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := configtest.Isolate(t)
@@ -55,6 +56,53 @@ func TestInitTreatsAProfileNobodyMadeAsNew(t *testing.T) {
 			}
 			if seed.existing != tc.existing || seed.overwrite != tc.existing {
 				t.Errorf("existing %v, overwrite %v; want %v", seed.existing, seed.overwrite, tc.existing)
+			}
+		})
+	}
+}
+
+// A profile saved with every default looks like the one nobody made, and still
+// counts as made, with or without the tour.
+func TestInitKnowsAProfileItMadeOfDefaults(t *testing.T) {
+	for name, first := range map[string]func(t *testing.T, c *cli.CLI){
+		"flags": func(t *testing.T, c *cli.CLI) {
+			cmd := NewInit(c)
+			cmd.SetArgs([]string{"--api-url", config.DefaultAPIURL})
+			cmd.SetIn(strings.NewReader(""))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"tour": func(t *testing.T, c *cli.CLI) {
+			if err := saveInit(NewInit(c), c, "default", wizardValues{apiURL: config.DefaultAPIURL}); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configtest.Isolate(t)
+			load := func() *cli.CLI {
+				cfg, err := config.Load()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return cli.New(log.New(io.Discard), cfg, "test")
+			}
+			first(t, load())
+			c := load()
+			if !hasExisting(c, "default") {
+				t.Fatal("taken for the profile nobody made")
+			}
+			// Without --force and a terminal, updating it is refused.
+			cmd := NewInit(c)
+			cmd.SetArgs([]string{"--api-url", config.DefaultAPIURL})
+			cmd.SetIn(strings.NewReader(""))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			if err := cmd.Execute(); err == nil {
+				t.Fatal("updated without asking")
 			}
 		})
 	}

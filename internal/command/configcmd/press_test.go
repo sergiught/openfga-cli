@@ -175,6 +175,95 @@ func changedReview(t *testing.T) *wizardModel {
 	return m
 }
 
+// typedURL is a new profile's Welcome after an address was typed and not
+// submitted.
+func typedURL(t *testing.T) *wizardModel {
+	t.Helper()
+	m := newTestWizard(&fakeProber{})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	send(m, key("enter"))
+	typeText(m, "https://fga.example")
+	send(m, key("esc"))
+	return m
+}
+
+func TestLeavingANewProfileAsks(t *testing.T) {
+	const url = "https://fga.example"
+	submitted := func(m *wizardModel) {
+		send(m, key("enter"))
+		typeText(m, url)
+		send(m, key("enter"))
+	}
+	for name, tc := range map[string]struct {
+		do   func(m *wizardModel)
+		asks bool
+	}{
+		"nothing entered":        {func(*wizardModel) {}, false},
+		"looked at the next one": {func(m *wizardModel) { send(m, key("enter")); send(m, key("enter")) }, false},
+		"typed address":          {func(m *wizardModel) { send(m, key("enter")); typeText(m, url) }, true},
+		"typed and taken out": {func(m *wizardModel) {
+			send(m, key("enter"))
+			typeText(m, "x")
+			send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		}, false},
+		"submitted address": {submitted, true},
+		"typed token": {func(m *wizardModel) {
+			send(m, key("enter"))
+			send(m, key("enter"))
+			m.authPick.SetCursor(0)
+			send(m, key("enter"))
+			typeText(m, "tok")
+		}, true},
+		"chosen store": {func(m *wizardModel) {
+			toStep := fitSteps()["review"]
+			toStep(m)
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestWizard(&fakeProber{})
+			m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+			tc.do(m)
+			for range 20 {
+				if m.step == stepWelcome {
+					break
+				}
+				send(m, key("esc"))
+			}
+			if m.step != stepWelcome || m.cancelled {
+				t.Fatalf("step = %d cancelled = %v", m.step, m.cancelled)
+			}
+			send(m, key("esc"))
+			if m.asking != tc.asks || m.cancelled == tc.asks {
+				t.Fatalf("asking = %v cancelled = %v", m.asking, m.cancelled)
+			}
+			if !tc.asks {
+				return
+			}
+			out := drawn(m)
+			for _, want := range []string{"Leave without saving?", "Your answers are discarded."} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("no %q:\n%s", want, out)
+				}
+			}
+			send(m, key("n"))
+			if m.asking || m.cancelled || m.step != stepWelcome {
+				t.Fatalf("stay: asking = %v cancelled = %v", m.asking, m.cancelled)
+			}
+			send(m, key("esc"))
+			send(m, key("y"))
+			if !m.cancelled {
+				t.Fatal("y did not leave")
+			}
+		})
+	}
+
+	m := typedURL(t)
+	send(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if !m.cancelled {
+		t.Fatal("ctrl+c asked")
+	}
+}
+
 func TestLeavingAChangedReviewAsks(t *testing.T) {
 	m := changedReview(t)
 	for name, answer := range map[string]func(){
@@ -330,6 +419,12 @@ func TestWizardButtonsAtEverySize(t *testing.T) {
 		send(m, key("esc"))
 		return m
 	}})
+	steps = append(steps, lookStep{"asking on welcome", func(t *testing.T, w, h int) *wizardModel {
+		m := typedURL(t)
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		send(m, key("esc"))
+		return m
+	}})
 	for _, glyphs := range []bool{true, false} {
 		for _, sz := range [][2]int{{44, 16}, {60, 20}, {100, 30}, {200, 60}} {
 			for _, s := range steps {
@@ -453,6 +548,12 @@ func TestEveryFooterKeyCanBePressed(t *testing.T) {
 	steps := lookSteps()
 	steps = append(steps, lookStep{"asking", func(t *testing.T, w, h int) *wizardModel {
 		m := changedReview(t)
+		send(m, key("esc"))
+		return m
+	}})
+	steps = append(steps, lookStep{"asking on welcome", func(t *testing.T, w, h int) *wizardModel {
+		m := typedURL(t)
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 		send(m, key("esc"))
 		return m
 	}})

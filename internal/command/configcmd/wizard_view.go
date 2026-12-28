@@ -43,6 +43,9 @@ var tourPhases = []string{"Connect", "Sign-in", "Test", "Store", "Model", "Revie
 func (m *wizardModel) info() stepInfo {
 	switch m.step {
 	case stepWelcome:
+		if m.asking {
+			return stepInfo{-1, "Welcome", "Leave without saving?"}
+		}
 		return stepInfo{-1, "Welcome", "Let's connect the CLI to an OpenFGA server."}
 	case stepConnection:
 		return stepInfo{0, "Server", "Where does your OpenFGA API live?"}
@@ -181,7 +184,7 @@ func (m *wizardModel) viewString() string {
 	} else {
 		// With no name to keep in place, a tight card also gives up the blank
 		// row, then the title: the subtitle repeats what the body says.
-		natural := lipgloss.Height(m.stepBody(inner, 0) + warned)
+		natural := lipgloss.Height(m.stepBody(inner, 0)) + len(warned)
 		for _, header = range []string{head + "\n\n", head + "\n", lastTitle + "\n"} {
 			rows = room - strings.Count(header, "\n")
 			if natural <= rows {
@@ -189,8 +192,7 @@ func (m *wizardModel) viewString() string {
 			}
 		}
 	}
-	body := m.stepBody(inner, max(rows-strings.Count(warned, "\n"), 1)) + warned
-
+	body := m.warnedBody(inner, rows, warned)
 	body += strings.Repeat("\n", max(rows-lipgloss.Height(body), 0))
 
 	// The buttons take the row of the card's bottom padding, with a blank row
@@ -305,6 +307,13 @@ func (m *wizardModel) stepBody(cw, rows int) string {
 	if rows <= 0 {
 		rows = unbounded
 	}
+	if m.asking {
+		lost := "Your changes to this profile are discarded."
+		if !m.seed.existing {
+			lost = "Your answers are discarded."
+		}
+		return clampRows(lipgloss.NewStyle().Foreground(style.Muted).Width(cw).Render(lost), rows)
+	}
 	switch m.step {
 	case stepWelcome:
 		const intro = "This quick tour sets up a connection profile: the server address, how " +
@@ -334,10 +343,6 @@ func (m *wizardModel) stepBody(cw, rows int) string {
 	case stepModel:
 		return m.modelBody(cw, rows)
 	case stepReview:
-		if m.asking {
-			note := lipgloss.NewStyle().Foreground(style.Muted).Width(cw)
-			return clampRows(note.Render("Your changes to this profile are discarded."), rows)
-		}
 		if m.saveErr != nil {
 			return m.refusalBody(cw, rows)
 		}
@@ -754,14 +759,31 @@ func modelSummary(id string) string {
 
 // warnedLines is what goes under a step's body: the client's warnings, each
 // starting on its own row.
-func (m *wizardModel) warnedLines(width int) string {
+func (m *wizardModel) warnedLines(width int) []string {
 	if m.step < stepProbe {
-		return ""
+		return nil
 	}
-	var out string
+	var out []string
 	for _, w := range slices.Concat(m.startWarnings, m.warnings) {
 		w = strings.ToUpper(w[:1]) + w[1:]
-		out += "\n" + style.Warn.Render(ansi.Wrap(style.SanitizeTerminal(w), max(width, 1), ""))
+		out = append(out, strings.Split(ansi.Wrap(style.SanitizeTerminal(w), max(width, 1), ""), "\n")...)
 	}
 	return out
+}
+
+// warnedBody is the step's body over the warnings, in at most rows rows. Where
+// both do not fit, the warnings are cut before they take the body's half.
+func (m *wizardModel) warnedBody(cw, rows int, warned []string) string {
+	keep := min(lipgloss.Height(m.stepBody(cw, 0)), (rows+1)/2)
+	if room := max(rows-keep, 0); len(warned) > room {
+		warned = warned[:room]
+		if room > 0 {
+			warned[room-1] = ansi.Truncate(warned[room-1]+" …", cw, "…")
+		}
+	}
+	body := m.stepBody(cw, max(rows-len(warned), 1))
+	for _, l := range warned {
+		body += "\n" + style.Warn.Render(l)
+	}
+	return body
 }
