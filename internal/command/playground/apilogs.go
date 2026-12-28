@@ -50,14 +50,14 @@ func urlOrigin(raw string) string {
 }
 
 // apiLogOriginLabel describes the selected entry using the URL captured with
-// that request. When the active profile points at that origin its name is
+// that request. When the profile on screen points at that origin its name is
 // shown; entries from any other origin fall back to the bare origin.
 func (m Model) apiLogOriginLabel(e apilog.Entry) string {
 	origin := urlOrigin(e.URL)
 	if m.cli == nil {
 		return origin
 	}
-	name := m.cli.Config.ActiveName(m.cli.Overrides)
+	name := m.profile
 	p, ok := m.cli.Config.Get(name)
 	if !ok {
 		return origin

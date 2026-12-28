@@ -310,3 +310,14 @@ func TestShutdownSignalsLeaveAnIgnoredSIGHUPAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigErrorIsPrintedOnce(t *testing.T) {
+	lerr := errors.New("parse config /x/config.yaml: bad")
+	err := fmt.Errorf("save: %w", lerr)
+	if got := errorMessage(err, lerr, true); strings.Contains(got, "/x/config.yaml") {
+		t.Fatalf("repeats the warning: %q", got)
+	}
+	if got := errorMessage(err, lerr, false); !strings.Contains(got, "/x/config.yaml") {
+		t.Fatalf("--quiet printed no warning, so the error must say it: %q", got)
+	}
+}

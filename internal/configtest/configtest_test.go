@@ -15,3 +15,15 @@ func TestIsolateClearsAgentEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestIsolateClearsConnectionEnv(t *testing.T) {
+	for _, k := range connectionEnv {
+		t.Setenv(k, "hostile")
+	}
+	Isolate(t)
+	for _, k := range connectionEnv {
+		if v := os.Getenv(k); v != "" {
+			t.Errorf("%s = %q after Isolate, want empty", k, v)
+		}
+	}
+}

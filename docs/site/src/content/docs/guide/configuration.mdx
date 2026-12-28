@@ -41,8 +41,13 @@ method = "none"
 
 Prefer `ofga profiles add`, `set`, `unset`, and `remove` over editing the file:
 they preserve atomic writes and keep managed credentials synchronized with the
-OS keyring. If another process changes the file while `ofga` is running, the
-save is rejected rather than overwriting the newer configuration.
+OS keyring. If another process changes the file while `ofga` is running, both
+sets of changes are kept. The save is refused only when both changed the same
+setting, and the message names it.
+
+A profile with a secret in the OS keyring also has a `secret_revision`. It is a
+random value, not a secret: it changes whenever the stored secret does, so that
+a running `ofga` notices.
 
 ### Precedence
 

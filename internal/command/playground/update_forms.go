@@ -268,18 +268,25 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var activeClient *openfga.Client
 			if name == m.profile {
 				var err error
-				activeResolved, activeClient, err = m.resolvedClient()
+				activeResolved, activeClient, err = m.resolvedClient(name)
 				if err != nil {
 					m.cli.Config.Set(name, prev)
 					return resume(err.Error())
 				}
 			}
+			merges := m.cli.Config.Merges()
 			saved, err := m.saveConfigWithSecretCleanup(name, false, cleanupFields...)
+			var connectErr error
+			if saved && name == m.profile {
+				activeResolved, activeClient, connectErr = m.resolvedAfterSave(merges, activeResolved, activeClient)
+			}
 			if err != nil {
 				if saved {
 					m.populateProfiles()
 					var reconnect tea.Cmd
-					if name == m.profile {
+					if connectErr != nil {
+						reconnect = m.cannotConnectCmd(name, connectErr)
+					} else if name == m.profile {
 						reconnect = m.activateResolved(activeResolved, activeClient, "updated profile "+name)
 					}
 					m.status = "profile updated, but saved credentials could not be deleted: " + err.Error()
@@ -295,6 +302,10 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.configSaveErrCmd(err)
 			}
 			m.populateProfiles()
+			if connectErr != nil {
+				cmd := m.cannotConnectCmd(name, connectErr)
+				return m, cmd
+			}
 			// Editing the active profile changes the live connection — reconnect.
 			if name == m.profile {
 				// Hoisted for the same reason as the Profiles-section enter
@@ -320,6 +331,7 @@ func preserveProfileSecrets(next *config.Auth, previous config.Auth) {
 	if next.PrivateKey == "" && (next.KeyFile == "" || next.KeyFile == previous.KeyFile) {
 		next.PrivateKey = previous.PrivateKey
 	}
+	next.SecretRevision = previous.SecretRevision
 }
 
 func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {

@@ -164,6 +164,8 @@ type Model struct {
 	modelIsLatest bool // current model is the store's newest
 	profile       string
 	apiURL        string
+	profileURL    string // the profile's own address when we connected; see profileMoved
+	connMerges    int    // cli.Config.Merges() when we connected
 
 	section section
 	focus   shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
@@ -486,9 +488,11 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 
 	profile := cli.Config.Active
 	apiURL := config.DefaultAPIURL
+	profileURL := ""
 	if r, err := cli.Resolve(); err == nil {
 		profile = r.Profile
 		apiURL = r.APIURL
+		profileURL = r.ProfileURL
 	}
 
 	m := Model{
@@ -507,6 +511,8 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		modelID:        modelID,
 		profile:        profile,
 		apiURL:         apiURL,
+		profileURL:     profileURL,
+		connMerges:     cli.Config.Merges(),
 		graphSpring:    graphSpring,
 		graphCache:     &fga.DiagramCache{},
 		loading:        true,
@@ -649,16 +655,33 @@ func isPermissionErr(err error) bool {
 
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
-	r, err := cli.Resolve()
+	r, bootNotice, err := startupConnection(cli)
 	if err != nil {
 		return err
 	}
+	rec := apilog.NewRecorder(apiLogHistory)
+	cl, err := client.New(r, client.WithCapture(rec), client.WithTimeout(cli.RequestTimeout))
+	if err != nil {
+		return err
+	}
+	m := newModel(ctx, cli, cl, r.StoreID, r.ModelID)
+	m.bootNotice = bootNotice
+	return launch(ctx, cli, m, rec)
+}
+
+// startupConnection does the saves of a launch and returns what to connect to
+// after them, since a save may take in another program's changes.
+func startupConnection(cli *cli.CLI) (r config.Resolved, bootNotice string, err error) {
+	if r, err = cli.Resolve(); err != nil {
+		return r, "", err
+	}
+	merges := cli.Config.Merges()
 	// A pinned model_id that isn't a valid ULID makes client.New reject it and
 	// abort the TUI before it renders. A stale or hand-edited pin must heal like a
 	// valid-but-absent one: drop it (and clear it on disk) so the client builds and
 	// the Model panel loads the store's latest model, with a one-time notice.
-	bootNotice := ""
-	if r.ModelID != "" && !modelIDRE.MatchString(r.ModelID) {
+	badModel := func() bool { return r.ModelID != "" && !modelIDRE.MatchString(r.ModelID) }
+	if badModel() {
 		bootNotice = fmt.Sprintf("ignored invalid pinned model id %q — loading the store's latest model", r.ModelID)
 		if cli.Overrides.APIURL == "" {
 			active := cli.Config.ActiveName(cli.Overrides)
@@ -670,12 +693,6 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 				}
 			}
 		}
-		r.ModelID = ""
-	}
-	rec := apilog.NewRecorder(apiLogHistory)
-	cl, err := client.New(r, client.WithCapture(rec), client.WithTimeout(cli.RequestTimeout))
-	if err != nil {
-		return err
 	}
 	// On first run, materialize a starter config.toml (default profile, default
 	// API URL, no store/model yet) so the file exists to be updated as the user
@@ -688,9 +705,15 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 			cli.Logger.Warn("failed to write initial config", "error", err)
 		}
 	}
-	m := newModel(ctx, cli, cl, r.StoreID, r.ModelID)
-	m.bootNotice = bootNotice
-	return launch(ctx, cli, m, rec)
+	if cli.Config.Merges() != merges {
+		if r, err = cli.Resolve(); err != nil {
+			return r, "", err
+		}
+	}
+	if badModel() {
+		r.ModelID = ""
+	}
+	return r, bootNotice, nil
 }
 
 // launch applies the icon theme, wires the API-log recorder's repaint notify,
@@ -1462,6 +1485,9 @@ func (m *Model) persistStore() error {
 	if p.StoreID == m.storeID && p.ModelID == "" {
 		return nil
 	}
+	if m.profileMoved() {
+		return m.profileMovedErr()
+	}
 	prev := p
 	p.StoreID = m.storeID
 	p.ModelID = ""
@@ -1473,6 +1499,18 @@ func (m *Model) persistStore() error {
 		return err
 	}
 	return nil
+}
+
+// profileMoved reports that the profile has a new server address since we
+// connected, which a save takes over when another program changed it. The store
+// and model on screen are the old server's and mean nothing to the new one.
+func (m *Model) profileMoved() bool {
+	p, ok := m.cli.Config.Get(m.profile)
+	return ok && p.APIURL != m.profileURL
+}
+
+func (m *Model) profileMovedErr() error {
+	return fmt.Errorf("profile %q now belongs to another server; select it in Profiles to connect there", m.profile)
 }
 
 // persistModel records the loaded model id on the active profile and saves.
@@ -1491,6 +1529,14 @@ func (m *Model) persistModel() error {
 		return nil
 	}
 	if p.ModelID == m.modelID {
+		return nil
+	}
+	if m.profileMoved() {
+		return m.profileMovedErr()
+	}
+	if p.StoreID != m.storeID {
+		// The profile uses another store than the one on screen, because of a
+		// flag or another program. This model means nothing there.
 		return nil
 	}
 	prev := p
@@ -1531,6 +1577,9 @@ func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...
 // success message on the very next line).
 func (m *Model) configSaveErrCmd(err error) tea.Cmd {
 	m.status = "config not saved: " + err.Error()
+	if conflict := (*config.ConflictError)(nil); errors.As(err, &conflict) {
+		m.status += "; select your profile in Profiles to load that change"
+	}
 	return m.toasts.Push(toast.Error, m.status)
 }
 
@@ -1577,7 +1626,15 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		}
 		return m.switchToEphemeral()
 	}
-	if name == m.profile && name == m.cli.Config.Active {
+	// The pick is made from the file as it is now. A save that clashed with
+	// another program's change would clash again on every try without this.
+	if m.cli.Config.Path() != "" && m.cli.Config.Existed() {
+		if err := m.cli.Config.Reload(); err != nil {
+			return m.toastErr("profile", err)
+		}
+		m.populateProfiles()
+	}
+	if name == m.profile && name == m.cli.Config.Active && m.cli.Config.Merges() == m.connMerges {
 		m.status = "already on profile " + name
 		return nil
 	}
@@ -1592,13 +1649,13 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	if m.ephemeralProfile != "" {
 		m.cli.Overrides.APIURL = ""
 	}
-	r, cl, err := m.resolvedClient()
+	r, cl, err := m.resolvedClient(name)
 	if err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
 		return m.toastErr("profile", err)
 	}
-	prevActive := m.cli.Config.Active
+	prevActive, merges := m.cli.Config.Active, m.cli.Config.Merges()
 	if err := m.cli.Config.Use(name); err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
@@ -1612,6 +1669,11 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
 		return m.configSaveErrCmd(err)
+	}
+	if r, cl, err = m.resolvedAfterSave(merges, r, cl); err != nil {
+		m.cli.Overrides.Profile = prevOverride
+		m.cli.Overrides.APIURL = prevAPIURL
+		return m.cannotConnectCmd(name, err)
 	}
 	// An explicit in-TUI switch is more recent than the process's initial
 	// --profile/OPENFGA_PROFILE selection. Record it as a session override so
@@ -1637,13 +1699,32 @@ func (m *Model) switchToEphemeral() tea.Cmd {
 	return m.activateResolved(r, m.ephemeralClient, "switched to "+m.ephemeralProfile)
 }
 
-func (m *Model) resolvedClient() (config.Resolved, *openfga.Client, error) {
-	r, err := m.cli.Resolve()
+func (m *Model) resolvedClient(profile string) (config.Resolved, *openfga.Client, error) {
+	// By name: another program may have made another profile the active one.
+	o := m.cli.Overrides
+	o.Profile = profile
+	r, err := m.cli.Config.Resolve(o)
 	if err != nil {
 		return config.Resolved{}, nil, err
 	}
 	cl, err := client.New(r, client.WithCapture(m.recorder), client.WithTimeout(m.cli.RequestTimeout))
 	return r, cl, err
+}
+
+// resolvedAfterSave is what to connect to once the config is saved: r and cl,
+// made before it, unless the save took in another program's changes.
+func (m *Model) resolvedAfterSave(merges int, r config.Resolved, cl *openfga.Client) (config.Resolved, *openfga.Client, error) {
+	if m.cli.Config.Merges() == merges {
+		return r, cl, nil
+	}
+	return m.resolvedClient(r.Profile)
+}
+
+// cannotConnectCmd reports a profile that was saved but can't be connected to.
+// The connection on screen stays.
+func (m *Model) cannotConnectCmd(profile string, err error) tea.Cmd {
+	m.status = fmt.Sprintf("profile %s is saved, but can't connect with it: %s", profile, errStr(err))
+	return m.toasts.Push(toast.Error, m.status)
 }
 
 func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status string) tea.Cmd {
@@ -1662,6 +1743,8 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.client = cl
 	m.profile = r.Profile
 	m.apiURL = r.APIURL
+	m.profileURL = r.ProfileURL
+	m.connMerges = m.cli.Config.Merges()
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.storeID = r.StoreID
