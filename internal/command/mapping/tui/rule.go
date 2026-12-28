@@ -4,18 +4,20 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
 
 // ruleSpoke is one rule's hub: six rows, each annotated with a summary and its
 // first problem, so the hub doubles as the rule's checklist.
 type ruleSpoke struct {
-	s   *Session
-	at  Focus
-	hub *picker.Picker
+	s     *Session
+	at    Focus
+	hub   *picker.Picker
+	shown pickerView
 }
 
 func newRuleSpoke(s *Session, at Focus) *ruleSpoke {
@@ -29,6 +31,8 @@ func newRuleSpoke(s *Session, at Focus) *ruleSpoke {
 func (c *ruleSpoke) sync() {
 	cursor := c.hub.Cursor()
 	c.hub = picker.New(c.rows())
+	c.hub.Columns = true
+	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
 
@@ -37,7 +41,11 @@ func (c *ruleSpoke) rows() []picker.Item {
 	if r == nil {
 		return nil
 	}
-	problems := mapping.Lint(c.s.Doc, c.s.Index)
+	// A blank mapping nobody has touched has done nothing wrong yet.
+	var problems []mapping.Problem
+	if !c.s.Quiet {
+		problems = c.s.withFindings(mapping.Lint(c.s.Doc, c.s.Index))
+	}
 	rows := []struct{ title, section, desc string }{
 		{"Trigger", "trigger", triggerSummary(r)},
 		{"Action", "action", actionSummary(r)},
@@ -49,6 +57,9 @@ func (c *ruleSpoke) rows() []picker.Item {
 	items := make([]picker.Item, 0, len(rows))
 	for _, row := range rows {
 		desc := row.desc
+		if c.s.Quiet && row.section == "tuples" && !r.WritesTuples() && len(r.Filters) == 0 {
+			desc = newRuleGuidance
+		}
 		if p, ok := firstProblem(problems, c.at.Rule, row.section); ok {
 			desc = ProblemMark(p) + " " + p.Message
 			if row.section == "tuples" && isGuided(r) {
@@ -142,18 +153,17 @@ func (c *ruleSpoke) Update(msg tea.Msg) (component, tea.Cmd) {
 }
 
 func (c *ruleSpoke) key(k tea.KeyPressMsg) {
+	if c.hub.Key(k.String()) {
+		return
+	}
 	switch k.String() {
-	case "up", "k":
-		c.hub.Move(-1)
-	case "down", "j":
-		c.hub.Move(1)
 	case "esc":
 		// Leaving the rule once ends its guidance for the session.
 		if r := c.s.rule(c.at.Rule); r != nil {
 			r.New = false
 		}
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		if c.s.ReadOnly {
 			return
 		}
@@ -178,7 +188,9 @@ func (c *ruleSpoke) key(k tea.KeyPressMsg) {
 	}
 }
 
-func (c *ruleSpoke) View(width, height int) string { return pickerWindow(c.hub, width, height) }
+func (c *ruleSpoke) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
+
+func (c *ruleSpoke) View(width, height int) string { return c.shown.Draw(c.hub, width, height) }
 
 func (c *ruleSpoke) Keys() []string {
 	if c.s.ReadOnly {
@@ -187,7 +199,14 @@ func (c *ruleSpoke) Keys() []string {
 	return []string{"↑↓ move", "↵ open", "esc back", "? help"}
 }
 
-func (c *ruleSpoke) heading() (string, string) { return "Rule", "Pick a part of this rule to edit." }
+func (c *ruleSpoke) heading() (string, string) {
+	title := "Rule"
+	if r := c.s.rule(c.at.Rule); r != nil {
+		// Cut, so a long name leaves room for the hops after it.
+		title = ansi.Truncate(ruleName(*r), 32, "…")
+	}
+	return title, "Pick a part of this rule to edit"
+}
 
 func (c *ruleSpoke) help() (string, string) {
 	return "Rule", "A rule reads: when this event arrives, write or delete these relationships.\n\n" +
@@ -226,9 +245,10 @@ func (c *ruleSpoke) focus() Focus { return c.at }
 
 // actionPick sets the action for the whole rule, or leaves it per tuple.
 type actionPick struct {
-	s    *Session
-	at   Focus
-	pick *picker.Picker
+	s     *Session
+	at    Focus
+	pick  *picker.Picker
+	shown pickerView
 }
 
 func newActionPick(s *Session, at Focus) *actionPick {
@@ -250,6 +270,7 @@ func newActionPick(s *Session, at Focus) *actionPick {
 			p.SetCursor(0)
 		}
 	}
+	p.SetName("pick")
 	return &actionPick{s: s, at: at, pick: p}
 }
 
@@ -258,14 +279,13 @@ func (c *actionPick) Update(msg tea.Msg) (component, tea.Cmd) {
 	if !ok {
 		return c, nil
 	}
+	if c.pick.Key(k.String()) {
+		return c, nil
+	}
 	switch k.String() {
-	case "up", "k":
-		c.pick.Move(-1)
-	case "down", "j":
-		c.pick.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		// Choosing what is already set changes nothing, so it must not mark
 		// the document edited.
 		if r := c.s.rule(c.at.Rule); r != nil && r.Action != c.pick.Selected().Value {
@@ -277,7 +297,11 @@ func (c *actionPick) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
-func (c *actionPick) View(width, height int) string { return pickerWindow(c.pick, width, height) }
+func (c *actionPick) isMenu() {}
+
+func (c *actionPick) shownPicker() (*picker.Picker, *pickerView) { return c.pick, &c.shown }
+
+func (c *actionPick) View(width, height int) string { return c.shown.Draw(c.pick, width, height) }
 
 func (c *actionPick) Keys() []string {
 	return []string{"↑↓ move", "↵ select", "esc back", "? help"}

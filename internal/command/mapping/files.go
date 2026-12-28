@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 )
@@ -29,7 +30,7 @@ func loadMappingFile(path string) (*mapping.File, []mapping.Finding, error) {
 		// 'ofga mappings <file>' is the interactive workspace, so the hint says a
 		// person runs it; scripts and agents must pass an existing file.
 		return nil, nil, clierr.WithKind(clierr.KindNotFound, clierr.WithHint(
-			"pass an existing mapping file; to create one, a person runs 'ofga mappings "+shellQuote(path)+"' in a terminal (it's interactive)",
+			"pass an existing mapping file; to create one, a person runs 'ofga mappings "+cli.ShellWord(path)+"' in a terminal (it's interactive)",
 			fmt.Errorf("%s not found", path)))
 	case err != nil:
 		return nil, nil, err

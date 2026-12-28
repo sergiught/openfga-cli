@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,9 +127,9 @@ func (h *wsHarness) resize(w, ht int) { h.send(tea.WindowSizeMsg{Width: w, Heigh
 func (h *wsHarness) view() string { return plain(h.w.View()) }
 
 // run runs the queued commands once, feeding their messages back. What those
-// return is queued, not run. A command still running after the round's
-// deadline is a timer (a debounce, a toast's expiry, a cursor blink) and is
-// dropped: settleDebounce stands in for the one that matters.
+// return is queued, not run. A timer (a debounce, a toast's expiry, a cursor
+// blink) is dropped, and so is a command still running after the round's
+// deadline: settleDebounce stands in for the one that matters.
 func (h *wsHarness) run() {
 	cmds := h.cmds
 	h.cmds = nil
@@ -151,19 +154,22 @@ func (h *wsHarness) run() {
 }
 
 // collect runs cmds side by side and returns their messages in order, batches
-// opened up, with what has not returned by ctx's deadline left out.
+// opened up, with timers and what has not returned by ctx's deadline left out.
 //
-// A batch is told from a timer structurally: its command returns at once, with
-// a tea.BatchMsg, and collect marks the command as a batch before recursing. At
-// the deadline a marked command is waited for, which is quick, because the
-// commands inside it stop at the same deadline; one still running is a timer
-// and is dropped. No wait is timed, so the deadline itself never lets a timer
-// in. A slow round can still let a debounce tick return before the deadline;
-// run drops those, since it discards every debounceMsg.
+// A command seen waiting in a timer (see waitsInTimer) is dropped there and
+// then, so a round lasts as long as its real work and not until the deadline.
+//
+// A batch is told from a slow command structurally: its command returns at
+// once, with a tea.BatchMsg, and collect marks the command as a batch before
+// recursing. At the deadline a marked command is waited for, which is quick,
+// because the commands inside it stop at the same deadline; any other one still
+// running is dropped. A slow round can still let a debounce tick return before
+// it is looked at; run drops those, since it discards every debounceMsg.
 func collect(ctx context.Context, cmds []tea.Cmd) []tea.Msg {
 	type result struct {
 		msgs  chan []tea.Msg
 		batch chan struct{} // closed once the command is known to be a batch
+		id    atomic.Value  // the string goroutineID of the command
 	}
 	results := make([]*result, len(cmds))
 	for i, cmd := range cmds {
@@ -173,6 +179,7 @@ func collect(ctx context.Context, cmds []tea.Cmd) []tea.Msg {
 		r := &result{msgs: make(chan []tea.Msg, 1), batch: make(chan struct{})}
 		results[i] = r
 		go func() {
+			r.id.Store(goroutineID())
 			switch msg := cmd().(type) {
 			case nil:
 				r.msgs <- nil
@@ -185,15 +192,23 @@ func collect(ctx context.Context, cmds []tea.Cmd) []tea.Msg {
 		}()
 	}
 	var out []tea.Msg
+next:
 	for _, r := range results {
 		if r == nil {
 			continue
 		}
-		select {
-		case msgs := <-r.msgs:
-			out = append(out, msgs...)
-			continue
-		case <-ctx.Done():
+		for wait, late := time.Millisecond, false; !late; wait = min(2*wait, 20*time.Millisecond) {
+			select {
+			case msgs := <-r.msgs:
+				out = append(out, msgs...)
+				continue next
+			case <-ctx.Done():
+				late = true
+			case <-time.After(wait):
+				if id, _ := r.id.Load().(string); waitsInTimer(id) {
+					continue next
+				}
+			}
 		}
 		select {
 		case <-r.batch:
@@ -204,6 +219,31 @@ func collect(ctx context.Context, cmds []tea.Cmd) []tea.Msg {
 		}
 	}
 	return out
+}
+
+// goroutineID is the start of the calling goroutine's stack dump, "goroutine 7 ".
+func goroutineID() string {
+	buf := make([]byte, 64)
+	id, _, _ := strings.Cut(string(buf[:runtime.Stack(buf, false)]), "[")
+	return id
+}
+
+// waitsInTimer reports whether the goroutine called id sits in a tea.Tick or a
+// cursor's blink. The stack tells, because the workspace wraps the commands of
+// its panes and a wrapped timer looks like any other command from outside.
+func waitsInTimer(id string) bool {
+	buf := make([]byte, 1<<16)
+	n := runtime.Stack(buf, true)
+	for n == len(buf) {
+		buf = make([]byte, 2*len(buf))
+		n = runtime.Stack(buf, true)
+	}
+	for stack := range strings.SplitSeq(string(buf[:n]), "\n\n") {
+		if id != "" && strings.HasPrefix(stack, id) {
+			return strings.Contains(stack, "bubbletea/v2.Tick") || strings.Contains(stack, "/cursor.")
+		}
+	}
+	return false
 }
 
 // settleDebounce sends the current debounce tick, as if typing had paused.
@@ -230,5 +270,24 @@ func TestCollectKeepsNestedBatchesAndDropsTimers(t *testing.T) {
 		if _, ok := got[0].(tea.QuitMsg); !ok {
 			t.Fatalf("collected %T, want tea.QuitMsg", got[0])
 		}
+	}
+}
+
+// A round does not wait for its deadline because a timer is among its commands.
+func TestCollectDropsATimerWithoutWaitingForTheDeadline(t *testing.T) {
+	never := func(time.Time) tea.Msg { return "tick" }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	got := collect(ctx, []tea.Cmd{
+		tea.Tick(time.Hour, never),
+		tagged(paneRules, 0, tea.Tick(time.Hour, never)),
+		tagged(paneRules, 0, tea.Batch(tea.Tick(time.Hour, never), tea.Quit)),
+		func() tea.Msg { time.Sleep(50 * time.Millisecond); return "slow" },
+	})
+	if ctx.Err() != nil {
+		t.Fatal("waited for the deadline")
+	}
+	if len(got) != 2 || got[1] != "slow" {
+		t.Fatalf("collected %v, want the quit and the slow command's message", got)
 	}
 }

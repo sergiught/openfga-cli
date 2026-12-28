@@ -10,6 +10,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 const twoTypeModel = `model
@@ -22,14 +23,12 @@ type organization
     define member: [user]
 `
 
-// modelWs opens a fresh mapping beside a model.fga holding src ("" for none),
-// calling Init as the program does, so the model dialog opens.
+// modelWs opens a fresh mapping calling Init as the program does, then puts a
+// model.fga holding src ("" for none) beside it and asks which model to check
+// against, so the dialog is up with that file offered.
 func modelWs(t *testing.T, src string, opts Options) *wsHarness {
 	t.Helper()
 	dir := t.TempDir()
-	if src != "" {
-		writeFile(t, filepath.Join(dir, "model.fga"), src)
-	}
 	d := &mapping.Document{Rules: []mapping.Rule{{
 		Name: "r", When: `input.type == "organization.member.added"`,
 		Tuples: []mapping.Tuple{{User: "user:{{ input.data.object.user.user_id }}", Relation: "member", Object: "organization:{{ input.data.object.organization.id }}"}},
@@ -39,6 +38,12 @@ func modelWs(t *testing.T, src string, opts Options) *wsHarness {
 	h.cmds = append(h.cmds, h.w.Init())
 	// Init also starts the badge run; let it land so busy counts only the fetch.
 	h.run()
+	if src != "" {
+		writeFile(t, filepath.Join(dir, "model.fga"), src)
+		h.press("esc")
+		h.cmds = append(h.cmds, h.w.openModelDialog())
+		h.run()
+	}
 	return h
 }
 
@@ -74,8 +79,8 @@ func TestAModelFileIsIndexed(t *testing.T) {
 	if want := filepath.Join(filepath.Dir(h.w.path), "model.fga"); h.w.model.path != want {
 		t.Fatalf("path = %q, want %q", h.w.model.path, want)
 	}
-	if !strings.Contains(h.view(), "model ./model.fga (2 types)") {
-		t.Fatalf("the label is not on screen:\n%s", h.view())
+	if top, _, _ := strings.Cut(h.view(), "\n"); !strings.Contains(top, "› "+icons.I().Model+" model.fga") {
+		t.Fatalf("the top bar does not name the model:\n%s", h.view())
 	}
 }
 
@@ -85,7 +90,7 @@ func TestABadModelFileFallsBackToNone(t *testing.T) {
 	if h.w.sess.Index != nil || h.w.model.label != noModel || h.w.model.path != "" {
 		t.Fatalf("model = %+v", h.w.model)
 	}
-	if !strings.Contains(h.toastText(), flat("could not read the model")) {
+	if !strings.Contains(h.toastText(), flat("Could not read the model")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -144,18 +149,18 @@ func TestAStaleModelFetchIsDropped(t *testing.T) {
 	}
 }
 
-func TestAFailedModelFetchFallsBackToNone(t *testing.T) {
+func TestAFailedModelFetchKeepsTheModelInUse(t *testing.T) {
 	h := modelWs(t, twoTypeModel, storeOpts(func(context.Context) (*openfga.AuthorizationModel, error) {
 		return nil, errors.New("boom")
 	}))
-	h.press("enter") // the file first, so there is a model to lose
+	h.press("enter") // the file first, so there is a model to keep
 	h.w.openModelDialog()
 	h.press("down", "enter")
 	h.run()
-	if h.w.sess.Index != nil || h.w.model.label != noModel || h.w.busy != 0 {
+	if h.w.sess.Index == nil || h.w.model.label != "model ./model.fga (2 types)" || h.w.busy != 0 {
 		t.Fatalf("model = %+v, busy = %d", h.w.model, h.w.busy)
 	}
-	if !strings.Contains(h.toastText(), flat("could not read the store model: boom")) {
+	if !strings.Contains(h.toastText(), flat("Could not read the store model: boom")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -225,7 +230,7 @@ func TestAModelFetchLandingUnderHelpKeepsHelpOpen(t *testing.T) {
 	if !strings.HasPrefix(h.w.model.label, "store model 01J0 (") || h.w.sess.Index == nil || h.w.busy != 0 {
 		t.Fatalf("model = %+v, busy = %d; want the store model in use", h.w.model, h.w.busy)
 	}
-	if v := h.view(); !strings.Contains(v, "Keys") || !strings.Contains(v, "store model 01J0") {
+	if v := h.view(); !strings.Contains(v, "Help") || !strings.Contains(v, "store model 01J0") {
 		t.Fatalf("the help or the model label is not on screen:\n%s", v)
 	}
 }
@@ -253,7 +258,7 @@ func TestAModelFetchLandingUnderTheQuitPromptKeepsIt(t *testing.T) {
 	if !strings.HasPrefix(h.w.model.label, "store model 01J0 (") || h.w.sess.Index == nil {
 		t.Fatalf("model = %+v; want the store model in use", h.w.model)
 	}
-	if v := h.view(); !strings.Contains(v, "Unsaved edits") || !strings.Contains(v, "store model 01J0") {
+	if v := h.view(); !strings.Contains(v, "Save before you quit?") || !strings.Contains(v, "store model 01J0") {
 		t.Fatalf("the prompt or the model label is not on screen:\n%s", v)
 	}
 	h.press("esc")
@@ -280,5 +285,22 @@ func TestAModelChosenWhileBrokenIsNotAskedAgain(t *testing.T) {
 	h.run()
 	if h.w.loadErr != nil || h.w.overlay != nil {
 		t.Fatalf("loadErr = %v, overlay = %v: the dialog opened again after the fix", h.w.loadErr, h.w.overlay != nil)
+	}
+}
+
+// A choice that cannot be read leaves the model in use as it was.
+func TestABadModelChoiceKeepsTheModelInUse(t *testing.T) {
+	h := modelWs(t, twoTypeModel, Options{})
+	h.press("enter")
+	index, model := h.w.sess.Index, h.w.model.label
+	if index == nil {
+		t.Fatal("no model to keep")
+	}
+	h.w.useModel(modelChoice{kind: modelFile, path: filepath.Join(t.TempDir(), "nope.fga")})
+	if h.w.sess.Index != index || h.w.model.label != model {
+		t.Fatalf("model = %q, want %q kept", h.w.model.label, model)
+	}
+	if got := h.toastText(); !strings.Contains(got, flat("Could not read the model")) || !strings.Contains(got, flat("still checking against "+model)) {
+		t.Fatalf("toast = %q", got)
 	}
 }

@@ -43,6 +43,8 @@ func TestVariablesAddEditDelete(t *testing.T) {
 		t.Fatalf("the list does not show the variable:\n%s", plain(h.view(60, 12)))
 	}
 	h.press("d")
+	topAs[*confirmDelete](t, h)
+	h.press("y")
 	if n := len(h.s.Doc.Rules[0].Variables); n != 0 {
 		t.Fatalf("variables = %d after delete", n)
 	}
@@ -58,7 +60,7 @@ func TestAFilteredVariableDeleteRemovesTheRowShown(t *testing.T) {
 	), nil, openVars)
 	h.press("/")
 	h.typeText("conn")
-	h.press("enter", "d")
+	h.press("enter", "d", "y")
 	if got := varNames(h.s.Doc); got != "org,user" {
 		t.Fatalf("variables = %s, want conn deleted", got)
 	}
@@ -88,7 +90,7 @@ func TestAVariableNameIsValidatedInline(t *testing.T) {
 	h := newHarness(t, varsDoc(mapping.Variable{}), nil, func(s *Session) component { return newVarForm(s, Focus{}, 0) })
 	h.typeText("1org")
 	h.press("tab")
-	if !strings.Contains(plain(h.view(72, 12)), "must be letters, digits and _, not starting with a digit") {
+	if !strings.Contains(plain(h.view(72, 12)), "can't start with a digit") {
 		t.Fatalf("no inline error for a bad name:\n%s", plain(h.view(72, 12)))
 	}
 }

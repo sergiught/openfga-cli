@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/openfga/mapper/language"
 	"gopkg.in/yaml.v3"
@@ -50,6 +51,16 @@ func (f *File) Render(doc *Document) ([]byte, bool, error) {
 		return nil, false, fmt.Errorf("%s: could not keep the file's layout; %w", f.Path, ErrLayout)
 	}
 	return f.withEndings(out), changed, nil
+}
+
+// Relays reports whether writing the file again, with nothing edited, would
+// already change its layout.
+func (f *File) Relays() bool {
+	if !f.Editable {
+		return false
+	}
+	out, err := encode(f.root)
+	return err == nil && !bytes.Equal(f.withEndings(out), f.disk)
 }
 
 // withEndings gives out the file's own line endings and BOM.
@@ -143,6 +154,12 @@ func (f *File) save(doc *Document, force, reformat bool) (bool, error) {
 	mode := os.FileMode(0o644)
 	if st, err := os.Stat(target); err == nil { //nolint:gosec // a link's target, as the user wrote it
 		mode = st.Mode().Perm()
+		// The rename would replace a file the user may not write.
+		w, err := os.OpenFile(target, os.O_WRONLY, 0) //nolint:gosec // as above
+		if err != nil {
+			return false, err
+		}
+		_ = w.Close()
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil { //nolint:gosec // a link's target, as the user wrote it
 		return false, err
@@ -223,7 +240,7 @@ func mergeNode(orig, upd *yaml.Node) *yaml.Node {
 	}
 	switch upd.Kind {
 	case yaml.ScalarNode:
-		if sameScalar(orig, upd) {
+		if sameScalar(orig, upd) || textLikeNumber(orig, upd) {
 			return orig
 		}
 		copyComments(orig, upd)
@@ -368,6 +385,13 @@ func sameScalar(orig, upd *yaml.Node) bool {
 	}
 	var a, b any
 	return orig.Decode(&a) == nil && upd.Decode(&b) == nil && reflect.DeepEqual(a, b)
+}
+
+// textLikeNumber reports a bare 1e21, which mapper reads as text and yaml.v3
+// as a number: the file's own spelling stays.
+func textLikeNumber(orig, upd *yaml.Node) bool {
+	return orig.Style == 0 && upd.Tag == "!!str" && orig.Value == upd.Value &&
+		orig.ShortTag() == "!!float" && strings.ContainsAny(orig.Value, "eE") && !strings.Contains(orig.Value, ".")
 }
 
 // reorderVariables gives each rule's `variables` the order of the updated

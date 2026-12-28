@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // wrapLine is the whole answer to the complaint that started this: a tuple's
@@ -201,7 +202,7 @@ func TestHighlightingLeavesThePayloadAlone(t *testing.T) {
 	if got := plain(rows); got != src {
 		t.Fatalf("highlighting changed the payload:\ngot  %q\nwant %q", got, src)
 	}
-	if !strings.Contains(rows, style.Key.Render(`"type"`)) {
+	if !strings.Contains(rows, viz.Fg(style.Keyword, `"type"`)) {
 		t.Fatal("the field names are not picked out from their values")
 	}
 }

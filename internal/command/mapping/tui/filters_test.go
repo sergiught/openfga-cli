@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // filtersDoc is one rule with the member-added sample and fs as its filters.
@@ -60,11 +60,18 @@ func TestFilterRoundTripsThroughTheDocument(t *testing.T) {
 	}
 }
 
+// addFilter adds a filter with something typed in it, so that it is kept.
+func addFilter(h *harness) {
+	h.press("a")
+	h.typeText("x")
+	h.press("esc")
+}
+
 // A new filter starts as whichever action the rule can support: a patch on a
 // rule that writes tuples, a delete on one that writes none.
 func TestANewFilterTakesTheActionTheRuleCanSupport(t *testing.T) {
 	h := newHarness(t, filtersDoc(true), nil, openFilters)
-	h.press("a", "esc")
+	h.press("a")
 	if got := h.s.Doc.Rules[0].Filters[0].Action; got != "" {
 		t.Fatalf("action = %q on a rule that writes tuples, want a patch", got)
 	}
@@ -72,7 +79,7 @@ func TestANewFilterTakesTheActionTheRuleCanSupport(t *testing.T) {
 
 func TestANewFilterOnARuleThatWritesNothingIsADelete(t *testing.T) {
 	h := newHarness(t, filtersDoc(false), nil, openFilters)
-	h.press("a", "esc")
+	h.press("a")
 	if got := h.s.Doc.Rules[0].Filters[0].Action; got != "delete" {
 		t.Fatalf("action = %q on a rule with no tuples, want delete: a patch there "+
 			"has an empty desired state and fails every event", got)
@@ -83,7 +90,7 @@ func TestANewFilterOnARuleThatWritesNothingIsADelete(t *testing.T) {
 // forgot rather than the action the filter has.
 func TestTheFilterListNamesThePatchDefault(t *testing.T) {
 	h := newHarness(t, filtersDoc(true), nil, openFilters)
-	h.press("a", "esc")
+	addFilter(h)
 	if out := plain(h.view(72, 12)); !strings.Contains(out, "patch") {
 		t.Fatalf("the filter list does not say what an unset action does:\n%s", out)
 	}
@@ -91,18 +98,19 @@ func TestTheFilterListNamesThePatchDefault(t *testing.T) {
 
 func TestTheFilterListSaysHowMuchOfTheCapIsSpent(t *testing.T) {
 	h := newHarness(t, filtersDoc(false), nil, openFilters)
-	sub := func() string { _, s := topAs[*filterList](t, h).heading(); return s }
+	count := func() string { return topAs[*filterList](t, h).count() }
 	// Nothing spent yet, and the empty state already has a sentence to say.
-	if strings.Contains(sub(), "of 3 used") {
-		t.Fatalf("an empty filter list carries a budget: %q", sub())
+	if strings.Contains(count(), "of 3 used") {
+		t.Fatalf("an empty filter list carries a budget: %q", count())
 	}
-	h.press("a", "esc")
-	if !strings.Contains(sub(), "1 of 3 used") {
-		t.Fatalf("subtitle = %q, want a filter count", sub())
+	addFilter(h)
+	if !strings.Contains(count(), "1 of 3 used") {
+		t.Fatalf("count = %q, want a filter count", count())
 	}
-	h.press("a", "esc", "a", "esc")
-	if !strings.Contains(sub(), "3 of 3 used") {
-		t.Fatalf("subtitle = %q, want a full count", sub())
+	addFilter(h)
+	addFilter(h)
+	if !strings.Contains(count(), "3 of 3 used") {
+		t.Fatalf("count = %q, want a full count", count())
 	}
 }
 
@@ -115,7 +123,7 @@ func TestAFilteredFilterDeleteRemovesTheRowShown(t *testing.T) {
 	), nil, openFilters)
 	h.press("/")
 	h.typeText("connection")
-	h.press("enter", "d")
+	h.press("enter", "d", "y")
 	var objects []string
 	for _, f := range h.s.Doc.Rules[0].Filters {
 		objects = append(objects, f.Object)
@@ -145,7 +153,7 @@ func TestAFilterObjectIsValidatedInline(t *testing.T) {
 	h.press("tab", "tab")
 	h.typeText("organization")
 	h.press("tab")
-	if !strings.Contains(plain(h.view(72, 20)), "needs a type prefix like organization: before the id") {
+	if !strings.Contains(plain(h.view(72, 20)), "needs a type like organization:") {
 		t.Fatalf("no inline error for an object without a type:\n%s", plain(h.view(72, 20)))
 	}
 }

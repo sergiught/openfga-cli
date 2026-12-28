@@ -545,3 +545,43 @@ func TestResolveNoticesCompleteEnvGrantIsQuiet(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigSidebarRoundTrip(t *testing.T) {
+	for _, mode := range []string{"open", "closed", ""} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		c, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Sidebar = mode
+		if err := c.Save(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.SidebarMode() != mode {
+			t.Errorf("SidebarMode() = %q, want %q", got.SidebarMode(), mode)
+		}
+	}
+}
+
+func TestConfigSidebarUnknownOrAbsent(t *testing.T) {
+	for name, body := range map[string]string{
+		"absent":  "version = 1\n",
+		"unknown": "version = 1\nsidebar = \"sideways\"\n",
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadFrom(path)
+		if err != nil || c.LoadErr() != nil {
+			t.Fatalf("%s: LoadFrom() = %v, %v", name, err, c.LoadErr())
+		}
+		if got := c.SidebarMode(); got != "" {
+			t.Errorf("%s: SidebarMode() = %q, want empty", name, got)
+		}
+	}
+}

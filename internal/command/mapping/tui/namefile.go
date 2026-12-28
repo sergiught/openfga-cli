@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,7 +11,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 )
 
 // nameFile asks what to call a new mapping file. It closes with the absolute
@@ -30,14 +31,24 @@ func newNameFile(s *Session, dir string) *nameFile {
 	c := &nameFile{s: s, dir: dir}
 	f := field.New("File name", mapping.DefaultFile).WithValidate(func(v string) error {
 		p := c.resolve(v)
+		if ext := strings.ToLower(filepath.Ext(p)); ext != ".yaml" && ext != ".yml" {
+			return errors.New("name must end in .yaml or .yml")
+		}
 		// Lstat, so a dangling symlink also counts: saving through it would
 		// write somewhere the user did not name.
 		if _, err := os.Lstat(p); err == nil {
-			return fmt.Errorf("%s already exists", style.SanitizeTerminal(p))
+			// The name as typed, not the absolute path: the error row cuts from the
+			// right, and the path's tail is the file name the user needs to see.
+			typed := strings.TrimSpace(v)
+			if typed == "" {
+				typed = mapping.DefaultFile
+			}
+			return fmt.Errorf("already exists: %s", style.SanitizeTerminal(typed))
 		}
 		return nil
 	})
 	c.form = field.NewForm(f)
+	c.form.SetName("f")
 	c.form.SetValues([]string{mapping.DefaultFile})
 	return c
 }
@@ -68,6 +79,8 @@ func (c *nameFile) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, cmd
 }
 
+func (c *nameFile) shownForm() *field.Form { return c.form }
+
 func (c *nameFile) View(width, height int) string {
 	c.form.SetWidth(width)
 	return c.form.View()
@@ -76,7 +89,7 @@ func (c *nameFile) View(width, height int) string {
 func (c *nameFile) Keys() []string { return []string{"↵ create", "esc back"} }
 
 func (c *nameFile) heading() (string, string) {
-	return "Name the file", "Nothing is written until you save."
+	return "Name the file", "Nothing is written until you save"
 }
 
 func (c *nameFile) typing() bool { return true }

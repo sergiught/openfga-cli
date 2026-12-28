@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -38,8 +39,12 @@ func (h *wsHarness) rename(i int, name string) {
 	h.cmds = append(h.cmds, h.w.changed())
 }
 
-// toastText is what the toasts say, with the box's padding and wrapping gone.
-func (h *wsHarness) toastText() string { return flat(plain(h.w.toasts.View())) }
+// toastText is the toast's words with its accent bar (and any border) taken
+// off, so a message the toast wrapped reads as one run.
+func (h *wsHarness) toastText() string {
+	return flat(strings.NewReplacer("▌", " ", "▎", " ", "╭", " ", "╮", " ", "╰", " ", "╯", " ", "─", " ", "│", " ").
+		Replace(plain(h.w.toasts.View())))
+}
 
 func flat(s string) string { return strings.Join(strings.Fields(s), "") }
 
@@ -49,7 +54,7 @@ func TestTheSaveToastShowsTheFileFromTheWorkingFolder(t *testing.T) {
 	h.w.opts.Dir = filepath.Dir(h.w.path)
 	h.rename(0, "renamed")
 	h.press("ctrl+s")
-	if got := h.toastText(); !strings.Contains(got, flat("saved mapping.yaml (2 rules, 1 test)")) {
+	if got := h.toastText(); !strings.Contains(got, flat("Saved mapping.yaml (2 rules, 1 test)")) {
 		t.Fatalf("toast = %q", got)
 	}
 }
@@ -64,7 +69,7 @@ func TestSaveWritesKeepsCommentsAndToasts(t *testing.T) {
 			t.Fatalf("the saved file lacks %q:\n%s", want, got)
 		}
 	}
-	if want := flat("saved " + h.w.path + " (2 rules, 1 test)"); !strings.Contains(h.toastText(), want) {
+	if want := flat("mapping.yaml (2 rules, 1 test)"); !strings.Contains(h.toastText(), want) {
 		t.Fatalf("toast = %q, want it to contain %q", h.toastText(), want)
 	}
 	h.settleDebounce()
@@ -72,7 +77,7 @@ func TestSaveWritesKeepsCommentsAndToasts(t *testing.T) {
 		t.Fatal("still unsaved after the save")
 	}
 	h.press("ctrl+s")
-	if !strings.Contains(h.toastText(), flat("nothing to save")) {
+	if !strings.Contains(h.toastText(), flat("Nothing to save")) {
 		t.Fatalf("a second save toasted %q, want nothing to save", h.toastText())
 	}
 }
@@ -97,8 +102,13 @@ func TestSaveRefusesAFileChangedOnDisk(t *testing.T) {
 	if h.w.overlay == nil || !h.w.dirty {
 		t.Fatalf("overlay = %v, dirty = %v; want the dialog and the edits kept", h.w.overlay != nil, h.w.dirty)
 	}
-	v := strings.Join(strings.Fields(h.view()), " ")
-	for _, want := range []string{"changed on disk since it was opened", "r reload · o save over it · esc cancel"} {
+	// The dialog's own rows, between its sides: the sentence wraps.
+	var box []string
+	for _, m := range regexp.MustCompile(`│([^│\n]*)│`).FindAllStringSubmatch(h.view(), -1) {
+		box = append(box, m[1])
+	}
+	v := strings.Join(strings.Fields(strings.Join(box, " ")), " ")
+	for _, want := range []string{"changed on disk since it was opened", "Reload Save over it ❯ Cancel"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the dialog lacks %q:\n%s", want, h.view())
 		}
@@ -117,7 +127,7 @@ func TestReloadAsksBeforeDiscarding(t *testing.T) {
 	h.rename(0, "mine")
 	writeFile(t, h.w.path, strings.Replace(twoRules, "member-added", "theirs", 1))
 	h.press("ctrl+s", "r")
-	if !strings.Contains(h.view(), "Discard your unsaved edits") {
+	if !strings.Contains(h.view(), "Reload the file from disk?") {
 		t.Fatalf("no confirmation:\n%s", h.view())
 	}
 	h.press("enter")
@@ -129,7 +139,7 @@ func TestReloadAsksBeforeDiscarding(t *testing.T) {
 		t.Fatalf("name = %q, dirty = %v, overlay = %v; want the disk's rule, clean", h.w.doc.Rules[0].Name, h.w.dirty, h.w.overlay != nil)
 	}
 	h.press("ctrl+s")
-	if !strings.Contains(h.toastText(), flat("nothing to save")) {
+	if !strings.Contains(h.toastText(), flat("Nothing to save")) {
 		t.Fatalf("after a reload a save toasted %q; the file should be current", h.toastText())
 	}
 }
@@ -166,7 +176,7 @@ func TestSaveOverAsksThenWrites(t *testing.T) {
 	outside := strings.Replace(twoRules, "member-added", "theirs", 1)
 	writeFile(t, h.w.path, outside)
 	h.press("ctrl+s", "o")
-	if !strings.Contains(h.view(), "Replace the file on disk") {
+	if !strings.Contains(h.view(), "Save over the file on disk?") {
 		t.Fatalf("no confirmation:\n%s", h.view())
 	}
 	h.press("enter")
@@ -179,7 +189,7 @@ func TestSaveOverAsksThenWrites(t *testing.T) {
 		t.Fatalf("dirty = %v, file:\n%s", h.w.dirty, got)
 	}
 	h.press("ctrl+s")
-	if !strings.Contains(h.toastText(), flat("nothing to save")) {
+	if !strings.Contains(h.toastText(), flat("Nothing to save")) {
 		t.Fatalf("a save after saving over toasted %q", h.toastText())
 	}
 }
@@ -316,7 +326,7 @@ func TestSaveInReadOnlyIsRefused(t *testing.T) {
 	}
 	h := newWsHarness(t, o, Options{})
 	h.press("ctrl+s")
-	if want := "this file is read-only: uses YAML anchors or aliases; edit it by hand"; !strings.Contains(h.toastText(), flat(want)) {
+	if want := "This file is read-only: uses YAML anchors or aliases; edit it by hand"; !strings.Contains(h.toastText(), flat(want)) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 	if readFile(t, path) != src {
@@ -327,7 +337,7 @@ func TestSaveInReadOnlyIsRefused(t *testing.T) {
 func TestQuitPromptSaveThenQuits(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if !h.quit || !strings.Contains(readFile(t, h.w.path), "name: mine") {
 		t.Fatalf("quit = %v, or the edit was not saved", h.quit)
@@ -338,7 +348,7 @@ func TestQuitPromptSaveConflictStays(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
 	writeFile(t, h.w.path, "version: \"1\"\nrules: []\n")
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if h.quit || h.w.overlay == nil {
 		t.Fatalf("quit = %v, overlay = %v; want the conflict dialog and no quit", h.quit, h.w.overlay != nil)
@@ -446,7 +456,7 @@ func TestSavedTestsDoNotDependOnTheFocusedRule(t *testing.T) {
 		t.Fatalf("Check with the cursor on rule 1 = %v, on rule 2 = %v", h.w.findings, onSecond)
 	}
 	h.press("ctrl+s")
-	if !strings.Contains(h.toastText(), flat("nothing to save")) || readFile(t, h.w.path) != saved {
+	if !strings.Contains(h.toastText(), flat("Nothing to save")) || readFile(t, h.w.path) != saved {
 		t.Fatalf("with the cursor on rule 1 the save wrote something else: toast %q", h.toastText())
 	}
 }
@@ -459,17 +469,18 @@ func TestCtrlSInAFormSavesAndTheFormKeepsTakingKeys(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("top is %T, want the trigger form", h.topOf(paneRules))
 	}
+	h.press("shift+tab") // to Rule name
 	h.typeText("x")
 	h.press("ctrl+s")
-	if got := readFile(t, h.w.path); !strings.Contains(got, "name: xmember-added") {
+	if got := readFile(t, h.w.path); !strings.Contains(got, "name: member-addedx") {
 		t.Fatalf("ctrl+s in the form did not save the edit:\n%s", got)
 	}
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("after the save the top is %T, want the trigger form", h.topOf(paneRules))
 	}
 	h.typeText("y")
-	if got := h.w.doc.Rules[0].Name; got != "xymember-added" {
-		t.Fatalf("typing after the save reached the name as %q, want xymember-added", got)
+	if got := h.w.doc.Rules[0].Name; got != "member-addedxy" {
+		t.Fatalf("typing after the save reached the name as %q, want member-addedxy", got)
 	}
 }
 
@@ -507,7 +518,7 @@ func TestALayoutLosingSaveAsks(t *testing.T) {
 	h.press("ctrl+s")
 	v := plain(h.view())
 	// The box wraps the question across lines, so look for its parts.
-	for _, want := range []string{"Save reformatted", "Could not keep the file's layout (the saved file would", "differ from the edit). Save it reformatted? Comments", "and key order are lost."} {
+	for _, want := range []string{"Save it reformatted?", "The file's layout could not be kept (the saved file", "would differ from the edit). Its comments and key", "order are lost."} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("no %q:\n%s", want, v)
 		}
@@ -525,7 +536,7 @@ func TestALayoutLosingSaveAsks(t *testing.T) {
 	if !strings.Contains(got, "name: mine") || strings.Contains(got, "# Org membership sync.") || h.w.dirty {
 		t.Fatalf("dirty = %v, file:\n%s", h.w.dirty, got)
 	}
-	if !strings.Contains(h.toastText(), flat("saved "+h.w.path)) {
+	if !strings.Contains(h.toastText(), flat("mapping.yaml (2 rules, 1 test)")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -535,7 +546,7 @@ func TestALayoutLosingSaveFromTheQuitPromptQuitsAfterYes(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
 	failLayout(t)
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if h.quit || !strings.Contains(plain(h.view()), "Save reformatted") {
 		t.Fatalf("quit = %v, no confirm", h.quit)
@@ -567,7 +578,7 @@ func TestAJumpAsksBeforeDroppingANewRule(t *testing.T) {
 	forkWithInput(t, h)
 	depth := h.w.stacks[paneRules].Depth()
 	h.cmds = append(h.cmds, h.w.jump(Jump{Rule: 1, Section: "tuple"}))
-	if h.w.overlay == nil || !strings.Contains(h.view(), "Drop the rule you were adding?") {
+	if h.w.overlay == nil || !strings.Contains(h.view(), "Drop the new rule?") {
 		t.Fatalf("no question:\n%s", h.view())
 	}
 	for _, k := range []string{"n", "esc", "enter"} {
@@ -618,7 +629,7 @@ func TestAJumpAsksBeforeDroppingAnExistingRulesPaste(t *testing.T) {
 	depth := h.w.stacks[paneRules].Depth()
 	h.cmds = append(h.cmds, h.w.jump(Jump{Rule: 1, Section: "tuple"}))
 	view := plain(h.view())
-	if h.w.overlay == nil || !strings.Contains(view, "Discard the pasted text?") || strings.Contains(view, "Drop the rule") {
+	if h.w.overlay == nil || !strings.Contains(view, "Discard the pasted text?") || strings.Contains(view, "Drop the new rule?") {
 		t.Fatalf("no paste question:\n%s", view)
 	}
 	h.press("n")
@@ -653,7 +664,7 @@ func TestQuitAsksBeforeDroppingANewRule(t *testing.T) {
 	for _, k := range []string{"n", "esc"} {
 		h.press("ctrl+c")
 		h.run()
-		if h.quit || h.w.overlay == nil || !strings.Contains(plain(h.view()), "Drop the rule you were adding?") {
+		if h.quit || h.w.overlay == nil || !strings.Contains(plain(h.view()), "Drop the new rule?") {
 			t.Fatalf("quit = %v, no question:\n%s", h.quit, h.view())
 		}
 		h.press(k)
@@ -690,7 +701,7 @@ func TestQuitAsksAboutAPasteOnAnyPaneThenAboutTheEdits(t *testing.T) {
 	}
 	h.press("y")
 	h.run()
-	if h.quit || !strings.Contains(plain(h.view()), "Unsaved edits") {
+	if h.quit || !strings.Contains(plain(h.view()), "Save before you quit?") {
 		t.Fatalf("quit = %v, no save question:\n%s", h.quit, h.view())
 	}
 	h.press("d")

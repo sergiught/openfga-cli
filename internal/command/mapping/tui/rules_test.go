@@ -1,10 +1,14 @@
 package tui
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 )
@@ -37,7 +41,7 @@ func TestRulesHubListsRulesWithStatus(t *testing.T) {
 	}}}
 	h := newHarness(t, d, nil, openHub)
 	v := plain(h.view(72, 12))
-	if !strings.Contains(v, "member-added") || !strings.Contains(v, "2 tuples") {
+	if !strings.Contains(v, "Tuples") || !regexp.MustCompile(`member-added +2 `).MatchString(v) {
 		t.Fatalf("the hub does not list the rule with its count:\n%s", v)
 	}
 }
@@ -128,7 +132,7 @@ func TestTheHubsFocusIsTheHighlightedRule(t *testing.T) {
 
 func TestTheHubAsksItsHostForWhatItCannotDo(t *testing.T) {
 	for key, want := range map[string]RulesRequest{
-		"a": RequestAdd, "m": RequestModel, "s": RequestSave, "esc": RequestQuit, "q": RequestQuit,
+		"a": RequestAdd, "m": RequestModel, "esc": RequestQuit,
 	} {
 		h := newHarness(t, freshRule(), nil, openHub)
 		h.press(key)
@@ -177,11 +181,11 @@ func TestAModelWarningIsNeitherAPassNorAnError(t *testing.T) {
 }
 
 // A4/A5: a sample that makes no test is a fault on the list, not only in the
-// save dialog. Lint passes this rule: the object's missing type is only
-// visible once the sample is evaluated.
+// save dialog. Lint passes this rule: what the template makes of the object,
+// with no type, is only visible once the sample is evaluated.
 func TestARuleWhoseSampleMakesNoTestIsMarked(t *testing.T) {
 	d := sampleDoc(memberAddedEvent())
-	d.Rules[0].Tuples = []mapping.Tuple{{User: "user:1", Relation: "member", Object: "acme"}}
+	d.Rules[0].Tuples = []mapping.Tuple{{User: "user:1", Relation: "member", Object: `{{ "acme" }}`}}
 	if len(mapping.Blocking(mapping.Lint(d, nil))) != 0 {
 		t.Fatal("this rule is supposed to pass lint")
 	}
@@ -253,5 +257,31 @@ func TestRuleTuplesCountsEveryKind(t *testing.T) {
 		if got := ruleTuples(c.rule); got != c.want {
 			t.Errorf("%s: ruleTuples = %d, want %d", c.name, got, c.want)
 		}
+	}
+}
+
+// From tableFrom columns a list is a table under a header row; narrower, a row
+// is two lines.
+func TestListsAreTablesOnlyWithTheRoom(t *testing.T) {
+	d := testsDoc()
+	for _, tc := range []struct {
+		name, header, row, detail string
+		open                      func(*Session) component
+	}{
+		{"rules", `Rule +Tuples +Event`, "member-added", "1 tuple", openHub},
+		{"tests", `Test +Expects`, "member-added", "follows the mapping", openTests},
+		{"tuples", `User +Relation +Object`, "user:", "member", openTuples},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, d, nil, tc.open)
+			assert.Regexp(t, tc.header, plain(h.view(tableFrom, 20)))
+
+			narrow := plain(h.view(tableFrom-1, 20))
+			assert.NotRegexp(t, tc.header, narrow)
+			lines := strings.Split(narrow, "\n")
+			i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, tc.row) })
+			require.True(t, i >= 0 && i+1 < len(lines), narrow)
+			assert.Contains(t, lines[i+1], tc.detail, narrow)
+		})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,22 +14,25 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/openfga/mapper/language"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // What the Apply pane says when it cannot list events, and on unsaved edits.
 const (
-	applyMustLoad = "Apply needs the file to load first. e opens it in your editor."
-	applyNoStore  = "No store is set. Apply writes to the active profile's store: set one with " +
-		"ofga profiles set store_id <id>, or start ofga mappings with --store-id."
-	applyMustSave = "Apply uses the saved file. Save it first with ctrl+s."
-	applyUnsaved  = "Apply uses the saved file, and you have unsaved edits. ctrl+s saves them."
+	applyMustLoad  = "Apply needs the file to load first. e opens it in your editor."
+	applyKeepStore = "ofga profiles set store_id <id> keeps one for later."
+	applyNoStore   = "No store is set. " + applyKeepStore
+	applyMustSave  = "Apply uses the saved file. Save it first with ctrl+s."
+	applyUnsaved   = "Apply uses the saved file, and you have unsaved edits. ctrl+s saves them."
 
 	applyChangedOnDisk = "the file changed on disk: ctrl+s reloads it or saves over it"
 	applyRunning       = "events are being applied: wait, or ctrl+c stops them"
-	applyLocksFile     = "the file cannot change while events are applied: wait, or ctrl+c stops them"
+	applyLocksFile     = "the file can't change while events are applied: wait, or ctrl+c stops them"
 )
 
 // planMaxAge is how old a plan may be when a asks for it. An older one is
@@ -41,7 +45,9 @@ type (
 	planDoneMsg struct {
 		gen  int
 		plan *mapping.Plan
-		err  error
+		read bool // making it read the store
+		// readErr is why a read of the store failed, when one did.
+		readErr, err error
 	}
 	planProgressMsg struct{ gen, done, total int }
 	applyDoneMsg    struct {
@@ -51,8 +57,9 @@ type (
 	applyProgressMsg struct{ gen, done, total int }
 )
 
-// storeNameMsg is the store's name arriving: "" when it could not be looked up.
-type storeNameMsg struct{ name string }
+// storeNameMsg is the name of store id arriving: "" when it could not be
+// looked up.
+type storeNameMsg struct{ id, name string }
 
 // applyBlocked is why the Apply pane shows only a message, in order of
 // precedence, or "" when it lists events.
@@ -62,13 +69,118 @@ func (w *workspace) applyBlocked() string {
 		return applyMustLoad
 	case w.opts.Apply == nil && w.opts.ApplyErr != "":
 		// The reason quotes the configuration, which can hold anything.
-		return strings.Join(sanitizedLines("The store cannot be used: "+w.opts.ApplyErr), "\n")
+		return strings.Join(sanitizedLines("The store can't be used: "+w.opts.ApplyErr), "\n")
 	case w.opts.Apply == nil:
 		return applyNoStore
 	case w.fresh:
 		return applyMustSave
 	}
 	return ""
+}
+
+// blockedSteps is applySteps for why, applyBlocked's reason, and the button
+// that chooses a store where one can be chosen.
+func (w *workspace) blockedSteps(width int, why string) string {
+	said := style.Subtitle.Render(why)
+	if why == applyNoStore {
+		// The cross by "Store set" has said it already.
+		said = style.Subtitle.Render(applyKeepStore)
+	}
+	var next int
+	var wrong string
+	switch why {
+	case applyMustLoad:
+		next, wrong = 0, "File does not load"
+	case applyMustSave:
+		next, wrong = 2, "Not saved yet"
+	case applyNoStore:
+		next, wrong = 1, "No store chosen"
+	default:
+		next, wrong = 1, "Store not usable"
+	}
+	has := stepState{saved: !w.fresh && !w.dirty, unusable: w.opts.Apply == nil && w.opts.ApplyErr != ""}
+	if w.opts.Apply != nil {
+		has.store = style.SanitizeTerminal(w.storeLabel())
+	}
+	out := applySteps(width, next, wrong, said, has)
+	if !w.canChooseStore() {
+		return out
+	}
+	label := "Choose a store"
+	if w.opts.Apply != nil || w.opts.ApplyErr != "" {
+		label = "Choose another store"
+	}
+	return out + "\n\n" + widget.Button{ID: titleRegion + "s", Label: label, Key: "s", Main: true}.View()
+}
+
+// canChooseStore is whether s offers the stores: not while the file is broken,
+// which Apply waits for anyway, and not under an apply.
+func (w *workspace) canChooseStore() bool {
+	return w.opts.Stores != nil && w.opts.UseStore != nil && w.loadErr == nil && !w.applying
+}
+
+// chooseStore asks for the stores and opens the dialog that waits for them.
+func (w *workspace) chooseStore() tea.Cmd {
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.storesGen++
+	w.busy++
+	gen, list := w.storesGen, w.opts.Stores
+	fetch := func() tea.Msg {
+		stores, err := list(ctx)
+		return storesMsg{gen: gen, stores: stores, err: err}
+	}
+	current := ""
+	if a := w.opts.Apply; a != nil {
+		current = a.StoreID
+	}
+	st := newStack(w.sess, &storeWait{s: w.sess, gen: gen, current: current})
+	opened := w.openOverlay(st, func(result any) tea.Cmd {
+		cancel()
+		if c, ok := result.(storeChoice); ok {
+			return w.useStore(c)
+		}
+		return nil
+	})
+	return tea.Batch(opened, w.spin.Tick, fetch)
+}
+
+// storesArrived hands the list to the dialog waiting for it. With the dialog
+// gone, or another asked for since, it is dropped.
+func (w *workspace) storesArrived(msg storesMsg) tea.Cmd {
+	w.busy--
+	if msg.gen != w.storesGen || w.overlay == nil {
+		return nil
+	}
+	return w.route(overlayPane, msg)
+}
+
+// useStore makes c the store Apply writes to, for this session. What was
+// worked out against the store before goes with it.
+func (w *workspace) useStore(c storeChoice) tea.Cmd {
+	if a := w.opts.Apply; w.applying || a != nil && a.StoreID == c.id {
+		return nil
+	}
+	a, why := w.opts.UseStore(c.id)
+	if a == nil {
+		return w.toast("could not use that store: "+why, true)
+	}
+	if old := w.opts.Apply; old != nil {
+		name := old.StoreID
+		if w.storeName != "" {
+			name = style.SanitizeTerminal(w.storeName + " (" + old.StoreID + ")")
+		}
+		w.apply.leaveStore(old.StoreID, name)
+	}
+	dropped := w.selectionChanged("the store changed")
+	w.opts.Apply, w.opts.ApplyErr = a, ""
+	w.storeName, w.storeAsked = c.name, c.name != ""
+	w.headApply()
+	named := c.name
+	if named == "" {
+		named = c.id
+	}
+	return tea.Batch(dropped, w.applyShown(),
+		w.done("Apply uses store "+named+" for this session"), w.storeChanged(a))
 }
 
 // applyShown is what showing the Apply pane does: the events of the file as it
@@ -81,7 +193,8 @@ func (w *workspace) applyShown() tea.Cmd {
 	}
 	w.storeAsked = true
 	ctx := w.ctx
-	return tea.Batch(synced, func() tea.Msg { return storeNameMsg{name: a.Name(ctx)} })
+	id := a.StoreID
+	return tea.Batch(synced, func() tea.Msg { return storeNameMsg{id: id, name: a.Name(ctx)} })
 }
 
 // syncApply lists the saved file's events in the Apply pane again. A sample
@@ -101,9 +214,23 @@ func (w *workspace) syncApply() tea.Cmd {
 
 // storeNamed takes the store's name for the pane's header.
 func (w *workspace) storeNamed(msg storeNameMsg) tea.Cmd {
+	// Another store may have been chosen while this was looked up.
+	if a := w.opts.Apply; a == nil || msg.id != a.StoreID {
+		return nil
+	}
 	w.storeName = msg.name
-	w.apply.setHeader(w.applyHeader())
+	// A server that did not answer is asked again when the pane is shown next.
+	w.storeAsked = msg.name != ""
+	w.headApply()
 	return nil
+}
+
+// headApply tells the pane which store it is on.
+func (w *workspace) headApply() {
+	w.apply.header, w.apply.store = w.applyHeader(), ""
+	if w.opts.Apply != nil {
+		w.apply.store = style.SanitizeTerminal(w.storeLabel())
+	}
 }
 
 // applyHeader is the store line: "store <name> (<id>) · profile <p>", the id
@@ -150,6 +277,10 @@ func (w *workspace) applyRequested(r applyRequest) tea.Cmd {
 		return w.askApply()
 	case requestResume:
 		return w.startPlan(w.apply.resumeAt, true)
+	case requestRetry:
+		if p := w.apply.lost; p != nil {
+			return w.startPlan(p.from, p.confirm)
+		}
 	}
 	return nil
 }
@@ -212,7 +343,7 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 	w.cancelPlanning()
 	c := w.apply
 	c.setPlan(nil)
-	c.planErr = nil
+	c.clearPlanErr()
 	m, _, err := mapping.CompileSource(w.file.Src)
 	if err != nil {
 		c.planErr = sanitizedLines("the saved file does not compile: " + err.Error())
@@ -221,21 +352,36 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 	events := c.selectedEvents()
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.applyGen++
-	gen, reader := w.applyGen, w.opts.Apply.Reader
+	gen, reader := w.applyGen, &notedReader{TupleReader: w.opts.Apply.Reader}
 	feed := make(chan tea.Msg, 1)
 	w.applyCancel, w.applyFeed = cancel, feed
-	w.pending = &applyPlan{key: w.planKey(), from: from}
+	w.pending = &applyPlan{key: w.planKey(), from: from, confirm: confirm}
 	w.confirmNext = confirm
 	w.busy++
-	c.running = fmt.Sprintf("planning event 1 of %d", len(events)+1-from)
+	c.progress("planning", 0, len(events)+1-from)
 	run := func() tea.Msg {
 		defer close(feed)
 		p, err := mapping.PlanEvents(ctx, m, events, from, reader, func(done, total int) {
 			offer(feed, planProgressMsg{gen: gen, done: done, total: total})
 		})
-		return planDoneMsg{gen: gen, plan: p, err: err}
+		return planDoneMsg{gen: gen, plan: p, read: reader.read, readErr: reader.err, err: err}
 	}
 	return tea.Batch(w.spin.Tick, run, readFeed(feed))
+}
+
+// notedReader notes that a plan read the store, which it does only for what a
+// rule's filter covers, and why a read failed.
+type notedReader struct {
+	mapping.TupleReader
+	read bool
+	err  error
+}
+
+func (r *notedReader) ReadTuples(ctx context.Context, filter language.TupleFilter) ([]language.Tuple, error) {
+	r.read = true
+	tuples, err := r.TupleReader.ReadTuples(ctx, filter)
+	r.err = err
+	return tuples, err
 }
 
 // planProgress moves the planning line on, and waits for the next.
@@ -243,7 +389,7 @@ func (w *workspace) planProgress(msg planProgressMsg) tea.Cmd {
 	if msg.gen != w.applyGen || w.pending == nil {
 		return nil
 	}
-	w.apply.running = fmt.Sprintf("planning event %d of %d", min(msg.done+1, msg.total), msg.total)
+	w.apply.progress("planning", msg.done, msg.total)
 	return readFeed(w.applyFeed)
 }
 
@@ -258,8 +404,16 @@ func (w *workspace) planDone(msg planDoneMsg) tea.Cmd {
 	p, confirm := w.pending, w.confirmNext
 	w.endRun()
 	c := w.apply
-	c.running = ""
+	c.idle()
 	if msg.err != nil {
+		// Only a failed read is asked about: an expression that runs out of
+		// time looks like a server that did.
+		if msg.readErr != nil {
+			if f, ok := serverFailure(msg.readErr); ok {
+				c.setPlanLost(f, p)
+				return nil
+			}
+		}
 		c.planErr = sanitizedLines(msg.err.Error())
 		return nil
 	}
@@ -267,7 +421,7 @@ func (w *workspace) planDone(msg planDoneMsg) tea.Cmd {
 		return w.toast("the plan was dropped: the events or the file changed", false)
 	}
 	// Its age counts from now, so a plan slow to make can still be confirmed.
-	p.plan, p.at = msg.plan, w.now()
+	p.plan, p.read, p.at = msg.plan, msg.read, w.now()
 	c.setPlan(p)
 	switch {
 	case !confirm:
@@ -285,7 +439,7 @@ func (w *workspace) planDone(msg planDoneMsg) tea.Cmd {
 // atApplyRoot is whether the user is at the Apply pane's root with nothing
 // else taking the keys: the only place the question may open by itself.
 func (w *workspace) atApplyRoot() bool {
-	return w.overlay == nil && !w.help && w.focus == shell.FocusPanel && w.active == paneApply &&
+	return w.overlay == nil && !w.help && w.pal == nil && w.focus == shell.FocusPanel && w.active == paneApply &&
 		w.stacks[paneApply].Depth() == 1 && !w.typing()
 }
 
@@ -297,7 +451,7 @@ func (w *workspace) cancelPlanning() bool {
 	}
 	w.endRun()
 	w.applyGen++
-	w.apply.running = ""
+	w.apply.idle()
 	return true
 }
 
@@ -322,7 +476,7 @@ func (w *workspace) dropPlan(why string) tea.Cmd {
 	planning := w.cancelPlanning()
 	had := planning || c.plan != nil
 	c.setPlan(nil)
-	c.planErr = nil
+	c.clearPlanErr()
 	if !had {
 		return nil
 	}
@@ -336,6 +490,7 @@ func (w *workspace) selectionChanged(why string) tea.Cmd {
 		return nil
 	}
 	w.apply.clearResume()
+	w.apply.unsure = 0
 	return w.dropPlan(why)
 }
 
@@ -362,7 +517,7 @@ func (w *workspace) readyToApply(p *applyPlan) (cmd tea.Cmd, ok bool) {
 	return nil, true
 }
 
-// askApply is a: the question, worded like the CLI's prompt, on the plan on
+// askApply is a: the question, in the words of the CLI's prompt, on the plan on
 // screen. Only y applies it.
 func (w *workspace) askApply() tea.Cmd {
 	p := w.apply.plan
@@ -375,7 +530,8 @@ func (w *workspace) askApply() tea.Cmd {
 	a := w.opts.Apply
 	q := mapping.ApplyQuestion(p.plan.Writes, p.plan.Deletes, style.SanitizeTerminal(w.storeName),
 		style.SanitizeTerminal(a.StoreID))
-	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Apply", q, "apply")), func(result any) tea.Cmd {
+	what := strings.TrimSuffix(strings.TrimPrefix(q, "Apply "), "?") + "."
+	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Apply this plan?", what, "apply")), func(result any) tea.Cmd {
 		if result != true {
 			return nil
 		}
@@ -396,8 +552,9 @@ func (w *workspace) startApply(p *applyPlan) tea.Cmd {
 	w.busy++
 	c := w.apply
 	c.clearResume()
-	c.planErr = nil
-	c.applying, c.running = true, fmt.Sprintf("applying event 1 of %d", len(plan.Events))
+	c.clearPlanErr()
+	c.applying = true
+	c.progress("applying", 0, len(plan.Events))
 	// A stop cancels ctx, which Execute checks before each request. The
 	// request in flight runs on the workspace's context instead, so it
 	// finishes rather than being cut off halfway.
@@ -417,7 +574,7 @@ func (w *workspace) applyProgress(msg applyProgressMsg) tea.Cmd {
 	if msg.gen != w.applyGen || !w.applying {
 		return nil
 	}
-	w.apply.running = fmt.Sprintf("applying event %d of %d", min(msg.done+1, msg.total), msg.total)
+	w.apply.progress("applying", msg.done, msg.total)
 	return readFeed(w.applyFeed)
 }
 
@@ -431,15 +588,46 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	w.endRun()
 	c := w.apply
 	p := c.plan
-	c.applying, c.running = false, ""
+	c.applying = false
+	c.idle()
 	c.setPlan(nil)
-	if msg.err == nil {
-		c.outcome = "✓"
-		return w.toast(mapping.SentLine(p.plan, w.storeLabel()), false)
+	if slices.ContainsFunc(p.plan.Events[:msg.applied], func(ep mapping.EventPlan) bool { return ep.Index == c.unsure }) {
+		c.unsure = 0
 	}
-	c.outcome = "✗"
+	// An older record of the store holds until something is written to it.
+	if wrote(p.plan, msg.applied, msg.err) {
+		c.forgetRuns(w.opts.Apply.StoreID)
+	}
+	if msg.err == nil {
+		c.outcome = icons.I().Check
+		// The plan stays under its outcome, so that the write is seen.
+		c.setReport(sanitizedLines(fmt.Sprintf("%s Written: %s, %s to %s.", icons.I().Check,
+			mapping.Plural(p.plan.Writes, "write"), mapping.Plural(p.plan.Deletes, "delete"), w.storeLabel())), 0, nil)
+		c.sent = p.plan
+		return w.done(mapping.SentLine(p.plan, w.storeLabel()))
+	}
+	c.outcome = icons.I().Cross
+	if f, ok := serverFailure(msg.err); ok {
+		c.setLost(f, p.plan, msg.applied)
+		return nil
+	}
 	c.setReport(w.applyReport(p.plan, msg.applied, msg.err))
 	return nil
+}
+
+// wrote is whether an apply of p that got applied events through may have
+// changed the store. A run that went through counts, changes or none.
+func wrote(p *mapping.Plan, applied int, err error) bool {
+	if err == nil {
+		return true
+	}
+	for _, ep := range p.Events[:applied] {
+		if len(ep.Changes) > 0 {
+			return true
+		}
+	}
+	// One that goes out in several requests may be partly written.
+	return !p.Events[applied].Atomic
 }
 
 // stopApply is ctrl+c or q while applying: Execute returns before its next
@@ -473,8 +661,18 @@ func (w *workspace) applyReport(p *mapping.Plan, applied int, err error) (report
 			report = append(report, a.Hints(err)...)
 		}
 	}
+	// An earlier try may have got through, whatever stopped this one.
+	if w.apply.unsure != 0 {
+		report[0] = strings.TrimPrefix(report[0], "no events applied; ")
+	}
+	if w.apply.unsure == failed {
+		report = append(report, mayBeApplied(failed))
+	}
 	file := w.apply.eventsFile()
 	how = []string{a.Resume(w.path, file, failed)}
+	if strings.Contains(how[0], "--model-id "+ModelIDPlaceholder) {
+		how = append(how, "put the store's latest model ID for "+ModelIDPlaceholder+", which this lists:", a.ListModels)
+	}
 	if file == "" {
 		how = append(how, "put the selected events in a file first")
 	}
@@ -490,12 +688,13 @@ func (w *workspace) storeLabel() string {
 	return w.opts.Apply.StoreID
 }
 
-// sanitizedLines is lines split at their newlines, each made safe to draw.
+// sanitizedLines is lines split at their newlines, each made safe to draw and
+// with the secrets in any address an error quotes hidden.
 func sanitizedLines(lines ...string) []string {
 	var out []string
 	for _, l := range lines {
 		for _, part := range strings.Split(l, "\n") {
-			out = append(out, style.SanitizeTerminal(part))
+			out = append(out, style.SanitizeTerminal(apilog.RedactText(part)))
 		}
 	}
 	return out

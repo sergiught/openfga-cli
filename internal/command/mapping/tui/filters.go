@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -8,8 +9,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // maxFilters caps tuple filters per rule, mirroring mapper's own limit:
@@ -45,10 +46,14 @@ type filterList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added *mapping.TupleFilter // as it was when the form over the list opened on a new one
 }
 
 func newFilterList(s *Session, at Focus) *filterList {
 	c := &filterList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
+	c.list.SetName("filters")
 	c.sync()
 	return c
 }
@@ -68,7 +73,9 @@ func (c *filterList) sync() {
 		if object == "" {
 			object = "*"
 		}
+		part := func(s string) string { return style.SanitizeTerminal(cmp.Or(s, "*")) }
 		items = append(items, uilist.Item{
+			Cells:     []string{part(f.User), part(f.Relation), part(f.Object), filterAction(f)},
 			TitleText: style.SanitizeTerminal(object),
 			DescText:  style.SanitizeTerminal(line + "  " + filterAction(f)),
 			Filter:    line,
@@ -76,12 +83,21 @@ func (c *filterList) sync() {
 			Index:     i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{
+		{Title: "User", Weight: 1},
+		{Title: "Relation", Weight: 1, Tint: style.Muted, Lit: style.TupleRelation},
+		{Title: "Object", Weight: 1, Tint: style.TupleObject, Bold: true},
+		{Title: "Action", Tint: style.Faintc},
+	}, items, 40)
 }
 
 func (c *filterList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if r := c.s.rule(c.at.Rule); c.added != nil && r != nil {
+			dropUntouched(c.s, &r.Filters, *c.added)
+		}
+		c.added, c.s.fresh = nil, nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -92,9 +108,7 @@ func (c *filterList) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2
-		return cmd
+		return c.list.Update(k)
 	}
 	r := c.s.rule(c.at.Rule)
 	if r == nil {
@@ -119,9 +133,16 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		if !r.WritesTuples() {
 			action = "delete"
 		}
-		r.Filters = append(r.Filters, mapping.TupleFilter{Action: action})
+		c.added = &mapping.TupleFilter{Action: action}
+		r.Filters = append(r.Filters, *c.added)
 		c.sync()
 		c.s.post(docChangedMsg{})
+		startFresh(c.s, Focus{Rule: c.at.Rule}, "tuple_filters", "Type the object type whose tuples this filter picks, such as document:", func() []mapping.TupleFilter {
+			if r := c.s.rule(c.at.Rule); r != nil {
+				return r.Filters
+			}
+			return nil
+		}, len(r.Filters)-1)
 		c.open(len(r.Filters) - 1)
 		return nil
 	case "enter":
@@ -131,12 +152,18 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && it.Index < len(r.Filters) {
-			r.Filters = append(r.Filters[:it.Index], r.Filters[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			f := r.Filters[it.Index]
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "filter", at: c.at, index: it.Index,
+				tuple: &mapping.Tuple{User: cmp.Or(f.User, "*"), Relation: cmp.Or(f.Relation, "*"), Object: cmp.Or(f.Object, "*")},
+				drop:  func() func() { return dropAt(&r.Filters, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -149,25 +176,34 @@ func (c *filterList) open(i int) {
 	}
 }
 
+func (c *filterList) shownList() *uilist.List { return c.list }
+
 func (c *filterList) View(width, height int) string {
-	c.list.SetSize(width, height)
-	return listOrEmpty(c.list, c.s.ReadOnly, "No tuple filters yet.", "a", "add one")
+	sizeTable(c.list, width, height)
+	return listOrEmpty(c.list, width, height, c.s.ReadOnly, "No tuple filters yet.",
+		"A tuple filter picks existing tuples to delete or keep in step.", "a", "add one")
 }
 
 func (c *filterList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"↵ edit", "a add", "d delete", "esc back", "? help"})
 }
 
-// heading counts the filters against the cap. Three per rule is mapper's
-// limit and nothing else on screen says so; the count appears once a filter
-// exists, because on an empty list it is a budget for something the user has
-// not started spending, and the empty state already has a sentence to say.
 func (c *filterList) heading() (string, string) {
-	sub := "Reconcile what this rule writes, or delete outright."
+	return "Tuple filters", "Reconcile what this rule writes, or delete outright"
+}
+
+// count counts the filters against the cap. Three per rule is mapper's limit
+// and nothing else on screen says so; the count appears once a filter exists,
+// because on an empty list it is a budget for something the user has not
+// started spending, and the empty state already has a sentence to say.
+func (c *filterList) count() string {
 	if r := c.s.rule(c.at.Rule); r != nil && len(r.Filters) > 0 {
-		sub = fmt.Sprintf("%d of %d used. %s", len(r.Filters), maxFilters, sub)
+		return fmt.Sprintf("%d of %d used", len(r.Filters), maxFilters)
 	}
-	return "Tuple filters", sub
+	return ""
 }
 
 func (c *filterList) help() (string, string) {
@@ -178,10 +214,10 @@ func (c *filterList) help() (string, string) {
 		"writes the rule's tuples that are new, and deletes the matches the rule's tuples leave " +
 		"out. Re-writing the whole list makes the removals happen by themselves.\n\n" +
 		"delete removes every match and needs no tuples, which suits a rule that only cleans up. " +
-		"A patch there would fail the event: mapper reads an empty list as a mistake, not as " +
+		"A patch there would fail the event: an empty list counts as a mistake, not as " +
 		"\"delete everything\".\n\n" +
 		"Key a filter on the object to reach everything on it, or on the user to reach what the " +
-		"event cannot name, such as every organization a deleted user belonged to:\n\n" +
+		"event can't name, such as every organization a deleted user belonged to:\n\n" +
 		"  object: organization:{{ input.data.object.id }}\n" +
 		"  action: delete\n\n" +
 		"  user:   user:{{ fga_escape(input.data.object.user_id) }}\n" +
@@ -193,6 +229,10 @@ func (c *filterList) help() (string, string) {
 
 func (c *filterList) focus() Focus    { return c.at }
 func (c *filterList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *filterList) filterView(w int) string { return c.list.FilterView(w) }
+
+func (c *filterList) filterApplied() bool { return c.list.FilterApplied() }
 
 // filterActions are the action select's choices. patch is mapper's default, so
 // it also stands for an unset action (see keepDefault).
@@ -226,6 +266,7 @@ func newFilterForm(s *Session, at Focus, i int) *filterForm {
 	}
 	f := r.Filters[i]
 	c := &filterForm{s: s, at: at, idx: i, form: buildFilterForm()}
+	c.form.SetName("f")
 	c.form.Reset() // clears values, so it must come first
 	c.form.SetValues([]string{f.User, f.Relation, f.Object, f.Action})
 	return c
@@ -257,22 +298,21 @@ func (c *filterForm) key(k tea.KeyPressMsg) tea.Cmd {
 		c.s.post(doneMsg{})
 		return nil
 	case "ctrl+p":
-		p, why := newPathPicker(c.s, c.at)
-		if p == nil {
-			c.s.post(toastMsg{text: why, err: true})
-			return nil
+		if openPathPicker(c.s, c.at) {
+			c.pathField = c.form.FocusedIndex()
 		}
-		c.pathField = c.form.FocusedIndex()
-		c.s.post(openMsg{c: p})
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *filterForm) formChanged() tea.Cmd {
 	c.commit()
 	if c.form.Completed() {
 		c.s.post(doneMsg{})
-		return nil
 	}
-	return cmd
+	return nil
 }
 
 func (c *filterForm) commit() {
@@ -294,6 +334,8 @@ func (c *filterForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *filterForm) shownForm() *field.Form { return c.form }
+
 func (c *filterForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -303,7 +345,7 @@ func (c *filterForm) View(width, height int) string {
 func (c *filterForm) Keys() []string { return []string{"tab next", "ctrl+p insert path", "esc done"} }
 
 func (c *filterForm) heading() (string, string) {
-	return "Tuple filter", "Blank user or relation matches anything; object needs a type."
+	return "Tuple filter", "Blank user or relation matches anything; object needs a type"
 }
 
 func (c *filterForm) typing() bool { return true }

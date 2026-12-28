@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/agentmode"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
+	"github.com/sergiught/openfga-cli/internal/command/mapping/tui"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
@@ -166,6 +167,24 @@ func TestWorkspaceOptionsCarryTheStore(t *testing.T) {
 	}
 }
 
+func TestModelIDFlagIsAModelNamedByFlag(t *testing.T) {
+	configtest.Isolate(t)
+	cfg := config.New()
+	cfg.Set("default", config.Profile{APIURL: "http://localhost:8080", StoreID: applyStoreID})
+	c := New(cli.New(log.New(io.Discard), cfg, "test"))
+	cmd := &cobra.Command{}
+	cmd.Flags().String("model-id", "", "")
+	if c.workspaceOptions(cmd, nil).ModelByFlag {
+		t.Fatal("no flag was given")
+	}
+	if err := cmd.Flags().Set("model-id", "01ARZ3NDEKTSV4RRFFQ69G5FAV"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.workspaceOptions(cmd, nil).ModelByFlag {
+		t.Fatal("--model-id was not seen")
+	}
+}
+
 func TestWorkspaceOptionsWithoutAStoreHaveNoApply(t *testing.T) {
 	configtest.Isolate(t)
 	opts := New(cli.New(log.New(io.Discard), config.New(), "test")).workspaceOptions(&cobra.Command{}, nil)
@@ -212,5 +231,45 @@ func TestTheWorkspaceRefusesInAgentMode(t *testing.T) {
 	_, err := run(t, c)
 	if err == nil || clierr.Code(err) != clierr.CodeUsage || !strings.Contains(err.Error(), "agent mode is on") {
 		t.Fatalf("code=%d err=%v", clierr.Code(err), err)
+	}
+}
+
+// A store chosen in the editor is used for the session: it is named by the
+// command to resume with, and neither the config nor the command keeps it.
+func TestAChosenStoreIsForTheSessionOnly(t *testing.T) {
+	configtest.Isolate(t)
+	const chosen = "01BX5ZZKBKACTAV9WEVGEMMVRZ"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/stores" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"stores":[{"id":"` + chosen + `","name":"staging"}]}`))
+	}))
+	defer srv.Close()
+	cfg := config.New()
+	cfg.Set("default", config.Profile{APIURL: srv.URL})
+	c := New(cli.New(log.New(io.Discard), cfg, "test"))
+	opts := c.workspaceOptions(&cobra.Command{}, nil)
+	if opts.Apply != nil {
+		t.Fatalf("Apply = %+v with no store set", opts.Apply)
+	}
+	stores, err := opts.Stores(t.Context())
+	if err != nil || len(stores) != 1 || stores[0] != (tui.Store{ID: chosen, Name: "staging"}) {
+		t.Fatalf("stores = %v, %v", stores, err)
+	}
+	got, why := opts.UseStore(chosen)
+	if got == nil || got.StoreID != chosen {
+		t.Fatalf("UseStore = %+v, %s", got, why)
+	}
+	if line := got.Resume("m.yaml", "", 2); !strings.HasSuffix(line, "--from-event 2 --store-id "+chosen) {
+		t.Errorf("resume = %q", line)
+	}
+	if c.cli.Overrides.StoreID != "" || cfg.Profiles["default"].StoreID != "" {
+		t.Error("the choice was kept")
+	}
+	if got, why := opts.UseStore("nonsense"); got != nil || why == "" {
+		t.Errorf("a bad ID made a target: %+v", got)
 	}
 }

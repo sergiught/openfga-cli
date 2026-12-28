@@ -231,7 +231,7 @@ var lifecycleWarnings = map[string]string{
 		"remove them. Use one key everywhere.\n\n" +
 		"If identities becomes empty the rule is skipped: a filter with nothing to keep fails the event.",
 
-	"user.deleted": "mapper allows three filters per rule, so a user's membership-holder, role, plan and group tuples stay. " +
+	"user.deleted": "A rule may have only three filters, so a user's membership-holder, role, plan and group tuples stay. " +
 		"These grant nothing alone (admin needs member, and the user's member tuples are gone; can_export needs can_edit). Groups may " +
 		"key members by email rather than user_id (see group.member.added). To remove plans, and groups " +
 		"if yours use the user_id, add a second rule with the same when and filters on \"plan:\" and " +
@@ -244,14 +244,14 @@ var lifecycleWarnings = map[string]string{
 
 	"group.deleted": "Tuples that give the group access elsewhere stay: a document shared with " +
 		"group:…#member, or a group nested in another group (no Auth0 event writes those, but the model " +
-		"allows them). mapper allows one more filter, for one of them.",
+		"allows them). A rule has room for one more filter, for one of them.",
 
 	"group.member.added": "member.id is the id the group knows the member by, often an email (as in this " +
 		"sample) rather than the auth0|… user_id the other recipes use. Then one person has two ids in " +
 		"your store; map both to one.",
 
 	"connection.deleted": "Two kinds of tuple stay. Group members written as connection:con_…#identity " +
-		"would need a fourth filter, and mapper allows three. Identity tuples from user.updated use the " +
+		"would need a fourth filter, and a rule may have three. Identity tuples from user.updated use the " +
 		"connection's name, not its id, so no filter here matches them.",
 
 	"connection.updated": "If the list becomes empty the rule is skipped, so the last application's " +

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -11,9 +12,11 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // longReason is a read-only reason long enough to wrap in the banner.
@@ -31,9 +34,8 @@ func layoutModes(t *testing.T) map[string]*wsHarness {
 	}
 }
 
-// assertFrame checks a frame fills its terminal exactly. The sidebar lists every
-// pane; below its width the nav strip shows the active one alone.
-func assertFrame(t *testing.T, label string, view string, width, height int, panes []string) {
+// assertFrame checks a frame fills its terminal exactly.
+func assertFrame(t *testing.T, label string, view string, width, height int) {
 	t.Helper()
 	if got := lipgloss.Height(view); got != height {
 		t.Errorf("%s: height = %d, want %d\n%s", label, got, height, plain(view))
@@ -44,18 +46,36 @@ func assertFrame(t *testing.T, label string, view string, width, height int, pan
 			t.Errorf("%s: line %d is %d cells, want at most %d: %q", label, i, got, width, line)
 		}
 	}
-	if !strings.Contains(lines[len(lines)-1], "help") && !strings.Contains(lines[len(lines)-1], "close") &&
-		!strings.Contains(lines[len(lines)-1], "select") {
+	if !strings.Contains(lines[len(lines)-1], "help") && !strings.Contains(lines[len(lines)-1], "more") && !strings.Contains(lines[len(lines)-1], "close") &&
+		!strings.Contains(lines[len(lines)-1], "select") && !strings.Contains(lines[len(lines)-1], "esc") {
 		t.Errorf("%s: no key hints in the status bar:\n%s", label, plain(view))
 	}
-	for _, name := range panes {
-		if !strings.Contains(plain(view), name) {
-			t.Errorf("%s: no %s in the sidebar or nav strip:\n%s", label, name, plain(view))
+}
+
+// assertPanesReachable fails unless the sidebar or the rail drawn offers every
+// pane to a press, and the screen names the active one, or each of them beside
+// the open sidebar.
+func assertPanesReachable(t *testing.T, label string, h *wsHarness) {
+	t.Helper()
+	view := h.view()
+	names := []string{paneNames[h.w.active]}
+	if h.w.sh.SidebarShown() == shell.SidebarOpen {
+		names = paneNames[:]
+	}
+	for _, name := range names {
+		if !strings.Contains(view, name) {
+			t.Errorf("%s: no %s on screen:\n%s", label, name, view)
+		}
+	}
+	for p := range int(paneCount) {
+		if _, ok := h.w.sh.Regions().Find(fmt.Sprintf("nav:%d", p)); !ok {
+			t.Errorf("%s: no way to %s:\n%s", label, paneNames[p], h.view())
 		}
 	}
 }
 
 func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 16}} {
 		for mode := range layoutModes(t) {
 			for _, p := range []string{"1", "2", "3"} {
@@ -70,11 +90,11 @@ func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
 						h.press("?")
 					}
 					label := fmt.Sprintf("%dx%d %s pane %s overlay %s", size[0], size[1], mode, p, overlay)
-					panes := paneNames[:]
-					if size[0] < 80 {
-						panes = []string{paneNames[h.w.active]}
+					assertFrame(t, label, h.w.View(), size[0], size[1])
+					// A dialog covers what is under it.
+					if overlay == "none" {
+						assertPanesReachable(t, label, h)
 					}
-					assertFrame(t, label, h.w.View(), size[0], size[1], panes)
 				}
 			}
 		}
@@ -82,6 +102,7 @@ func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
 }
 
 func TestTheMainPaneNeverClipsSilently(t *testing.T) {
+	t.Parallel()
 	var src strings.Builder
 	src.WriteString("version: \"1\"\nrules:\n")
 	for i := 1; i <= 60; i++ {
@@ -119,7 +140,7 @@ func TestWorkspaceFrameCannotBeDrivenByTheFile(t *testing.T) {
 	h := newWsHarness(t, o, Options{})
 	h.run()
 	h.w.findings = []mapping.Finding{{Rule: 0, Message: "bad\x1b]0;pwned\x07 \u009b31m \u202e finding"}}
-	h.w.check.set(h.w.findings, "", "", nil)
+	h.w.check.set(h.w.findings, "", "", nil, nil, 0)
 	// What each pane shows of the hostile text once it is sanitized.
 	for p, shown := range map[string]string{"1": "r31m", "2": "finding", "3": "t"} {
 		h.press(p)
@@ -142,12 +163,12 @@ func TestTooSmall(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	for _, size := range [][2]int{{59, 24}, {80, 15}, {20, 5}} {
 		h.resize(size[0], size[1])
-		if v := h.view(); !strings.Contains(v, "terminal too small") {
+		if v := h.view(); !strings.Contains(v, "Terminal too small") {
 			t.Fatalf("%dx%d: %s", size[0], size[1], v)
 		}
 	}
 	h.resize(60, 16)
-	if v := h.view(); strings.Contains(v, "terminal too small") {
+	if v := h.view(); strings.Contains(v, "Terminal too small") {
 		t.Fatalf("60x16 is the minimum and must draw:\n%s", v)
 	}
 }
@@ -197,19 +218,22 @@ func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 	}
 }
 
-// assertKeysWhole checks every hint the workspace offers is on screen, whole,
-// and that "? help" survived.
+// assertKeysWhole checks the footer's exit hint and "? help" are on screen,
+// whole. Actions drop whole from the right when the row is tight (the status
+// text and these two outrank them), so they are not required.
 func assertKeysWhole(t *testing.T, label string, h *wsHarness) {
 	t.Helper()
-	keys := h.w.keys()
+	_, keys := shell.SplitKeys(h.w.keys())
 	line := lastLine(h.w.View())
 	for _, k := range keys {
-		if !strings.Contains(line, k) {
+		// A row that had to hide actions says "? more" where it would say "? help".
+		if !strings.Contains(line, k) && (k != "? help" || !strings.Contains(line, "? more")) {
 			t.Errorf("%s: hint %q is not whole in the status bar %q (keys %q)", label, k, line, keys)
 		}
 	}
-	// While a field or an overlay has the keys, "? help" is not on offer.
-	if !h.w.typing() && h.w.overlay == nil && !strings.Contains(line, "? help") {
+	// While a field or an overlay has the keys, "? help" is not on offer. When
+	// the row had to hide hints it reads "? more" instead.
+	if !h.w.typing() && h.w.overlay == nil && !strings.Contains(line, "? help") && !strings.Contains(line, "? more") {
 		t.Errorf("%s: no \"? help\" in %q", label, line)
 	}
 }
@@ -220,6 +244,7 @@ func TestPasteBehindTheHelpIsDropped(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("top is %T", h.topOf(paneRules))
 	}
+	h.press("shift+tab") // to Rule name
 	before := h.w.doc.Rules[0].Name
 	h.w.help = true
 	h.send(tea.PasteMsg{Content: "pasted"})
@@ -234,12 +259,28 @@ func TestPasteBehindTheHelpIsDropped(t *testing.T) {
 }
 
 func TestHelpHintIsWholeAtMinimumWidth(t *testing.T) {
-	h := loadedWs(t, twoRules)
-	h.resize(60, 16)
-	h.press("?")
-	v := h.view()
-	if strings.Contains(v, "c…") || !strings.Contains(v, "esc close") {
-		t.Fatalf("the help hint is cut:\n%s", v)
+	// The status row's room is the width less the model chip, up to 14 cells of
+	// it, so a short label and a long one leave different room.
+	for _, label := range []string{"no model", "store model 01ARZ3NDEKTSV4RRFFQ69G5FAV (3 types)"} {
+		h := loadedWs(t, twoRules)
+		h.resize(60, 16)
+		h.w.model.label = label
+		h.press("?")
+		keys := h.w.keys()
+		want := [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}, {"esc close"}}
+		ok := false
+		for _, w := range want {
+			ok = ok || slices.Equal(keys, w)
+		}
+		if !ok {
+			t.Fatalf("%q: the status hints are %q, want a whole close hint", label, keys)
+		}
+		line := lastLine(h.w.View())
+		for _, k := range keys {
+			if !strings.Contains(line, k) {
+				t.Errorf("%q: hint %q is not whole in the status row %q", label, k, line)
+			}
+		}
 	}
 }
 
@@ -250,7 +291,7 @@ func TestTheWorkspaceFollowsTheIconRung(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	icons.Apply(icons.ModeUnicode)
 	ic := icons.I()
-	glyphs := []string{ic.Tuple, ic.Query, ic.Assert, ic.Change}
+	glyphs := []string{ic.Tuple, ic.Query, ic.Change}
 	v := h.view()
 	for _, g := range glyphs {
 		if !strings.Contains(v, g) {
@@ -281,8 +322,9 @@ func TestTheFrameHoldsThePreview(t *testing.T) {
 				h.press("ctrl+t")
 			}
 			label := fmt.Sprintf("%dx%d payload %v", size[0], size[1], payload)
-			assertFrame(t, label, h.w.View(), size[0], size[1], paneNames[:])
-			if !strings.Contains(h.view(), "preview") {
+			assertFrame(t, label, h.w.View(), size[0], size[1])
+			assertPanesReachable(t, label, h)
+			if !strings.Contains(h.view(), "Preview") {
 				t.Errorf("%s: the evaluation was clipped away:\n%s", label, h.view())
 			}
 		}
@@ -370,7 +412,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 		if mode == "load-error" {
 			reached(h, applyMustLoad) // a file that does not load comes first
 		} else {
-			reached(h, applyNoStore)
+			reached(h, applyKeepStore)
 		}
 		return h, release
 	case "store unusable":
@@ -382,7 +424,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 			"it must be a ULID, like 01ARZ3NDEKTSV4RRFFQ69G5FAV"})
 		h.resize(width, height)
 		h.press("4")
-		reached(h, "The store cannot be used: store ID \"my-store\"")
+		reached(h, "The store can't be used: store ID \"my-store\"")
 		return h, release
 	case "must load":
 		h = brokenWs(t)
@@ -498,6 +540,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 }
 
 func TestApplyFramesHoldAtEverySize(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{60, 16}, {80, 24}, {120, 40}} {
 		for _, st := range applyStates {
 			for _, mode := range st.modes {
@@ -505,10 +548,6 @@ func TestApplyFramesHoldAtEverySize(t *testing.T) {
 				h, release := applyStateWs(t, mode, st.name, size[0], size[1])
 				if h.w.active != paneApply {
 					t.Errorf("%s: active pane is %d", label, h.w.active)
-				}
-				panes := paneNames[:]
-				if size[0] < 80 {
-					panes = []string{paneNames[paneApply]}
 				}
 				if h.w.overlay != nil {
 					// A question has its own keys: no help hint, no sidebar rule.
@@ -522,7 +561,8 @@ func TestApplyFramesHoldAtEverySize(t *testing.T) {
 						}
 					}
 				} else {
-					assertFrame(t, label, h.w.View(), size[0], size[1], panes)
+					assertFrame(t, label, h.w.View(), size[0], size[1])
+					assertPanesReachable(t, label, h)
 				}
 				assertKeysWhole(t, label, h)
 				// The text under the list is the point of these states: it
@@ -611,4 +651,85 @@ func TestApplyRowsCannotDriveTheTerminal(t *testing.T) {
 		t.Fatalf("fixture: no planning error: %s", e.applyBody())
 	}
 	check("planning error", e.w.View(), "RAWERR")
+}
+
+// The file and the model are pills on the top bar, row 0, even at the minimum
+// width with a long path and a long model label; neither is cut mid-word, and
+// the short minimum height drops the blank row rather than the body.
+func TestTopBarShowsTheFileAndModelPillsAtMinimumSize(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.w.path = "/home/someone/projects/a-very-long-directory-name/mappings/auth0-organizations.yaml"
+	h.w.model.label = "01KSE09DXMSJPS056SA89RX3GA-long-model-label"
+	for _, size := range [][2]int{{60, 16}, {60, 30}, {120, 40}} {
+		h.resize(size[0], size[1])
+		rows := strings.Split(ansi.Strip(h.view()), "\n")
+		if len(rows) != size[1] {
+			t.Fatalf("%dx%d: frame is %d rows", size[0], size[1], len(rows))
+		}
+		bar := rows[0]
+		if lipgloss.Width(bar) != size[0] {
+			t.Errorf("%dx%d: top bar is %d wide: %q", size[0], size[1], lipgloss.Width(bar), bar)
+		}
+		if !strings.Contains(bar, "auth0-organizations.yaml") {
+			t.Errorf("%dx%d: top bar lost the file name: %q", size[0], size[1], bar)
+		}
+		if !strings.Contains(bar, "…") && size[0] == 60 {
+			t.Errorf("%dx%d: the long model label must be cut with an ellipsis: %q", size[0], size[1], bar)
+		}
+		// No second hint row and no blank one: the actions live in the footer.
+		if strings.Contains(rows[2], "panes") {
+			t.Errorf("%dx%d: a hint row under the rule: %q", size[0], size[1], rows[2])
+		}
+		if strings.TrimSpace(rows[2]) == "" {
+			t.Errorf("%dx%d: a blank row under the rule", size[0], size[1])
+		}
+	}
+}
+
+// The workspace's own keys live in the footer now, not on a row under the rule.
+func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.resize(130, 40)
+	h.press("1")
+	h.rename(0, "mine") // so there is something to save
+	rows := strings.Split(plain(h.view()), "\n")
+	foot := rows[len(rows)-1]
+	for _, want := range []string{"↵ open", "d delete", "ctrl+s save"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer %q lacks %q", foot, want)
+		}
+	}
+	// Adding is the heading's button.
+	if strings.Contains(foot, "a add") {
+		t.Errorf("footer %q says what the Add button says", foot)
+	}
+	// Help is "? more" when the row had to hide actions.
+	if !strings.Contains(foot, "? help") && !strings.Contains(foot, "? more") {
+		t.Errorf("footer %q lacks the help key", foot)
+	}
+	if !strings.Contains(rows[2], "Rules") {
+		t.Errorf("the heading should follow the rule, got %q", rows[2])
+	}
+}
+
+// Glyphs off: the keys the help and the dialogs print are folded to ASCII where
+// the body is built, since the shell no longer folds a dialog's body.
+func TestMappingHelpAndDialogsFoldChromeWithGlyphsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	h := loadedWs(t, twoRules)
+	dw, dh := h.w.sh.DialogSize()
+	check := func(name, body string) {
+		t.Helper()
+		if i := strings.IndexAny(body, "↑↓←→↵⏎●▸▾▏›"); i >= 0 {
+			t.Errorf("%s keeps a chrome glyph %q:\n%s", name, body[i:i+3], body)
+		}
+	}
+	h.w.helpOff = 0
+	check("help", plain(h.w.helpBody(dw, dh)))
+	h.w.openOverlay(newStack(h.w.sess, newConfirm(h.w.sess, "Discard", "Discard the text?", "discard")), nil)
+	check("confirm", h.view())
+	h.w.overlay = nil
+	h.w.help = true
+	check("help over a component", plain(h.w.helpBody(dw, dh)))
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/configtest"
@@ -90,8 +91,8 @@ func TestStartListsSections(t *testing.T) {
 	h.send(tea.WindowSizeMsg{Width: 120, Height: 40})
 
 	v := h.view()
-	order := []string{"RECENT", "recent.yaml · 2 rules", "FOUND HERE", "found.yaml · 3 rules",
-		"sub/deep.yaml · 0 rules", "NEW", "New from Auth0 events", "New blank mapping"}
+	order := []string{"RECENT", "recent.yaml  2 rules", "FOUND HERE", "found.yaml  3 rules",
+		"sub/deep.yaml  0 rules", "NEW", "New from Auth0 events", "New blank mapping"}
 	at := 0
 	for _, want := range order {
 		i := strings.Index(v[at:], want)
@@ -142,10 +143,11 @@ func TestRecentRowKeepsTheNameAndCount(t *testing.T) {
 		mapped bool
 		want   string
 	}{
-		{0, true, "/var/folders/n6/T/proj/m.yaml · 2 rules"},
-		{80, true, "/var/folders/n6/T/proj/m.yaml · 2 rules"},
-		{24, true, "…/proj/m.yaml · 2 rules"},
-		{5, true, "…/m.yaml · 2 rules"},
+		{0, true, "/var/folders/n6/T/proj/m.yaml  2 rules"},
+		{80, true, "/var/folders/n6/T/proj/m.yaml  2 rules"},
+		{24, true, "…/T/proj/m.yaml  2 rules"},
+		{23, true, "…/proj/m.yaml  2 rules"},
+		{5, true, "…/m.yaml  2 rules"},
 		{14, false, "…/proj/m.yaml"},
 	} {
 		if got := recentRow(shown, 2, tc.mapped, tc.w); got != filepath.FromSlash(tc.want) {
@@ -169,12 +171,33 @@ func TestStartFitsALongRecentPath(t *testing.T) {
 	h.s = newStartScreen(context.Background(), Options{Dir: h.dir, RecentFile: h.rec})
 	for _, w := range []int{120, 90} {
 		h.send(tea.WindowSizeMsg{Width: w, Height: 40})
-		if v := h.view(); !strings.Contains(v, "┃ …") || !strings.Contains(v, string(filepath.Separator)+"deep.yaml · 2 rules") {
+		if v := h.view(); !strings.Contains(v, "▎ …") || !strings.Contains(v, string(filepath.Separator)+"deep.yaml  2 rules") {
 			t.Fatalf("at width %d the row lost its name or count:\n%s", w, v)
 		}
 		if !strings.Contains(h.selected(), "deep.yaml") {
 			t.Fatalf("at width %d the cursor is on %q", w, h.selected())
 		}
+	}
+}
+
+// The filter's field stands in the heading: a press on it types in it.
+func TestStartFilterFieldTakesAPress(t *testing.T) {
+	h := newStartHarness(t, map[string]string{"alpha.yaml": miniMapping, "beta.yaml": miniMapping})
+	h.send(tea.WindowSizeMsg{Width: 100, Height: 30})
+	h.view()
+	r, ok := h.s.sh.Regions().Find("key:/")
+	if !ok {
+		t.Fatalf("no filter field:\n%s", h.view())
+	}
+	h.send(leftClick(r.X+r.W/2, r.Y+r.H/2))
+	if !h.s.st.FilterTyping() {
+		t.Fatalf("the press did not start the filter:\n%s", h.view())
+	}
+	for _, k := range "beta" {
+		h.press(string(k))
+	}
+	if v := h.view(); !strings.Contains(v, "beta.yaml") || strings.Contains(v, "alpha.yaml") {
+		t.Fatalf("the list did not narrow:\n%s", v)
 	}
 }
 
@@ -219,7 +242,7 @@ func TestStartMissingFileIsAToastAndLeavesRecent(t *testing.T) {
 		t.Fatal("a missing file opened")
 	}
 	v := h.view()
-	if !strings.Contains(v, "b.yaml is gone") || strings.Contains(v, "b.yaml ·") {
+	if !strings.Contains(v, "b.yaml is gone") || strings.Contains(v, "b.yaml  ") {
 		t.Fatalf("want a toast and no b.yaml row:\n%s", v)
 	}
 	// Named as its row was: a temporary folder's path wraps the toast.
@@ -284,7 +307,7 @@ func TestStartEscInTheForkEmptiesTheDocument(t *testing.T) {
 	h.press("/")
 	h.typeText("user.created")
 	h.press("enter", "enter")
-	h.press("esc", "esc") // recipe back to the pick, then out of the fork
+	h.press("esc", "esc", "esc") // recipe back to the pick, its filter, then out of the fork
 	c := h.s.st.items[0].(*start)
 	if h.s.st.Depth() != 1 || h.s.quit || h.s.chosen != nil || len(c.s.Doc.Rules) != 0 {
 		t.Fatalf("depth = %d, quit = %v, rules = %d", h.s.st.Depth(), h.s.quit, len(c.s.Doc.Rules))
@@ -293,7 +316,8 @@ func TestStartEscInTheForkEmptiesTheDocument(t *testing.T) {
 	h.choose("New from Auth0 events")
 	h.press("enter", "/")
 	h.typeText("user.created")
-	h.press("enter", "enter", "enter", "esc")
+	// esc on the name goes back one step, to the preview (TestNameFileEscReturnsToPreview).
+	h.press("enter", "enter", "enter", "esc", "esc", "esc", "esc")
 	if h.s.st.Depth() != 1 || len(c.s.Doc.Rules) != 0 {
 		t.Fatalf("depth = %d, rules = %d", h.s.st.Depth(), len(c.s.Doc.Rules))
 	}
@@ -355,7 +379,7 @@ func TestStartRowsCannotDriveTheTerminal(t *testing.T) {
 func TestStartHonoursTheMinimumSize(t *testing.T) {
 	h := newStartHarness(t, nil)
 	h.send(tea.WindowSizeMsg{Width: 50, Height: 10})
-	if !strings.Contains(h.view(), "terminal too small") {
+	if !strings.Contains(h.view(), "Terminal too small") {
 		t.Fatal("no size notice")
 	}
 	h.send(tea.WindowSizeMsg{Width: 60, Height: 16})
@@ -473,5 +497,103 @@ func TestAppKeepsStartToastsForTheWorkspace(t *testing.T) {
 	a.Update(wsKey("enter"))
 	if !a.ws.toasts.Active() {
 		t.Fatal("the start screen's toast was dropped with it")
+	}
+}
+
+func TestStartFooterListsItsKeys(t *testing.T) {
+	h := newStartHarness(t, nil)
+	keys := strings.Join(h.s.st.Keys(), "|")
+	for _, want := range []string{"↑↓ move", "↵ open", "o browse", "/ filter", "q quit"} {
+		if !strings.Contains(keys, want) {
+			t.Errorf("footer %q lacks %q", keys, want)
+		}
+	}
+}
+
+func TestStartFooterFollowsTheFilter(t *testing.T) {
+	h := newStartHarness(t, nil)
+	normal := strings.Join(h.s.st.Keys(), "|")
+	h.press("/", "n")
+	keys := strings.Join(h.s.st.Keys(), "|")
+	if strings.Contains(keys, "o browse") || strings.Contains(keys, "q quit") ||
+		!strings.Contains(keys, "↵ accept filter") || !strings.Contains(keys, "esc clear filter") {
+		t.Fatalf("filter footer = %q", keys)
+	}
+	h.press("esc")
+	if got := strings.Join(h.s.st.Keys(), "|"); got != normal {
+		t.Fatalf("after esc the footer is %q, want %q", got, normal)
+	}
+}
+
+// With a filter applied the first esc clears it and a second one quits, as in
+// the playground; the footer says which one esc does.
+func TestStartEscClearsAnAppliedFilterBeforeQuitting(t *testing.T) {
+	h := newStartHarness(t, nil)
+	normal := strings.Join(h.s.st.Keys(), "|")
+	h.press("/")
+	h.typeText("Auth0")
+	h.press("enter")
+	keys := strings.Join(h.s.st.Keys(), "|")
+	if !strings.Contains(keys, "esc clear filter") || strings.Contains(keys, "q quit") {
+		t.Fatalf("applied-filter footer = %q", keys)
+	}
+	h.press("esc")
+	if h.s.quit {
+		t.Fatal("esc quit with a filter applied, want it to clear the filter")
+	}
+	if got := strings.Join(h.s.st.Keys(), "|"); got != normal {
+		t.Fatalf("after clearing, footer = %q, want %q", got, normal)
+	}
+	h.press("esc")
+	if !h.s.quit {
+		t.Fatal("a second esc did not quit")
+	}
+}
+
+// The heading over the first row can be reached again once it has scrolled away.
+func TestStartScreenShowsTheTopHeadingAgain(t *testing.T) {
+	files := map[string]string{}
+	for _, c := range "abcdefgh" {
+		files[string(c)+".yaml"] = miniMapping
+	}
+	h := newStartHarness(t, files)
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 16})
+	first := h.selected()
+	top := h.view()
+	h.press("G")
+	h.view()
+	for range 30 {
+		h.press("up")
+		h.view() // the screen is drawn between presses
+	}
+	if h.selected() != first || h.view() != top {
+		t.Fatalf("back on the first row the view differs:\n%s\nwas:\n%s", h.view(), top)
+	}
+}
+
+// The help lists the keys of the step it covers, names its own below, and has a
+// Close button.
+func TestTheStartHelpIsTheStepsOwn(t *testing.T) {
+	for name, open := range map[string]func(*startHarness){
+		"the list":         func(*startHarness) {},
+		"the file browser": func(h *startHarness) { h.press("o") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
+			open(h)
+			keys := h.s.st.Keys()
+			h.press("?")
+			v := h.view()
+			assert.Contains(t, v, helpCloseHint)
+			assert.Contains(t, v, "Close")
+			for _, hint := range keys {
+				_, label := splitHint(hint)
+				assert.Contains(t, v, label)
+			}
+			assert.Contains(t, v, "ctrl+c")
+			assert.NotContains(t, v, "browse for a file")
+			h.click(cellOf(t, v, "Close"))
+			assert.False(t, h.s.help)
+		})
 	}
 }
