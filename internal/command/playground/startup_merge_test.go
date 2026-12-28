@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -159,16 +160,7 @@ func TestEditingConnectsToWhatTheSaveBroughtIn(t *testing.T) {
 	theirs.Set("default", config.Profile{APIURL: srv.URL, Headers: []string{"X-Gate: open"}})
 	save(t, theirs)
 
-	m.recorder = apilog.NewRecorder(apiLogHistory)
-	m.profileEditName, m.profileAuthMethod = "default", config.AuthNone
-	form, _ := m.enterForm(formEditProfile)
-	m = form.(Model)
-	m.form.SetValues(profileFormValues(false, srv.URL, storeA, "", config.Auth{Method: config.AuthNone}))
-	var after tea.Model = m
-	for range 4 {
-		after, _ = after.Update(key("enter"))
-	}
-	m = after.(Model)
+	m = submitEdit(t, m, srv.URL)
 	if m.storeID != storeA {
 		t.Fatalf("the edit was not saved: %q %q", m.formErr, m.status)
 	}
@@ -180,4 +172,71 @@ func TestEditingConnectsToWhatTheSaveBroughtIn(t *testing.T) {
 	if got != "open" {
 		t.Fatalf("sent X-Gate %q", got)
 	}
+}
+
+// submitEdit saves the form that edits the default profile with store A.
+func submitEdit(t *testing.T, m Model, url string) Model {
+	t.Helper()
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	m.profileEditName, m.profileAuthMethod = "default", config.AuthNone
+	form, _ := m.enterForm(formEditProfile)
+	m = form.(Model)
+	m.form.SetValues(profileFormValues(false, url, storeA, "", config.Auth{Method: config.AuthNone}))
+	var after tea.Model = m
+	for range 4 {
+		after, _ = after.Update(key("enter"))
+	}
+	return after.(Model)
+}
+
+// Editing the profile on screen stays on it, also when another program made
+// another profile the active one.
+func TestEditingStaysOnTheProfileOnScreen(t *testing.T) {
+	m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
+	theirs := loadConfig(t, path)
+	theirs.Set("other", config.Profile{APIURL: "https://b.example", StoreID: storeB})
+	theirs.Active = "other"
+	save(t, theirs)
+	m.cli.Config.Icons = "off"
+	save(t, m.cli.Config)
+
+	m = submitEdit(t, m, "https://a.example")
+	if m.profile != "default" || m.activeAPIURL() != "https://a.example" || m.storeID != storeA {
+		t.Fatalf("on %s at %s, store %q (%s)", m.profile, m.activeAPIURL(), m.storeID, m.status)
+	}
+}
+
+// A connection that can't be made from the saved config is said, and the one
+// on screen stays.
+func TestSettingsThatCannotConnectAreSaid(t *testing.T) {
+	broken := []string{"no colon"}
+	t.Run("switch", func(t *testing.T) {
+		m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
+		m.cli.Config.Set("other", config.Profile{APIURL: "https://b.example"})
+		save(t, m.cli.Config)
+		theirs := loadConfig(t, path)
+		theirs.Set("other", config.Profile{APIURL: "https://b.example", Headers: broken})
+		save(t, theirs)
+		live := m.client
+
+		m.switchProfile("other")
+		if m.profile != "default" || m.client != live || !strings.Contains(m.status, "can't connect") {
+			t.Fatalf("on %s: %q", m.profile, m.status)
+		}
+	})
+	t.Run("edit", func(t *testing.T) {
+		m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
+		theirs := loadConfig(t, path)
+		theirs.Set("default", config.Profile{APIURL: "https://a.example", Headers: broken})
+		save(t, theirs)
+		live := m.client
+
+		m = submitEdit(t, m, "https://a.example")
+		if m.client != live || !strings.Contains(m.status, "can't connect") {
+			t.Fatalf("status %q", m.status)
+		}
+		if p, _ := loadConfig(t, path).Get("default"); p.StoreID != storeA {
+			t.Fatalf("the edit was not saved: store %q", p.StoreID)
+		}
+	})
 }

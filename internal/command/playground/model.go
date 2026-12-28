@@ -1636,7 +1636,7 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	if m.ephemeralProfile != "" {
 		m.cli.Overrides.APIURL = ""
 	}
-	r, cl, err := m.resolvedClient()
+	r, cl, err := m.resolvedClient(name)
 	if err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
@@ -1657,13 +1657,17 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		m.cli.Overrides.APIURL = prevAPIURL
 		return m.configSaveErrCmd(err)
 	}
+	if r, cl, err = m.resolvedAfterSave(merges, r, cl); err != nil {
+		m.cli.Overrides.Profile = prevOverride
+		m.cli.Overrides.APIURL = prevAPIURL
+		return m.cannotConnectCmd(name, err)
+	}
 	// An explicit in-TUI switch is more recent than the process's initial
 	// --profile/OPENFGA_PROFILE selection. Record it as a session override so
 	// Resolve cannot silently reconnect to the old environment-selected
 	// profile while the UI claims the newly selected profile is active.
 	m.cli.Overrides.Profile = name
 	m.profile = name
-	r, cl = m.resolvedAfterSave(merges, r, cl)
 	return m.activateResolved(r, cl, "switched to profile "+name)
 }
 
@@ -1682,8 +1686,11 @@ func (m *Model) switchToEphemeral() tea.Cmd {
 	return m.activateResolved(r, m.ephemeralClient, "switched to "+m.ephemeralProfile)
 }
 
-func (m *Model) resolvedClient() (config.Resolved, *openfga.Client, error) {
-	r, err := m.cli.Resolve()
+func (m *Model) resolvedClient(profile string) (config.Resolved, *openfga.Client, error) {
+	// By name: another program may have made another profile the active one.
+	o := m.cli.Overrides
+	o.Profile = profile
+	r, err := m.cli.Config.Resolve(o)
 	if err != nil {
 		return config.Resolved{}, nil, err
 	}
@@ -1693,13 +1700,18 @@ func (m *Model) resolvedClient() (config.Resolved, *openfga.Client, error) {
 
 // resolvedAfterSave is what to connect to once the config is saved: r and cl,
 // made before it, unless the save took in another program's changes.
-func (m *Model) resolvedAfterSave(merges int, r config.Resolved, cl *openfga.Client) (config.Resolved, *openfga.Client) {
-	if m.cli.Config.Merges() != merges {
-		if fresh, freshClient, err := m.resolvedClient(); err == nil {
-			return fresh, freshClient
-		}
+func (m *Model) resolvedAfterSave(merges int, r config.Resolved, cl *openfga.Client) (config.Resolved, *openfga.Client, error) {
+	if m.cli.Config.Merges() == merges {
+		return r, cl, nil
 	}
-	return r, cl
+	return m.resolvedClient(r.Profile)
+}
+
+// cannotConnectCmd reports a profile that was saved but can't be connected to.
+// The connection on screen stays.
+func (m *Model) cannotConnectCmd(profile string, err error) tea.Cmd {
+	m.status = fmt.Sprintf("profile %s is saved, but can't connect with it: %s", profile, errStr(err))
+	return m.toasts.Push(toast.Error, m.status)
 }
 
 func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status string) tea.Cmd {
