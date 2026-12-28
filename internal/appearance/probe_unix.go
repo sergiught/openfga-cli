@@ -97,8 +97,12 @@ func inForeground(fd int) bool {
 
 // probeFD runs the probe on the terminal descriptor fd. It reports dark
 // without writing anything or changing the terminal mode when this process is
-// not the terminal's foreground job.
+// not the terminal's foreground job, or when Read could not take the replies,
+// which would then reach the app as keys.
 func probeFD(fd int) bool {
+	if fd < 0 || fd >= unix.FD_SETSIZE {
+		return false
+	}
 	if !foregroundCheck(fd) {
 		return false
 	}

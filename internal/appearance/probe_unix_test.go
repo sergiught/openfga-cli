@@ -56,6 +56,20 @@ func TestProbeFDSkipsWhenNotForeground(t *testing.T) {
 	}
 }
 
+// Replies on a descriptor that cannot be read would reach the app as keys, so
+// nothing may be asked there.
+func TestProbeFDAsksNothingItCannotRead(t *testing.T) {
+	old := foregroundCheck
+	defer func() { foregroundCheck = old }()
+	foregroundCheck = func(fd int) bool {
+		t.Errorf("fd %d was used", fd)
+		return false
+	}
+	if probeFD(unix.FD_SETSIZE) {
+		t.Error("probeFD = light, want dark")
+	}
+}
+
 func newPipeConn(t *testing.T) (*ttyConn, *os.File) {
 	t.Helper()
 	r, w, err := os.Pipe()

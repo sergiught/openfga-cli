@@ -117,11 +117,16 @@ func shapes(r rune) []*unicode.RangeTable {
 
 func isTag(r rune) bool { return r >= 0xE0000 && r <= 0xE007F }
 
+// nearby is how many bytes around a character decide whether it is seen. What
+// counts is next to it; reading on would cost the whole text for each one.
+const nearby = 128
+
 // hidden reports whether r cannot be seen between before and after.
 func hidden(r rune, before, after string) bool {
 	if r < 0x80 {
 		return false
 	}
+	before, after = before[max(0, len(before)-nearby):], after[:min(nearby, len(after))]
 	switch {
 	case r == 0x200C || r == 0x200D:
 		return !joins(r, before, after)
@@ -242,13 +247,14 @@ func SanitizeValue(s string) string {
 // joiner typed at the very end is left for the letter that follows it.
 func MarkTyped(before, text, after string) string {
 	var b strings.Builder
+	whole := before + text + after
 	for i, r := range text {
-		// Most text has nothing to judge, and joining the context costs.
 		if !markable(r) {
 			b.WriteRune(r)
 			continue
 		}
-		head, tail := before+text[:i], text[i+utf8.RuneLen(r):]+after
+		at := len(before) + i
+		head, tail := whole[:at], whole[at+utf8.RuneLen(r):]
 		waiting := tail == "" && (r == 0x200C || r == 0x200D) && unicode.In(baseRune(head), joiningScripts...)
 		if !waiting && (r == '\t' || hidden(r, head, tail)) {
 			writeMark(&b, r)

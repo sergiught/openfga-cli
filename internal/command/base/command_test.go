@@ -320,3 +320,23 @@ func TestApplyEnvironmentAppearance(t *testing.T) {
 		}
 	})
 }
+
+// The banner is part of the help, so it follows the flags like the rest of it.
+func TestHelpBannerFollowsTheFlags(t *testing.T) {
+	for _, args := range [][]string{{"--appearance", "light"}, {"--theme", "gruvbox"}} {
+		colorEnv(t)
+		a := cli.New(log.New(io.Discard), config.New(), "test")
+		c := New(a)
+		var out bytes.Buffer
+		c.cmd.SetOut(&out)
+		c.cmd.SetArgs(append(args, "--help"))
+		if err := c.cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if want := style.Gradient("ofga"); !strings.Contains(out.String(), want) {
+			t.Errorf("%v: the banner is not in the chosen colours, want %q in it", args, want)
+		}
+		style.SetLight(false)
+		style.Apply(theme.Default())
+	}
+}

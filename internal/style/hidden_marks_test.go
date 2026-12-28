@@ -2,7 +2,9 @@ package style_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/stretchr/testify/assert"
@@ -53,6 +55,26 @@ func TestEveryUnseenCharacterIsMarkedInAName(t *testing.T) {
 		got := style.SanitizeValue(in)
 		if want := fmt.Sprintf("user:an<U+%04X>ne", r); got != want || style.Unmark(got) != in || style.MarkTyped("", in, "") != want {
 			t.Fatalf("%q is drawn as %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Each character is judged by what is around it, which must not mean reading the
+// whole text again for each.
+func TestALongRunIsCleanedInLinearTime(t *testing.T) {
+	for _, r := range []rune{0x200E, 0x034F, 0x200D, 0xFE0F, 0xE0061} {
+		in := strings.Repeat(string(r), 20_000)
+		for name, clean := range map[string]func(string) string{
+			"SanitizeTerminal":        style.SanitizeTerminal,
+			"SanitizeTerminalKeepSGR": style.SanitizeTerminalKeepSGR,
+			"MarkTyped":               func(s string) string { return style.MarkTyped("", s, "") },
+		} {
+			start := time.Now()
+			clean(in)
+			// Well under a second. Reading it all each time took 9 seconds for U+200E.
+			if d := time.Since(start); d > 5*time.Second {
+				t.Errorf("%s of 20,000 %U took %v", name, r, d)
+			}
 		}
 	}
 }
