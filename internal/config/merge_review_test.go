@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
 // The file only says that a token is in the keyring, so a token replaced there
@@ -117,5 +119,35 @@ func TestAReloadCountsOnlyANewFile(t *testing.T) {
 		if err := theirs.Save(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A save that failed must not leave a token looking replaced by us.
+func TestAFailedSaveDoesNotClashOverTheToken(t *testing.T) {
+	keyring.MockInit()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const file = "version = 1\nactive_profile = \"prod\"\n[profiles.prod]\napi_url = \"https://prod.example\"\n[profiles.prod.auth]\nmethod = \"api_token\"\ntoken = \"by hand\"\n"
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ours, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ours.path = t.TempDir() // a file can't be renamed over a folder
+	if err := ours.writeLocked(); err == nil {
+		t.Fatal("the save should fail")
+	}
+	ours.path = path
+	if err := theirs.Save(); err != nil {
+		t.Fatal(err)
+	}
+	ours.Theme = "nord"
+	if err := ours.Save(); err != nil {
+		t.Fatalf("only the theme is ours: %v", err)
 	}
 }

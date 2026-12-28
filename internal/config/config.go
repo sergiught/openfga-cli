@@ -641,6 +641,7 @@ func (c *Config) writeLocked() error {
 			}
 			staged = append(staged, stagedSecret{
 				profile: name, field: sf.name, original: original, old: old, hadOld: hadOld,
+				revision: auth.SecretRevision,
 			})
 			*sf.ptr = keyringSentinel
 			auth.SecretRevision = rand.Text()
@@ -752,6 +753,7 @@ type stagedSecret struct {
 	original string
 	old      string
 	hadOld   bool
+	revision string // SecretRevision before this secret was stored
 }
 
 func (c *Config) rollbackStagedSecrets(staged []stagedSecret, cause error) error {
@@ -771,6 +773,7 @@ func (c *Config) rollbackStagedSecrets(staged []stagedSecret, cause error) error
 		p, ok := c.Profiles[s.profile]
 		if ok {
 			setSecretField(&p.Auth, s.field, s.original)
+			p.Auth.SecretRevision = s.revision
 			c.Profiles[s.profile] = p
 		}
 	}
