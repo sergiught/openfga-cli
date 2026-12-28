@@ -384,7 +384,7 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 		return m.spin.View() + " " + style.Value.Render(ansi.Truncate("Connecting to "+host+" …", max(cw-ansi.StringWidth(m.spin.View())-1, 1), "…"))
 	}
 	if m.connErr != nil {
-		return failedProbe(m.connErr, m.values.auth.Method, max(cw, 1), rows)
+		return failedProbe(m.connErr, cmp.Or(m.envMethod, m.values.auth.Method), max(cw, 1), rows)
 	}
 	n := len(m.stores)
 	msg := fmt.Sprintf("✓ Connected · %d store%s found", n, plural(n))
@@ -757,14 +757,18 @@ func modelSummary(id string) string {
 	return id
 }
 
-// warnedLines is what goes under a step's body: the client's warnings, each
-// starting on its own row.
+// warnedLines is what goes under a step's body: that the environment's sign-in
+// is used instead of None, then the client's warnings, each starting on its own
+// row.
 func (m *wizardModel) warnedLines(width int) []string {
 	if m.step < stepProbe {
 		return nil
 	}
-	var out []string
-	for _, w := range slices.Concat(m.startWarnings, m.warnings) {
+	var notes, out []string
+	if m.envMethod != "" {
+		notes = []string{"your environment holds a sign-in, and commands use it instead of None."}
+	}
+	for _, w := range slices.Concat(notes, m.startWarnings, m.warnings) {
 		w = strings.ToUpper(w[:1]) + w[1:]
 		out = append(out, strings.Split(ansi.Wrap(style.SanitizeTerminal(w), max(width, 1), ""), "\n")...)
 	}

@@ -1,6 +1,7 @@
 package configcmd
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"net/http"
@@ -528,9 +529,6 @@ func TestWizardProbesAnySignInAsTheCommandsWould(t *testing.T) {
 		},
 	}
 	for method, auth := range signIns() {
-		if method == "none" {
-			continue // the test takes "none" at its word
-		}
 		for change, apply := range typed {
 			t.Run(method+", "+change, func(t *testing.T) {
 				c := profileCLI(t, oldProfile(auth))
@@ -606,6 +604,42 @@ func TestWizardProbesATypedTokenDespiteAnUnrelatedSecret(t *testing.T) {
 	m.prober()
 	if len(*seen) != 1 || (*seen)[0].auth.Token != "typed" {
 		t.Fatalf("probed %+v", *seen)
+	}
+}
+
+// With None chosen, the environment's sign-in is the one that is tested, and the
+// wizard says so. A refusal is then about those credentials.
+func TestWizardSaysTheEnvironmentSignsInInsteadOfNone(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"token": {"OPENFGA_API_TOKEN": "t"},
+		"grant": {"OPENFGA_CLIENT_ID": "i", "OPENFGA_CLIENT_SECRET": "s", "OPENFGA_TOKEN_URL": "https://idp.example/token"},
+		"none":  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(config.Auth{Method: config.AuthNone}))
+			for k, v := range env {
+				t.Setenv(k, v)
+			}
+			m, seen, _ := existingWizard(t, c)
+			m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+			openRow(t, m, rowSignIn)
+			send(m, key("enter")) // None
+			if m.step != stepProbe || len(*seen) == 0 {
+				t.Fatalf("step = %d, probed %+v", m.step, *seen)
+			}
+			signsIn := cmp.Or((*seen)[0].auth.Method, config.AuthNone) != config.AuthNone
+			send(m, storesMsg{attempt: m.attempt, err: &openfga.ErrorResponse{Response: &http.Response{StatusCode: 401}}})
+			view := flat(m)
+			if signsIn != (len(env) > 0) || strings.Contains(view, "commands use it instead of None.") != signsIn {
+				t.Errorf("signs in %v:\n%s", signsIn, drawn(m))
+			}
+			if got := m.testResult(); got != map[bool]testResult{true: testRefused, false: testNoSignIn}[signsIn] {
+				t.Errorf("result = %d:\n%s", got, drawn(m))
+			}
+			if m.values.auth.Method != "" && m.values.auth.Method != config.AuthNone {
+				t.Errorf("would save %q", m.values.auth.Method)
+			}
+		})
 	}
 }
 

@@ -217,6 +217,10 @@ type wizardModel struct {
 	dragging bool
 	guard    hit.Repeat
 
+	// envMethod is the sign-in the environment brought to the last test in place
+	// of "none".
+	envMethod string
+
 	// What the wizard opened with, and the question asked before leaving other
 	// values behind: leave is which of its buttons has the focus.
 	opened wizardValues
@@ -1213,7 +1217,7 @@ func localServer(apiURL string) bool {
 // prober connects to the server as it stands now. Only on the profile's own
 // server are its headers sent and its untouched secrets read. The sign-in is the
 // one the commands will use: what the environment holds wins over what was
-// typed. Only "none" is taken at its word.
+// typed, and over "none".
 func (m *wizardModel) prober() prober {
 	auth, headers := m.values.auth, m.seed.extraHeaders
 	if m.sameServer() {
@@ -1238,11 +1242,13 @@ func (m *wizardModel) prober() prober {
 			passed.PrivateKey = m.seed.passed.PrivateKey
 		}
 	}
-	if auth.Method != "" && auth.Method != config.AuthNone {
-		var err error
-		if auth, err = commandSignIn(auth, passed); err != nil {
-			return failedProber{err}
-		}
+	auth, err := commandSignIn(auth, passed)
+	if err != nil {
+		return failedProber{err}
+	}
+	m.envMethod = ""
+	if cmp.Or(m.values.auth.Method, config.AuthNone) == config.AuthNone && auth.Method != config.AuthNone {
+		m.envMethod = auth.Method
 	}
 	return m.newProber(m.values.apiURL, auth, headers, m.timeout)
 }

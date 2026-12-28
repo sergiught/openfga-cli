@@ -1,6 +1,7 @@
 package configcmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,7 +40,7 @@ func (m *wizardModel) testResult() testResult {
 	case m.connErr == nil:
 		return testPassed
 	}
-	head, sentence := causeOf(m.connErr, m.values.auth.Method)
+	head, sentence := causeOf(m.connErr, cmp.Or(m.envMethod, m.values.auth.Method))
 	// A silent token endpoint says nothing about the server.
 	token := clierr.ConnToTokenEndpoint(m.connErr)
 	var network *net.OpError
