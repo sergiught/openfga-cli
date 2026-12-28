@@ -746,7 +746,7 @@ func TestProfilesHideTheAPIURLPassword(t *testing.T) {
 			if strings.Contains(out, "s3cr3t") {
 				t.Fatalf("output leaks the URL password:\n%s", out)
 			}
-			if !strings.Contains(out, "svc:xxxxx@fga.example.com") {
+			if !strings.Contains(out, "xxxxx@fga.example.com") {
 				t.Fatalf("output lacks the redacted URL:\n%s", out)
 			}
 		})

@@ -4,8 +4,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // stubRT records the request body it received and returns a canned response.
@@ -234,25 +238,21 @@ func TestCaptureRedactsTruncatedAndEscapedSecrets(t *testing.T) {
 func TestRedactURLMasksSensitiveQueryValues(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet,
 		"https://api.example/stores?token=secret&continuation_token=safe", nil)
-	got := redactURL(req.URL)
-	if strings.Contains(got, "token=secret") || !strings.Contains(got, "token=%2A%2A%2A%2A%2A%2A") {
-		t.Fatalf("redactURL() = %q", got)
+	got := RedactURL(req.URL)
+	if strings.Contains(got, "token=secret") || !strings.Contains(got, "?******") {
+		t.Fatalf("RedactURL() = %q", got)
 	}
 	if !strings.Contains(got, "continuation_token=safe") {
-		t.Fatalf("redactURL removed non-sensitive query: %q", got)
+		t.Fatalf("RedactURL removed non-sensitive query: %q", got)
 	}
 }
 
-// An API URL configured with basic-auth credentials must not print its
-// password on every traced line.
-func TestRedactURLMasksUserinfoPassword(t *testing.T) {
+// An API URL configured with basic-auth credentials must not print them on every
+// traced line. The user goes too: it may be a token.
+func TestRedactURLMasksUserinfo(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "https://alice:s3cret@api.example/stores", nil)
-	got := redactURL(req.URL)
-	if strings.Contains(got, "s3cret") {
-		t.Fatalf("redactURL() = %q, want the password masked", got)
-	}
-	if !strings.Contains(got, "alice") {
-		t.Errorf("redactURL() = %q, want the username kept for context", got)
+	if got, want := RedactURL(req.URL), "https://xxxxx@api.example/stores"; got != want {
+		t.Fatalf("RedactURL() = %q, want %q", got, want)
 	}
 }
 
@@ -296,5 +296,16 @@ func TestRedactHeadersMasksCredentialsAndCookies(t *testing.T) {
 	}
 	if h.Get("Authorization") != "Bearer secret" {
 		t.Fatal("redactHeaders mutated its input")
+	}
+}
+
+func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
+	for _, name := range []string{"apikey", "api_key", "key", "secret", "password", "signature", "sig", "code"} {
+		u, err := url.Parse("https://api.example/stores?" + name + "=s3cret&page_size=1&continuation_token=abc")
+		require.NoError(t, err)
+		got := RedactURL(u)
+		assert.NotContains(t, got, "s3cret", name)
+		assert.Contains(t, got, "page_size=1", name)
+		assert.Contains(t, got, "continuation_token=abc", name)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"gopkg.in/yaml.v3"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
@@ -415,7 +416,7 @@ func Warnf(w io.Writer, format string, a ...any) {
 		return
 	}
 	dot := lipgloss.NewStyle().Foreground(style.Amber).Render(style.IconDot)
-	_, _ = fmt.Fprintf(w, "%s %s\n", dot, sanitizeStyled(fmt.Sprintf(format, a...)))
+	_, _ = fmt.Fprintf(w, "%s %s\n", dot, sanitizeStyled(apilog.RedactText(fmt.Sprintf(format, a...))))
 }
 
 // Notef prints a neutral, faint note line with a faint dot (suppressed in
@@ -437,18 +438,19 @@ func Progressf(w io.Writer, format string, a ...any) {
 	Infof(w, format, a...)
 }
 
-// Errorf prints an error line with a red dot. Unlike Successf/Infof it is
+// Errorf prints an error line with a red dot, with the secrets of any address
+// it quotes hidden, as Warnf and Hintf do. Unlike Successf/Infof it is
 // never suppressed by Quiet — errors must always reach the user.
 func Errorf(w io.Writer, format string, a ...any) {
 	dot := lipgloss.NewStyle().Foreground(style.Red).Render(style.IconDot)
-	_, _ = fmt.Fprintf(w, "%s %s\n", dot, sanitizeText(fmt.Sprintf(format, a...)))
+	_, _ = fmt.Fprintf(w, "%s %s\n", dot, sanitizeText(apilog.RedactText(fmt.Sprintf(format, a...))))
 }
 
 // Hintf writes a faint, indented follow-up line (e.g. a "try this next" hint
 // after an error). Rendered on stderr by callers; not suppressed by --quiet so
 // remediation guidance always shows.
 func Hintf(w io.Writer, format string, a ...any) {
-	_, _ = fmt.Fprintf(w, "  %s\n", style.Faint.Render(sanitizeText(fmt.Sprintf(format, a...))))
+	_, _ = fmt.Fprintf(w, "  %s\n", style.Faint.Render(sanitizeText(apilog.RedactText(fmt.Sprintf(format, a...)))))
 }
 
 // Title prints a bold violet title line.

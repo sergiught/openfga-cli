@@ -104,7 +104,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	e := Entry{
 		Time:       time.Now(),
 		Method:     req.Method,
-		URL:        redactURL(req.URL),
+		URL:        RedactURL(req.URL),
 		ReqHeaders: redactHeaders(req.Header, rt.configuredHeaders),
 	}
 	var reqCapture *bodyCapture
@@ -122,7 +122,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	if err != nil {
-		e.Err = err.Error()
+		e.Err = RedactText(err.Error())
 		rt.rec.Add(e)
 		return resp, err
 	}
@@ -256,30 +256,10 @@ func redactHeaders(h http.Header, configured []string) http.Header {
 	return c
 }
 
-func redactURL(u *url.URL) string {
+// RedactURL is MaskURL for a parsed address.
+func RedactURL(u *url.URL) string {
 	if u == nil {
 		return ""
 	}
-	copy := *u
-	// url.URL.String() writes userinfo out in full, so an API URL configured
-	// with basic-auth credentials (http://user:pass@host) would otherwise print
-	// its password on every traced line.
-	if copy.User != nil {
-		if _, hasPassword := copy.User.Password(); hasPassword {
-			copy.User = url.UserPassword(copy.User.Username(), "******")
-		}
-	}
-	query := copy.Query()
-	for _, key := range sensitiveBodyFields {
-		if query.Has(key) {
-			query.Set(key, "******")
-		}
-	}
-	for _, key := range []string{"token", "api_key"} {
-		if query.Has(key) {
-			query.Set(key, "******")
-		}
-	}
-	copy.RawQuery = query.Encode()
-	return copy.String()
+	return MaskURL(u.String())
 }

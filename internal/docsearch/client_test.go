@@ -281,3 +281,15 @@ func TestNewKeepsTimeout(t *testing.T) {
 		}
 	}
 }
+
+// The parser's error repeats the reference, and its reason a piece of it.
+func TestPageURLDoesNotRepeatAReferenceItCannotRead(t *testing.T) {
+	for ref, want := range map[string]string{
+		"https://u:PWaa/SLASH@openfga.dev/docs/x": "invalid docs page reference: invalid port",
+		"/docs/%PW": "invalid docs page reference: invalid URL escape",
+	} {
+		if _, err := docsearch.PageURL(ref); err == nil || err.Error() != want {
+			t.Errorf("PageURL(%q) = %v, want %s", ref, err, want)
+		}
+	}
+}

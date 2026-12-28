@@ -1010,7 +1010,7 @@ func TestResumeCommandHidesTheAPIURLPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := resumeCommand(cmd, "m.yaml", "-", 3, false)
-	if strings.Contains(got, "s3cr3t") || !strings.Contains(got, "svc:xxxxx@fga.example.com") {
+	if strings.Contains(got, "s3cr3t") || !strings.Contains(got, "xxxxx@fga.example.com") {
 		t.Fatalf("resume command = %s", got)
 	}
 }

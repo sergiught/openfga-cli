@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -124,12 +125,12 @@ func (t *rejectRedirectTransport) RoundTrip(req *http.Request) (*http.Response, 
 		if resp.Body != nil {
 			_ = resp.Body.Close()
 		}
-		destination := location
-		if u, err := req.URL.Parse(location); err == nil {
-			destination = u.Redacted()
+		destination := "an address that cannot be read"
+		if u, err := req.URL.Parse(location); err == nil && !apilog.UnreadableUserinfo(u.String()) {
+			destination = apilog.RedactURL(u)
 		}
 		return nil, fmt.Errorf("refusing HTTP redirect from %s to %s: redirects are disabled to prevent credential forwarding; configure the final API or OAuth token URL",
-			req.URL.Redacted(), destination)
+			apilog.RedactURL(req.URL), destination)
 	}
 	return resp, nil
 }
@@ -450,12 +451,20 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if r.ModelID != "" {
 		opts2 = append(opts2, openfga.WithAuthorizationModelID(r.ModelID))
 	}
+	if a := r.Auth; a.Method == config.AuthClientCredentials || a.Method == config.AuthPrivateKeyJWT {
+		if err := checkAddress("token URL", a.TokenURL); err != nil {
+			return nil, err
+		}
+	}
 	authOpt, err := authOption(r.Auth)
 	if err != nil {
 		return nil, err
 	}
 	if authOpt != nil {
 		opts2 = append(opts2, authOpt)
+	}
+	if err := checkAddress("API URL", r.APIURL); err != nil {
+		return nil, err
 	}
 	if msg := plaintextCredentialWarning(r.APIURL, r.Auth); msg != "" {
 		httpWarnOnce.Do(func() { fmt.Fprintln(os.Stderr, msg) })
@@ -469,6 +478,60 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	}
 	return c, nil
 }
+
+// checkAddress refuses an address that a request's error would quote with its
+// secrets in it: one that doesn't start with http(s)://, by which such an error is
+// known to hold an address, and one apilog.UnreadableUserinfo reports.
+func checkAddress(what, raw string) error {
+	// Not just any "://": the one in "idp/token?next=https://h" is in the query.
+	scheme, _, ok := strings.Cut(raw, "://")
+	if !ok || !strings.EqualFold(scheme, "https") && !strings.EqualFold(scheme, "http") {
+		// The SDK's own words for it, "need an http(s) scheme and host", don't
+		// say what to type.
+		quoted := ""
+		if !strings.Contains(raw, "@") {
+			quoted = fmt.Sprintf(" %q", apilog.MaskURL(raw))
+		}
+		return fmt.Errorf("invalid %s%s. Start the address with https:// or http://", what, quoted)
+	}
+	if apilog.UnreadableUserinfo(raw) {
+		return unreadableURL(what, raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		// Not left to the SDK: its error repeats the parser's reason whole.
+		return fmt.Errorf("invalid %s: %s", what, apilog.ParseReason(err))
+	}
+	// The SDK's API errors have the address unquoted, where a space would end it.
+	if strings.Contains(u.RawQuery, " ") {
+		return fmt.Errorf("invalid %s: write a space in the query as %%20", what)
+	}
+	return nil
+}
+
+// unreadableURL is the error for an address apilog.UnreadableUserinfo reports.
+// The address is not quoted. Where it can't be read even without the user and
+// password, and no "@" follows the server, escaping them would not help, so the
+// parser's reason is given, without what it quotes.
+func unreadableURL(what, raw string) error {
+	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
+		end := strings.IndexAny(rest, "/?#")
+		if end < 0 {
+			end = len(rest)
+		}
+		authority, tail := rest[:end], rest[end:]
+		if !strings.Contains(tail, "@") {
+			if _, err := url.Parse(scheme + "://" + authority[strings.LastIndex(authority, "@")+1:] + tail); err != nil {
+				return fmt.Errorf("invalid %s: %s", what, apilog.ParseReason(err))
+			}
+		}
+	}
+	return errors.New("invalid " + what + ". " + escapeHint)
+}
+
+// escapeHint says how to write an address whose password got in the way of
+// reading it.
+const escapeHint = "Write /, ?, #, @ and spaces in a password as %2F, %3F, %23, %40 and %20"
 
 // httpWarnOnce guards the plaintext-credentials warning so it prints at most
 // once per process even if New is called repeatedly.

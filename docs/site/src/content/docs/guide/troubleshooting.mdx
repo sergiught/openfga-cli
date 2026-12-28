@@ -50,7 +50,8 @@ ofga stores list --json --debug 2>trace.log | jq '.[].id'
 ```
 
 Credentials are redacted before anything is printed: `Authorization` and cookie
-headers, secret-named JSON and form fields, and URL query values are masked, and
+headers, secret-named JSON and form fields, the user and password in a URL, and
+every query parameter but the API's own (such as `page_size`) are masked, and
 OAuth token-fetch requests are never captured at all. A trace is safe to paste
 into a bug report, though it is worth a glance first — tuple and object names
 are your data.
