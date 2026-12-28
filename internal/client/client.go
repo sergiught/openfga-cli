@@ -480,10 +480,12 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 }
 
 // checkAddress refuses an address that a request's error would quote with its
-// secrets in it: one with no "://", where nothing says where a password ends,
-// and one apilog.UnreadableUserinfo reports.
+// secrets in it: one that doesn't start with http(s)://, by which such an error is
+// known to hold an address, and one apilog.UnreadableUserinfo reports.
 func checkAddress(what, raw string) error {
-	if !strings.Contains(raw, "://") {
+	// Not just any "://": the one in "idp/token?next=https://h" is in the query.
+	scheme, _, ok := strings.Cut(raw, "://")
+	if !ok || !strings.EqualFold(scheme, "https") && !strings.EqualFold(scheme, "http") {
 		// The SDK's own words for it, "need an http(s) scheme and host", don't
 		// say what to type.
 		quoted := ""

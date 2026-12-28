@@ -81,13 +81,28 @@ func TestTokenURLThatMayHoldAPasswordIsLeftOut(t *testing.T) {
 }
 
 // The request would fail with "unsupported protocol scheme", all of it quoted.
-func TestTokenURLWithoutSchemeSaysWhatToAdd(t *testing.T) {
-	_, err := New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
-		Method: config.AuthClientCredentials, ClientID: "id", ClientSecret: "s", TokenURL: "idp/token?client_secret=PRE SEC",
-	}})
-	const want = `invalid token URL "idp/token?******". Start the address with https:// or http://`
-	if err == nil || err.Error() != want {
-		t.Fatalf("New() error = %v, want %s", err, want)
+// A "://" further on is not the scheme.
+func TestAnAddressStartsWithItsScheme(t *testing.T) {
+	for raw, quoted := range map[string]string{
+		"idp/token?client_secret=PRE SEC":                          ` "idp/token?******"`,
+		"idp/token?client_secret=PRE SEC&next=https://example.com": ` "idp/token?******&******"`,
+		"idp/token?client_secret=PRE SEC&next=https://u@h":         "",
+		"ftp://idp/token?client_secret=PRE SEC":                    ` "ftp://idp/token?******"`,
+	} {
+		want := "invalid %s" + quoted + ". Start the address with https:// or http://"
+		_, err := New(config.Resolved{APIURL: raw})
+		if err == nil || err.Error() != fmt.Sprintf(want, "API URL") {
+			t.Errorf("New(API URL %q) error = %v, want %s", raw, err, want)
+		}
+		_, err = New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
+			Method: config.AuthClientCredentials, ClientID: "id", ClientSecret: "s", TokenURL: raw,
+		}})
+		if err == nil || err.Error() != fmt.Sprintf(want, "token URL") {
+			t.Errorf("New(token URL %q) error = %v, want %s", raw, err, want)
+		}
+	}
+	if _, err := New(config.Resolved{APIURL: "HTTPS://h"}); err != nil {
+		t.Errorf("a scheme in capitals is refused: %v", err)
 	}
 }
 

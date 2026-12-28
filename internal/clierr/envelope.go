@@ -211,6 +211,8 @@ type EnvelopeBody struct {
 func NewEnvelope(err error) Envelope {
 	body := EnvelopeBody{Code: Classify(err), Details: []map[string]any{}}
 	headline, friendlyHint, cause := friendlyParts(err)
+	// Before it is split into lines: an address may be quoted across two of them.
+	headline = apilog.RedactText(headline)
 	if s := SilentSummary(err); s != "" {
 		body.Message = s
 	} else {
@@ -243,12 +245,12 @@ func NewEnvelope(err error) Envelope {
 		body.Details = append(body.Details, map[string]any{"cause": cause})
 	}
 	if body.Code == KindUsage {
-		for _, s := range cobraSuggestions(err.Error()) {
+		for _, s := range cobraSuggestions(apilog.RedactText(err.Error())) {
 			body.Details = append(body.Details, map[string]any{"suggestion": s})
 		}
 	}
-	// Every text in the envelope can quote a request, so all of it is redacted
-	// here, once, whoever put it there.
+	// Every other text in the envelope can quote a request too, so all of it is
+	// redacted here, whoever put it there.
 	body.Message = apilog.RedactText(body.Message)
 	body.Hint = apilog.RedactText(body.Hint)
 	for i, d := range body.Details {

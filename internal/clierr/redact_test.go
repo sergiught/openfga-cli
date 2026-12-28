@@ -16,6 +16,18 @@ func TestFriendlyMasksSecretsInURLs(t *testing.T) {
 	}
 }
 
+// The lines after the first are details of their own, so that an address split
+// between two of them could no longer be told.
+func TestEnvelopeMasksAnAddressQuotedAcrossLines(t *testing.T) {
+	b, err := json.Marshal(NewEnvelope(errors.New("failed for \"https://h/?token=PRE\nSEC\"\nsecond line")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b); strings.Contains(got, "SEC") || !strings.Contains(got, `{"message":"second line"}`) {
+		t.Fatalf("got %s", got)
+	}
+}
+
 func TestMarshalledEnvelopeHidesSecretsEverywhere(t *testing.T) {
 	cause := errors.New(`token endpoint returned 401: Post "https://issuer/token?client_secret=QSEC": refused`)
 	err := WithDetails(fmt.Errorf("failed\nfor https://issuer/?token=LSEC: %w", cause),
