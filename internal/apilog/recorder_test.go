@@ -49,3 +49,36 @@ func TestNotifyFiresOnAddAndIsNilSafe(t *testing.T) {
 		t.Fatalf("want 2 notifications, got %d", n)
 	}
 }
+
+func TestRecorderSince(t *testing.T) {
+	urls := func(es []Entry) string {
+		var s string
+		for _, e := range es {
+			s += e.URL
+		}
+		return s
+	}
+	r := NewRecorder(3)
+	check := func(seen int, want string, total int) {
+		t.Helper()
+		got, n := r.Since(seen)
+		// Each URL is one letter, so the length also catches empty entries.
+		if urls(got) != want || len(got) != len(want) || n != total {
+			t.Errorf("Since(%d) = %q, %d; want %q, %d", seen, urls(got), n, want, total)
+		}
+	}
+	for _, u := range []string{"a", "b", "c", "d", "e"} {
+		r.Add(Entry{URL: u})
+	}
+	// The ring wrapped: a and b are gone, whatever was seen.
+	check(0, "cde", 5)
+	check(3, "de", 5)
+	check(5, "", 5)
+	// Clear keeps the count, so an entry seen before never comes back as new.
+	r.Clear()
+	check(3, "", 5)
+	r.Add(Entry{URL: "f"})
+	check(5, "f", 6)
+	check(0, "f", 6)
+	check(6, "", 6)
+}

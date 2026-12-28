@@ -4,16 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/harmonica"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/appearance"
@@ -24,12 +29,15 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
-	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/version"
 )
 
 const modelTemplate = "model\n  schema 1.1\n\ntype user\n\ntype document\n  relations\n    define owner: [user]\n    define viewer: [user] or owner\n"
@@ -53,11 +61,24 @@ const (
 	secChanges
 	secQuery
 	secAssertions
-	secAPILogs
 	secTestResults
+	secAPILogs
 )
 
-var sectionNames = []string{"Profiles", "Stores", "Model", "Tuples", "Changes", "Tuple Queries", "Assertions", "API Logs", "Tests"}
+var sectionNames = []string{"Profiles", "Stores", "Model", "Tuples", "Changes", "Tuple Queries", "Assertions", "Tests", "API Logs"}
+
+// sectionSubtitles is the faint line after each section's title, in sectionNames order.
+var sectionSubtitles = []string{
+	"servers and their credentials",
+	"isolated sets of models and tuples",
+	"the types and relations that define access",
+	"who has which relation to what",
+	"newest first",
+	"ask who can access what",
+	"checks with an expected answer",
+	"model test files in this workspace",
+	"requests this session sent to the server",
+}
 
 // formKind identifies a full-panel form takeover.
 type formKind int
@@ -98,11 +119,124 @@ func queryFieldCount(mode string) int {
 // histEntry is one rerunnable query-history record. Model.history holds up
 // to 5, newest first (see pushHistory).
 type histEntry struct {
-	mode string
-	vals [3]string
-	ok   bool
-	ms   int64
-	qctx queryCtx // ABAC context + contextual tuples the query ran with, so rerun applies them
+	mode  string
+	vals  [3]string
+	ok    bool
+	found int // how many a list query found, or foundPublic
+	ms    int64
+	qctx  queryCtx // ABAC context + contextual tuples the query ran with, so rerun applies them
+	stale bool     // the tuples changed since: the answer's mark is drawn grey
+}
+
+// foundPublic stands for the count of a list-users answer that includes
+// "<type>:*": everyone of the type, so there is nothing to count.
+const foundPublic = -1
+
+// foundIn is how many a list query's answer found, or foundPublic. A check
+// finds nothing to count.
+func foundIn(msg queryResultMsg) int {
+	if msg.mode == "check" {
+		return 0
+	}
+	if slices.ContainsFunc(msg.lines, func(l string) bool { return strings.HasSuffix(l, ":*") }) {
+		return foundPublic
+	}
+	return len(msg.lines)
+}
+
+// answerWords says what a list mode's query found: "3 objects", "no users",
+// "public access".
+func answerWords(mode string, found int) string {
+	noun := strings.TrimSuffix(strings.TrimPrefix(mode, "list-"), "s")
+	switch found {
+	case foundPublic:
+		return "public access"
+	case 0:
+		return "no " + noun + "s"
+	}
+	return plural(found, noun)
+}
+
+// mark is the entry's answer at a glance: ✓ or ✗ for a check, and for a list
+// how many it found, or "public" for public access.
+func (h histEntry) mark() string {
+	text, c := strconv.Itoa(h.found)+" found", style.Green
+	switch {
+	case h.mode == "check" && h.ok:
+		text = icons.I().Check
+	case h.mode == "check":
+		text, c = icons.I().Cross, style.Red
+	case h.found == foundPublic:
+		text = "public"
+	case h.found == 0:
+		c = style.Red
+	}
+	st := lipgloss.NewStyle().Foreground(c)
+	if h.stale {
+		// Faint as well as grey: the mono theme has no colour to lose.
+		st = st.Foreground(style.Faintc).Faint(true)
+	}
+	return st.Render(text)
+}
+
+// keptResult is a query mode's last result, parked while another mode shows.
+type keptResult struct {
+	res queryResultMsg
+	has bool
+	// tree is a resolution tree that landed while another mode was shown; it
+	// opens when its mode comes back.
+	tree *fga.ResNode
+	cut  bool // tree's: not every branch was checked
+}
+
+// resetKeptResults forgets every mode's result, for a store or model change.
+func (m *Model) resetKeptResults() {
+	m.modeKept = [4]keptResult{}
+	m.qmem = nil
+}
+
+// forgetAnswers clears what queries and assertion runs answered, leaving the
+// questions.
+func (m *Model) forgetAnswers() {
+	m.hasResult = false
+	m.setResult(queryResultMsg{})
+	m.modeKept = [4]keptResult{}
+	m.showRes = false
+	m.resFromAssert = false
+	m.resTree, m.resCut = nil, false
+	m.assertResults = nil
+	m.assertSummary = ""
+	m.walk = nil
+}
+
+// dropAnswers forgets the answers a tuple change may have made wrong, those
+// still in flight included. Nothing is asked again by itself: that costs
+// requests.
+func (m *Model) dropAnswers() {
+	// Why nothing was sent does not depend on the tuples.
+	refusal, refused := m.result, m.hasResult && m.result.mode == ""
+	had := m.queryPendingGen != 0 || m.hasResult && !refused
+	for _, k := range m.modeKept {
+		had = had || k.has && k.res.mode != ""
+	}
+	m.cancelWhy()
+	m.forgetAnswers()
+	if refused {
+		m.setResult(refusal)
+		m.hasResult = true
+	}
+	m.queryGen++
+	m.queryPendingGen = 0
+	m.assertGen++
+	m.assertExplain = false
+	for i := range m.history {
+		m.history[i].stale = true
+	}
+	m.answersDropped = m.answersDropped || had
+	// Not the tests' toast: model tests run on their own files.
+	m.toasts.Drop("assertions-result")
+	m.populateAssertions()
+	m.resize()
 }
 
 // confirmAction is a destructive action awaiting confirmation in a modal. The
@@ -110,12 +244,29 @@ type histEntry struct {
 // exactly what is affected; detail is an optional faint note below it. run
 // performs the action when confirmed and may mutate the model and return a cmd.
 type confirmAction struct {
-	action  string
-	subject string
-	detail  string
+	title   string // the question
+	action  string // what a yes does: its first word is the button
+	subject string // what it is done to, and "" when the title says it all
+	styled  string // subject in its own colours
+	detail  string // what follows from it
 	require string
 	input   string
 	run     func(m *Model) tea.Cmd
+	// scroll is how far the dialog is scrolled when it is taller than its
+	// box; scrolled is whether the user has scrolled it, which ends a typed-ID
+	// confirm's opening on its prompt.
+	scroll   int
+	scrolled bool
+	typed    bool   // something was typed or erased, so the input stays in view
+	ofStore  string // the store whose data it is about, and "" for any other
+	edits    bool   // it asks about losing the editor's unapplied text
+	writing  bool   // it asks only about quitting while a model is written
+}
+
+// verb is the button that says yes.
+func (c *confirmAction) verb() string {
+	verb, _, _ := strings.Cut(c.action, " ")
+	return verb
 }
 
 // Model is the task-pilot-style playground model.
@@ -135,44 +286,61 @@ type Model struct {
 	reqCtx    context.Context
 	reqCancel context.CancelFunc
 
+	// What belongs to the open store is in there, to be replaced as a whole.
+	storeState
+
 	recorder      *apilog.Recorder
-	apiLogSel     int  // selection index into Snapshot, 0 = newest (top)
+	apiLogSel     int      // selection index into Snapshot, 0 = newest (top)
+	apiLogSeen    []uint64 // the listed requests, newest first, when apiLogSel was last brought up to date
+	apiLogDrawn   *apiLogFrame
+	apiLogListed  *apiLogListed
 	apiLogHScroll int  // horizontal scroll offset for the selected row's URL
 	apiLogTab     int  // active detail sub-section (index into apiLogTabs)
 	apiLogPretty  bool // pretty-print JSON bodies in the detail pane
-	apiLogVP      viewport.Model
-	apiLogVPInit  bool
 
 	width, height int
 	ready         bool
 
-	// launch entrance: entranceFrac springs 1→0 (driven by entranceSpring)
-	// while entering is true; the shell uses it to slide the sidebar in and
-	// ghost the main pane. drift is the ambient gradient phase (0→1, wraps)
-	// that animates the wordmark and active nav pill continuously, on its
-	// own perpetual ticker, independent of the entrance.
-	entering       bool
-	entranceFrac   float64
-	entranceVel    float64
-	entranceSpring harmonica.Spring
-	drift          float64
+	// clock drives every animation: the launch entrance ("entrance" spring
+	// 1→0, which slides the sidebar in and ghosts the main pane), the ambient
+	// connected-dot "breathe" loop, and the graph scroll ("graph" spring). A pointer, so Model copies share it.
+	clock *motion.Clock
 
-	fading bool // true while rendering incoming section as a ghost frame
+	// editorKept is text that was not applied and waits for e, by store.
+	editorKept map[string]keptText
+	// editorSent is what the last write sent from the editor, which may have
+	// been reloaded since.
+	editorSent string
 
-	storeID       string
-	storeName     string
-	modelID       string
-	modelIsLatest bool // current model is the store's newest
-	profile       string
-	apiURL        string
-	profileURL    string // the profile's own address when we connected; see profileMoved
-	connMerges    int    // cli.Config.Merges() when we connected
+	profileURL string // the profile's own address when we connected; see profileMoved
+	connMerges int    // cli.Config.Merges() when we connected
 
-	section section
-	focus   shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
-	compact bool        // Tuples/Changes/Assertions render as a dense full-width list (session-only)
-	sh      *shell.Shell
-	version string
+	// landing is set from a start on a profile with a store until the model
+	// arrives, which moves to it, or until the person acts.
+	landing bool
+
+	// lastInput is when the user last pressed a key, used the mouse or resized
+	// the window; ambientPaused is set once ambientIdle passes without input
+	// (see pauseAmbient/noteInput).
+	lastInput     time.Time
+	ambientPaused bool
+
+	modelReloadGen int // the modelGen of the last reload asked for
+	profile        string
+	apiURL         string
+
+	section    section
+	focus      shell.Focus  // FocusSidebar (tab selection) or FocusPanel (right pane)
+	overFocus  shell.Focus  // the focus a sidebar lying over the content took
+	compact    bool         // the side panel is hidden and rows are dense (session-only)
+	detailFull bool         // narrow windows: the side panel is over the list (esc returns)
+	panelFocus bool         // wide windows: the keys are in the side panel
+	panelOff   int          // rows the side panel is scrolled by
+	panelFor   string       // what the side panel was last about
+	drawn      *shell.Panel // the panel of the frame being drawn
+	sh         *shell.Shell
+	version    string
+	server     string // the embedded OpenFGA server's version
 
 	spinner spinner.Model
 	loading bool
@@ -236,6 +404,9 @@ type Model struct {
 	spinnerRunning bool
 	status         string
 	mutationStatus string
+	// deletedOpen is set when the open store was deleted here, until the list
+	// says which one is open instead.
+	deletedOpen bool
 	// bootNotice, when set, is surfaced as an info toast once on startup (e.g. a
 	// malformed pinned model id was dropped). Delivered via bootNoticeMsg because
 	// Init's receiver mutations are discarded.
@@ -243,39 +414,72 @@ type Model struct {
 	// glyphHint asks Init to advertise ctrl+g once on startup. See
 	// needsGlyphHint for when that is warranted.
 	glyphHint bool
-	// storesForbidden is set when listing stores was rejected by the server for
-	// lack of permission (401/403). The Stores panel then shows a "no permission
-	// to manage stores" notice instead of an empty "no stores" state.
-	storesForbidden bool
+	// firstRun asks Init for the one-time "how to get around" hint: the config
+	// file did not exist before this launch, or this is a sandbox session.
+	firstRun bool
+	// hintDue is set until the sandbox's hint has been shown.
+	hintDue bool
 
-	storeCreating     bool
-	storeDeleting     bool
-	modelApplying     bool
-	tupleMutating     bool
-	assertionsWriting bool
-	// pendingTupleSelect/pendingAssertionSelect hold the id of a row just written,
-	// so the reload that follows re-selects it instead of jumping to the top.
-	pendingTupleSelect     string
-	pendingAssertionSelect string
-	queryPendingGen        int
-	storeCreateGen         int
-	storeDeleteGen         int
-	modelApplyGen          int
-	tupleMutationGen       int
-	assertionWriteGen      int
+	storeCreating    bool
+	storeDeleting    bool
+	quitWarned       bool // told once that a write is on its way
+	storeCreateGen   int
+	storeDeleteGen   int
+	modelApplyGen    int
+	tupleMutationGen int
+	// What the create-store form held, for a failed create to reopen it with.
+	storeDraft        []string
+	storeDraftSection section
+	assertionWriteGen int
 
 	toasts toast.Model
 
 	// connLost flips the footer to a solid "connection lost" dot when the last
 	// command failed with a network-level error.
 	connLost bool
+	// answer is how the server last answered; see heard.
+	answer serverAnswer
+	// rateLimitedUntil is when the SDK tries again after the API server's 429,
+	// zero while it is not limiting us. apiSeen is how many captured attempts
+	// have been read for it.
+	rateLimitedUntil time.Time
+	rateTicking      bool
+	apiSeen          int
+	// loadingGen is the generation of each section's load in flight, 0 for none,
+	// so that r does not start a second one. assertAsked is the model that
+	// Assertions load asked for. Changes has changesLoading instead.
+	loadingGen  [secAPILogs + 1]int
+	assertAsked string
+	// loadErr is why each section's last load failed, nil after a good one.
+	loadErr [secAPILogs + 1]error
+	// loadSince is when each section's load was sent; loadCtx and loadStop are
+	// its own context, see startWait.
+	loadSince [secAPILogs + 1]time.Time
+	loadCtx   [secAPILogs + 1]context.Context
+	loadStop  [secAPILogs + 1]context.CancelFunc
+	// outage is that a failure is waiting for the server to recover, healDue
+	// that it has just answered, and healing the loads sent because of that.
+	// healQuiet is set while such a load of a section off screen is handled.
+	outage, healDue bool
+	healQuiet       bool
+	// answered is that this server has answered at least once.
+	answered bool
+	healing  [secAPILogs + 1]int
+	// retryStoresGen is the load of the stores that retry last sent.
+	retryStoresGen int
 
 	// data + lists
 	// profiles are backed by config (no async load); profileEditName holds the
 	// profile being edited while the edit form is open.
 	profilesList      *uilist.List
 	profileEditName   string
-	profileAuthMethod string // auth method the open add/edit-profile form is built for
+	profileBase       config.Profile    // the profile the open edit form was filled from
+	profileAuthMethod string            // auth method the open add/edit-profile form is built for
+	profileTyped      map[string]string // the open form's values, by profileFieldKeys
+	// saveRefused: the user has been told that choices are not being saved.
+	saveRefused bool
+	// movedSaid: the same, for a profile that names another server now.
+	movedSaid bool
 
 	// A seeded playground run (`model test --playground`) targets a throwaway,
 	// in-process server. These fields describe that connection as a synthetic,
@@ -289,108 +493,117 @@ type Model struct {
 	ephemeralEndpoint string
 	ephemeralStoreID  string
 	ephemeralModelID  string
+
 	// sandboxWorkspaces is non-nil only in a `ofga playground` sandbox session:
 	// per-store sample workspaces keyed by store name, applied on store
 	// selection while the active profile is the sandbox's own.
 	sandboxWorkspaces map[string]*modeltest.Workspace
 
-	stores     []openfga.Store
+	stores []openfga.Store
+	// These record that the list, or the model, has landed at least once for
+	// this connection/store. They tell loaded-and-empty from not loaded: a
+	// sidebar count of 0 from none, and a set or a model that may be written
+	// from one that would replace what was never read. The others are in
+	// storeState.
+	storesLoaded bool
+
 	storesList *uilist.List
 	// confirm holds the destructive action awaiting a confirmation modal, or nil
 	// when no modal is open. It is shared by every delete (store, tuple,
 	// assertion, profile) so they all confirm the same way.
 	confirm *confirmAction
 
-	tuples       []openfga.Tuple
-	tuplesList   *uilist.List
-	tuplesCapped bool         // more tuples exist than are shown (hit the display cap)
-	tupleFilters tupleFilters // server-side /read filter; see the type
+	tuplesList *uilist.List
 
-	models       []openfga.AuthorizationModel
-	modelsList   *uilist.List
-	modelPicking bool
+	modelsList *uilist.List
 
-	graph   fga.Graph
 	graphVP viewport.Model
 	// graphView selects the model pane renderer: 0 = node-link diagram,
 	// 1 = weighted graph. Toggled with `v`.
 	graphView int
-	// graphSel is the selected diagram card's type ("" when nothing is
-	// selected, e.g. small models); graphExpanded lists the cards showing their
-	// relation detail; graphBounds are the cards of the last diagram render.
-	graphSel      string
-	graphExpanded map[string]bool
-	graphBounds   []fga.CardBounds
-	// graphHeader is the active view's legend, split off the render and
-	// pinned above the graph viewport so scrolling never hides it.
-	graphHeader string
+	// costFrom is the type that was selected on the diagram, which the cost
+	// view opens on.
+	costFrom string
 	// graphCache keeps the routed diagram so moving the selection redraws
 	// without re-routing edges. A pointer, so Model copies share it.
 	graphCache *fga.DiagramCache
-	// graphFocusEdges draws only the selected card's edges; large models
-	// start with it on, `a` toggles it.
-	graphFocusEdges bool
+	// graphWaits counts the waits for a layout, so that only the current one
+	// can put up its note. It outlives a store: a late timer must not match.
+	graphWaits int
 
-	// graph viewport spring scrolling: graphPos is the animated (fractional)
-	// scroll offset that eases toward graphTarget via graphSpring.
-	graphSpring    harmonica.Spring
-	graphPos       float64
-	graphVel       float64
-	graphTarget    float64
-	graphAnimating bool
+	// graph viewport spring scrolling: the clock's "graph" spring holds the
+	// animated (fractional) scroll offset and eases toward graphTarget.
+	graphTarget float64
 
-	changesCapped bool // more changes exist than are shown (hit the display cap)
-	changesTotal  int  // the feed's true size as of the last load, for an honest capped status
-	// changesStale is set after a tuple mutation invalidates the changes data
-	// so onEnterSection's lazy load re-fires next time the tab is opened, even
-	// when len(changes) == 0 would otherwise be ambiguous (never loaded vs.
-	// loaded-and-genuinely-empty).
-	changesStale bool
-	changes      []openfga.TupleChange
-	changesList  *uilist.List
+	// overviews caches what was read about each store. overviewFor is the store
+	// being shown, and overviewSeq tells its pause from an older one.
+	overviews      map[string]*storeOverview
+	overviewFor    string
+	overviewSeq    int
+	overviewCancel context.CancelFunc
+	objectGen      int
+	// changesDrawn is when the Changes rows, which spell out each change's age,
+	// were last built, and storesDrawn the Stores rows; changeAgesTicking is
+	// whether a timer will rebuild the ones on screen.
+	changesDrawn      time.Time
+	storesDrawn       time.Time
+	changeAgesTicking bool
+	changeAgesAt      time.Time // when the pending timer is due
+	changesList       *uilist.List
 
-	assertions     []openfga.Assertion
 	assertionsList *uilist.List
-	assertResults  []assertResult
-	assertSummary  string
-	assertModelID  string
+	verdictsGen    int    // the assertion load that keeps the verdicts on screen
 	formErr        string // form-validation / write error, shown in a modal for every form
 
 	// query
 	qmode        int
 	qform        *field.Form
-	qformWidth   int  // content width the query form was last built for (see resize)
+	qformWidth   int  // width the query form was last built for (see resize)
 	qShowContext bool // reveal the Context (JSON) + contextual-tuples fields
-	editing      bool // a form (query or takeover) is capturing keys
-	hasResult    bool
-	result       queryResultMsg
-	history      []histEntry // rerunnable results, newest first, capped at 5
-	flash        bool        // true for one frame right after a badge result lands
+	// The two context fields' text, kept while the toggle is off so turning it
+	// back on restores what was typed.
+	qCtxJSON, qCtxTuples string
+	// kept is each store's question, for when it is switched back to.
+	kept    map[keptKey]keptQuestion
+	editing bool // a form (query or takeover) is capturing keys
+	// The one running Why; resGen drops late answers.
+	whyCancel context.CancelFunc
 
 	// check resolution tree (Expand), shown over the query result
-	resVP       viewport.Model
-	resTree     *fga.ResNode
-	showRes     bool
+	resVP viewport.Model
+	// qbtn is the button under the query that has the keys, "" for the fields.
+	qbtn        string
 	resPathOnly bool // collapse to just the granting branch (ACL path) vs full tree
 
 	// full-panel form takeover
 	formKind      formKind
 	form          *field.Form
-	assertEditIdx int // index being edited in the assertion form; -1 = adding
+	assertEditing *openfga.Assertion // the one the assertion form edits, as it was; nil = adding
+	lossSaid      string             // the tuples whose conditions a save would drop, once said
+	// assertAsNew: the assertion it edited is gone, so saving adds; it is
+	// kept for its conditions, which the form's text can't carry.
+	assertAsNew bool
 
-	paletteOpen bool
-	paletteList *uilist.List
+	// Mouse state: the region under the pointer, the button held on something
+	// draggable, the double-click guard, and whether a press beside a dialog was
+	// refused because of what is typed in it.
+	hover    string
+	drag     *dragState
+	guard    hit.Repeat
+	formNote bool
+	dlg      dialogState
 
-	historyPicking bool
-	historyList    *uilist.List
-	// historyShown is what the open picker's rows were built from. pushHistory
-	// prepends, so a result landing while the picker is open renumbers m.history
-	// under rows the user is already reading; rerunning against this snapshot
-	// keeps "the row I picked" and "the query that ran" the same thing.
-	historyShown []histEntry
+	pal *palette // open, nil when not
+
+	historyList *uilist.List
 
 	// helpOpen shows the ? keybinding overlay.
 	helpOpen bool
+	// helpScroll is the lines the help overlay is scrolled by when it is taller
+	// than the terminal.
+	helpScroll int
+	// errScroll is the same for the error dialog.
+	errScroll int
 
 	// wb holds the Tests-workbench state: the parsed workspace behind a seeded
 	// `model test --playground` run, its file navigator tree, run results,
@@ -398,16 +611,34 @@ type Model struct {
 	wb workbench
 
 	// DSL model editor
-	editorOpen    bool
-	editor        vimedit.Editor
-	editorCells   *editorCellCache // highlighted lines, recomputed once per buffer revision
-	editorTop     int              // first visible logical line, managed by reflowEditorScroll
-	editorErr     string
-	editorDiags   []dsl.Diagnostic
-	lastEditorDSL string // last DSL value diagnostics were computed for
-	editorDiagRev uint64 // editor revision diagnostics were last refreshed at
-	modelDSL      string // DSL of the currently-loaded model, for edit pre-fill
-	opt           optimizer
+	editorOpen     bool
+	editor         vimedit.Editor
+	editorCells    *editorCellCache // highlighted lines, recomputed once per buffer revision
+	editorTop      int              // first visible logical line, managed by reflowEditorScroll
+	editorPanned   bool             // the text stands at editorLeft instead of following the cursor
+	editorLeft     int              // first column in view while editorPanned
+	editorErr      string
+	editorDiags    []dsl.Diagnostic
+	editorErrRev   uint64 // the revision editorErr is about
+	lastEditorDSL  string // last DSL value diagnostics were computed for
+	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
+	editorApplyRev uint64 // editor revision last sent to the server
+	opt            optimizer
+
+	// API Logs.
+	apiLogTop     int             // the newest-first place of the list's first row
+	apiLogBody    *apiLogRendered // the body the panel last coloured and wrapped
+	apiLogScrolls *apiLogScrolls
+	apiLogHeld    bool // the panel was pressed, so its request stays
+	apiLogGone    bool // the request being read has left the log
+	apiLogShut    bool // the details were closed
+
+	// Tests: which part of the tree is on screen.
+	testsTree *treeView
+	// The results index of the frame being drawn.
+	drawnResults map[string][]modeltest.TestResult
+
+	answers *answerCache // the last list laid out
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -421,6 +652,10 @@ type workbench struct {
 	workspace *modeltest.Workspace
 	files     []*modeltest.TestFile
 	results   []modeltest.TestResult
+	// folderTests is whether the folder the program was started in has tests to
+	// open, and selectFailed that the run of them is to select what failed.
+	folderTests  bool
+	selectFailed bool
 
 	// treeSel is a flat cursor over the visible selectable rows (file rows +
 	// test rows; the tests-dir header is a non-selectable label); see
@@ -436,6 +671,26 @@ type workbench struct {
 	// runGen tags each hermetic run; a testsRanMsg from an older generation
 	// (its workspace was swapped out mid-run) is dropped.
 	runGen int
+	// savedPath is the test file the editor just saved, until the run that
+	// reads it has landed.
+	savedPath string
+	// selectPath is a new test file whose test is to be selected once it has run.
+	selectPath string
+	// coverageGen is the run whose coverage is to be shown when it lands.
+	coverageGen int
+	// againGen is a run asked for over results already on screen.
+	againGen int
+	// selectName is the test of selectPath, "" for its first, and
+	// explainSelected opens its explanation.
+	selectName      string
+	explainSelected bool
+	// editorOpening is set while the way out of the editor is being said.
+	editorOpening bool
+	editorGen     int // moves on to call off the pending editor
+	// ranModel is the DSL results ran with, "" for the files' own.
+	ranModel string
+	// covOf names the one test file coverage counts, "" for the whole suite.
+	covOf string
 
 	// coverage is the coverage report from the last hermetic run (see
 	// runSuiteCmd, which always computes it), or nil before any run this
@@ -448,43 +703,46 @@ type workbench struct {
 	coverage     *modeltest.Coverage
 	showCoverage bool
 	coverageErr  string
-	// covScroll and detailScroll are the wheel-scroll offsets for the two
-	// capLines-capped Tests panes that aren't cursor lists: the coverage report
-	// (covScroll) and the verbose detail card below the tree (detailScroll). The
-	// mouse wheel scrolls them (see handleWheel); detailScroll resets to 0 on any
-	// selection change since the card's content follows the selected node.
-	covScroll    int
-	detailScroll int
+	// covScroll is the coverage report's wheel-scroll offset.
+	covScroll int
 
-	// verbose toggles ("v") whether the Tests section stacks the selected
-	// node's explanation below the navigator tree. Off by default, so the tree
-	// renders full-width.
+	// unshown and hidden are the results the reveal has not reached, as of the
+	// last snapReveal; zero means all are shown.
+	unshown int
+	hidden  map[string]bool
+
+	// verbose toggles ("v") whether the Tests section shows the selected node's
+	// explanation in the side panel. Off by default, so the tree renders
+	// full-width.
 	verbose bool
 
-	// "new test file" prompt: a single-line filename input opened by "n" from
+	// "new test file" prompt: a single-line filename input opened by "a" from
 	// the Tests file list. newPromptInput holds the typed text; newPromptDir is
 	// the tests directory (relative to workspace.Root) resolved from the
 	// manifest's first tests: glob (or "tests" when there is none), shown
 	// alongside the input and used to build the target path on submit.
 	newPromptOpen  bool
 	newPromptInput string
+	newPromptErr   string // inline message under the input; cleared by the next edit
 	newPromptDir   string
 }
 
 func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, modelID string) Model {
-	sp := spinner.New(spinner.WithSpinner(spinner.Dot), spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary)))
+	sp := spinner.New(spinner.WithSpinner(icons.Spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary)))
 
+	clock := motion.NewClock()
 	// A lightly-damped spring gives scrolling momentum without overshoot.
-	graphSpring := harmonica.NewSpring(harmonica.FPS(graphFPS), 8.0, 1.0)
-	entranceSpring := harmonica.NewSpring(harmonica.FPS(30), 7.0, 0.9)
-
-	// The mono theme boots settled — no motion to speak of, so the entrance
-	// animation is skipped entirely. Reduced motion (an explicit opt-out, or an
-	// environment where constant repaints are costly/ugly) skips it too — the
-	// same intent that already suppresses the ambient gradient drift.
-	entering, entranceFrac := true, 1.0
-	if style.Active.Name == "mono" || reducedMotion() {
-		entering, entranceFrac = false, 0
+	clock.DefineSpring("graph", 8.0, 1.0, 0.5)
+	clock.DefineSpring("entrance", 7.0, 0.9, 0.01)
+	// The nav glide is a quick, slightly underdamped spring: it settles in under
+	// 150ms (eps is a few hundredths of a row, invisible) with a small overshoot.
+	clock.DefineSpring("nav", 120.0, 0.65, 0.06)
+	clock.Jump("nav", float64(secProfiles))
+	// The entrance starts off-screen. When motion is off (mono theme, reduced
+	// motion, or a test) the clock reports the settled end state instead, so
+	// the frame boots settled with nothing to animate.
+	if motion.Enabled() {
+		clock.Jump("entrance", 1)
 	}
 
 	profile := cli.Config.Active
@@ -497,27 +755,30 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 
 	m := Model{
-		cli:            cli,
-		client:         cl,
-		ctx:            ctx,
-		spinner:        sp,
-		sh:             shell.New(),
-		entering:       entering,
-		entranceFrac:   entranceFrac,
-		entranceSpring: entranceSpring,
-		section:        secProfiles,
-		apiLogPretty:   true,
-		version:        cli.Version,
-		storeID:        storeID,
-		modelID:        modelID,
-		profile:        profile,
-		apiURL:         apiURL,
-		profileURL:     profileURL,
-		connMerges:     cli.Config.Merges(),
-		graphSpring:    graphSpring,
-		graphCache:     &fga.DiagramCache{},
-		loading:        true,
-		pendingLoads:   initialPendingLoads(storeID),
+		cli:           cli,
+		client:        cl,
+		ctx:           ctx,
+		spinner:       sp,
+		sh:            shell.New(),
+		clock:         clock,
+		lastInput:     clock.Now(),
+		section:       secProfiles,
+		apiLogPretty:  true,
+		apiLogDrawn:   &apiLogFrame{},
+		apiLogListed:  &apiLogListed{},
+		apiLogBody:    &apiLogRendered{},
+		apiLogScrolls: &apiLogScrolls{},
+		apiLogTab:     apiLogTabRespBody,
+		version:       cli.Version,
+		server:        version.Server(),
+		storeState:    storeState{storeID: storeID, modelID: modelID, storeProfile: profile},
+		profile:       profile,
+		apiURL:        apiURL,
+		profileURL:    profileURL,
+		connMerges:    cli.Config.Merges(),
+		graphCache:    &fga.DiagramCache{},
+		loading:       true,
+		pendingLoads:  initialPendingLoads(storeID),
 		// Generations start at 1, not 0: 0 is reserved as the "untagged"
 		// sentinel (see staleGen) so messages built by tests/code that don't
 		// set a generation are never mistaken for stale. Starting real
@@ -541,17 +802,24 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		modelsList:     uilist.New(),
 		changesList:    uilist.New(),
 		assertionsList: uilist.New(),
-		paletteList:    uilist.New(),
 		historyList:    uilist.New(),
 		editor:         vimedit.New(),
 		editorCells:    &editorCellCache{},
+		testsTree:      &treeView{},
+		answers:        &answerCache{},
 		toasts:         toast.New(),
 	}
-	// Advertise the "/" filter on every section list and hint at what each one
-	// matches on. Filtering is gated behind "/" (single letters are section
-	// actions like n/e/d/r), so the hint is the main way users discover it.
-	// Placeholders stay short: the section lists render in a ~40%-width master
-	// pane, so anything much longer than the "match any field" hint truncates.
+	for name, l := range map[string]*uilist.List{
+		"profiles": m.profilesList, "stores": m.storesList, "tuples": m.tuplesList, "models": m.modelsList,
+		"changes": m.changesList, "assertions": m.assertionsList, "history": m.historyList,
+	} {
+		l.SetName(name)
+	}
+	m.sh.SetSidebarMode(m.savedSidebar())
+	m.drawPalette()
+	// The heading shows a section list's filter, so the lists need no row of
+	// their own for it. Each input hints at what it matches on, in few words: it
+	// shares the row with the section's name and the count.
 	tuplePlaceholder := "match any field"
 	for _, fl := range []struct {
 		list        *uilist.List
@@ -563,23 +831,34 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		{m.changesList, tuplePlaceholder},
 		{m.assertionsList, tuplePlaceholder},
 	} {
-		fl.list.SetFilterHint("press / to filter")
+		fl.list.HideTitleBar()
 		fl.list.SetFilterPlaceholder(fl.placeholder)
 	}
-	// Tuples has two filters: "/" narrows the rows already loaded, "f" re-reads
-	// from the server. Name them apart here so they don't read as one key. This
-	// hint shares the same ~21-column budget as the one above — anything longer
-	// wraps, and the overflow drops the status bar entirely.
-	m.tuplesList.SetFilterHint("/ find · f filter")
-	m.tuplesList.SetFilterPrompt("find: ")
+	// d is delete in these sections, so it (and u) must never page the list.
+	// Changes has no d command and keeps them.
+	for _, l := range []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.assertionsList} {
+		l.DropPageKeys("d", "u")
+	}
 
 	m.renewReqCtx()
-	m.qmode = 0
-	m.populatePalette()
-	m.populateProfiles()
-	if storeID == "" {
-		m.status = "no store selected — pick one in Stores"
+	m.markLoading(secStores)
+	if storeID != "" {
+		m.markLoading(secModel, secTuples, secAssertions)
+		m.assertAsked = modelID
+		m.startChangesLoad() // for Init, which cannot mark it itself
 	}
+	m.qmode = 0
+	m.populateProfiles()
+	// Where "ofga model test" looks, and no further.
+	_, err := modeltest.FindWorkspaceRoot(".")
+	m.wb.folderTests = err == nil
+	return m
+}
+
+// bareModel is the model of a plain `ofga playground`, on the profile's store.
+func bareModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, modelID string) Model {
+	m := newModel(ctx, cli, cl, storeID, modelID)
+	m.landing = storeID != ""
 	return m
 }
 
@@ -600,35 +879,40 @@ func initialPendingLoads(storeID string) int {
 
 // Init kicks off initial loads.
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.spinner.Tick, loadStoresCmd(m.ctx, m.client, m.storesGen)}
+	cmds := []tea.Cmd{m.spinner.Tick, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen)}
+	// Pushed first so the more specific notices below stay on top of it.
+	// The sandbox's hint waits for its stores, to count them.
+	if m.firstRun && !m.hintDue {
+		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: icons.ASCII(firstRunHint), stays: true} })
+	}
 	if m.bootNotice != "" {
 		notice := m.bootNotice
 		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: notice} })
 	}
 	if m.glyphHint {
 		cmds = append(cmds, func() tea.Msg {
-			return bootNoticeMsg{text: "glyphs: nerdfont (detected) — press ctrl+g if they show as boxes"}
+			return bootNoticeMsg{text: "Icons: nerdfont (detected), ctrl+g changes them if they show as boxes"}
 		})
 	}
-	if m.entering {
-		cmds = append(cmds, entranceTick())
+	// The clock runs a single tick chain: only the first of these returns a
+	// command; the rest ride the chain it started.
+	if m.clock.Value("entrance") > 0 {
+		cmds = append(cmds, m.clock.SetTarget("entrance", 0))
 	}
-	if style.Active.Name != "mono" && !reducedMotion() {
-		cmds = append(cmds, driftTick())
-	}
+	cmds = append(cmds, m.clock.Play("logo", logoDraw), m.clock.StartLoop("breathe", breathePeriod))
 	if m.storeID != "" {
 		cmds = append(cmds,
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
-			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen),
-			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
+			m.changesCmd(),
+			loadAssertionsCmd(m.ctxFor(secAssertions), m.client, m.storeID, m.modelID, m.assertLoadGen),
 		)
 	}
 	return tea.Batch(cmds...)
 }
 
-// startModelCmd loads the model to show on startup (or after a profile switch):
-// the specific persisted model when one is configured, otherwise the store's
+// startModelCmd loads the model to show on startup, after a profile switch or on
+// a reload: the specific persisted model when one is configured, otherwise the store's
 // latest. Loading the persisted model keeps a deliberately-chosen older model
 // selected across restarts instead of snapping back to latest.
 //
@@ -638,9 +922,9 @@ func (m Model) Init() tea.Cmd {
 // generation newModel already seeded, matching initialPendingLoads' budget.
 func (m Model) startModelCmd() tea.Cmd {
 	if m.modelID != "" {
-		return loadModelByIDCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.modelGen)
+		return loadModelByIDCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelID, m.modelGen)
 	}
-	return loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
+	return loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen)
 }
 
 // modelIDRE matches a ULID, mirroring the SDK's own authorization-model-id
@@ -651,12 +935,27 @@ var modelIDRE = regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$`)
 // rejection (HTTP 401/403), which the SDK surfaces as *openfga.AuthenticationError.
 func isPermissionErr(err error) bool {
 	var authErr *openfga.AuthenticationError
-	return errors.As(err, &authErr)
+	return errors.As(err, &authErr) || tokenRefused(err)
+}
+
+// isCredentialsErr is isPermissionErr for a 401 only.
+func isCredentialsErr(err error) bool {
+	var authErr *openfga.AuthenticationError
+	return errors.As(err, &authErr) && authErr.StatusCode() == http.StatusUnauthorized || tokenRefused(err)
+}
+
+// isForbiddenErr reports a request the server's own API answered with 403.
+func isForbiddenErr(err error) bool {
+	var authErr *openfga.AuthenticationError
+	return errors.As(err, &authErr) && authErr.StatusCode() == http.StatusForbidden
 }
 
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
+	defer cli.HoldWarnings()()
 	appearance.Detect(cli)
+	motion.Auto(style.Active.Name, cli.Config.MotionMode())
+	firstRun := !cli.Config.Existed()
 	r, bootNotice, err := startupConnection(cli)
 	if err != nil {
 		return err
@@ -666,8 +965,9 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 	if err != nil {
 		return err
 	}
-	m := newModel(ctx, cli, cl, r.StoreID, r.ModelID)
+	m := bareModel(ctx, cli, cl, r.StoreID, r.ModelID)
 	m.bootNotice = bootNotice
+	m.firstRun = firstRun
 	return launch(ctx, cli, m, rec)
 }
 
@@ -684,7 +984,7 @@ func startupConnection(cli *cli.CLI) (r config.Resolved, bootNotice string, err 
 	// the Model panel loads the store's latest model, with a one-time notice.
 	badModel := func() bool { return r.ModelID != "" && !modelIDRE.MatchString(r.ModelID) }
 	if badModel() {
-		bootNotice = fmt.Sprintf("ignored invalid pinned model id %q — loading the store's latest model", r.ModelID)
+		bootNotice = fmt.Sprintf("ignored invalid pinned model id %q: loading the store's latest model", r.ModelID)
 		if cli.Overrides.APIURL == "" {
 			active := cli.Config.ActiveName(cli.Overrides)
 			if p, ok := cli.Config.Get(active); ok && p.ModelID == r.ModelID {
@@ -718,10 +1018,6 @@ func startupConnection(cli *cli.CLI) (r config.Resolved, bootNotice string, err 
 	return r, bootNotice, nil
 }
 
-// launch applies the icon theme, wires the API-log recorder's repaint notify,
-// and runs the tea program for a fully-built model. Shared by Run and
-// RunSeeded. The program is bound to the interrupt-aware context so Ctrl-C /
-// SIGINT tears the TUI down cleanly and cancels any in-flight requests.
 // needsGlyphHint reports whether startup should advertise ctrl+g.
 //
 // The hint exists because ctrl+g is the recovery key for a UI that looks
@@ -738,12 +1034,17 @@ func needsGlyphHint(parsed, resolved icons.Mode) bool {
 	return parsed == icons.ModeAuto && resolved == icons.ModeNerdFont
 }
 
+// launch applies the icon theme, wires the API-log recorder's repaint notify,
+// and runs the tea program for a fully-built model. Shared by Run and
+// RunSeeded. The program is bound to the interrupt-aware context so Ctrl-C /
+// SIGINT tears the TUI down cleanly and cancels any in-flight requests.
 func launch(ctx context.Context, cli *cli.CLI, m Model, rec *apilog.Recorder) error {
+	defer cli.HoldWarnings()()
 	m.recorder = rec
 	mode := icons.Parse(cli.Config.IconsMode())
 	icons.Apply(mode)
 	m.glyphHint = needsGlyphHint(mode, icons.Current())
-	p := tea.NewProgram(m, tea.WithContext(ctx))
+	p := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFilter(hit.Filter))
 	if rec != nil {
 		rec.SetNotify(func() { p.Send(apiLogMsg{}) })
 	}
@@ -771,6 +1072,7 @@ type SeedOptions struct {
 // anything about the ephemeral store/model this run was seeded with.
 func RunSeeded(ctx context.Context, cli *cli.CLI, o SeedOptions) error {
 	appearance.Detect(cli)
+	motion.Auto(style.Active.Name, cli.Config.MotionMode())
 	m := newSeededModel(ctx, cli, o)
 	return launch(ctx, cli, m, apilog.NewRecorder(apiLogHistory))
 }
@@ -792,15 +1094,9 @@ func newSeededModel(ctx context.Context, cli *cli.CLI, o SeedOptions) Model {
 		m.wb.files = o.Workspace.TestFiles
 	}
 	if len(o.Results) > 0 {
-		m.section = secTestResults
-		// Open the navigator on the first failing test's node (its file is
-		// expanded by default), so the most actionable test is highlighted the
-		// moment the panel opens; an all-pass suite lands on the first node.
-		m.wb.treeSel = 0
-		if failIdx := firstFailedTest(o.Results); !o.Results[failIdx].Passed {
-			m.wb.treeSel = m.wbNodeForTest(o.Results[failIdx].Name)
-		}
-		m.clampWbTreeSel()
+		// The arrows move in the tests at once, not in the sidebar.
+		m.section, m.focus = secTestResults, shell.FocusPanel
+		m.selectFirstFailed()
 	}
 	// Present the seeded connection as a distinct EPHEMERAL profile and make it
 	// the active one, so the Profiles panel doesn't show the user's real saved
@@ -841,6 +1137,7 @@ type SandboxOptions struct {
 // written to config.toml.
 func RunSandbox(ctx context.Context, cli *cli.CLI, o SandboxOptions) error {
 	appearance.Detect(cli)
+	motion.Auto(style.Active.Name, cli.Config.MotionMode())
 	rec := apilog.NewRecorder(apiLogHistory)
 	cl, err := newSandboxClient(cli, o.Endpoint, rec)
 	if err != nil {
@@ -881,9 +1178,7 @@ func newSandboxModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, o Sa
 		}
 	}
 	m.adoptEphemeral(name, cl, o.Endpoint, "", "")
-	if o.Endpoint != "" {
-		m.bootNotice = "playground at " + o.Endpoint
-	}
+	m.firstRun, m.hintDue = true, true
 	return m
 }
 
@@ -908,9 +1203,16 @@ func (m *Model) applySandboxWorkspace() {
 	}
 	// Results, coverage and any in-flight run belong to the old workspace.
 	m.wb.results = nil
+	m.clock.Play(testRevealID, 0)
+	m.snapReveal()
 	m.wb.treeSel = 0
+	if m.testsTree != nil {
+		*m.testsTree = treeView{}
+	}
 	m.wb.coverage, m.wb.showCoverage, m.wb.coverageErr = nil, false, ""
-	m.wb.covScroll, m.wb.detailScroll = 0, 0
+	m.wb.covScroll = 0
+	m.wb.savedPath = ""
+	m.forgetSelect()
 	m.wb.running = false
 	m.wb.runGen++
 }
@@ -927,23 +1229,41 @@ func (m *Model) rememberSandboxWorkspace() {
 // --- sizing ---
 
 func (m *Model) resize() {
+	// A selection that was in view stays in view at the new size.
+	if m.apiLogSelInView() {
+		defer m.selectAPILog(m.apiLogSel)
+	}
+	// The shell sizes the main pane from its chrome (sidebar column, top
+	// rows), which View normally fills in, so set it before measuring.
+	m.sh.SetSidebar(m.sidebarNav())
+	m.sh.SetTop("", "", "")
 	m.sh.SetSize(m.width, m.height)
 	w, h := m.sh.MainSize()
-	lw := splitListWidth(w)
-	m.profilesList.SetSize(lw, h)
-	m.storesList.SetSize(lw, h)
-	// Tuples/Changes/Assertions collapse to a full-width bare list in compact
-	// mode (see m.compact), so they size to the full width instead of the
-	// list/detail split's list width.
-	tw := lw
-	if m.compact {
-		tw = w
+	// The lists stand beside the side panel, or take the whole row without it.
+	var side *shell.Panel
+	if !m.compact {
+		side = &shell.Panel{}
 	}
-	m.tuplesList.SetSize(tw, h)
-	m.changesList.SetSize(tw, h)
+	m.sh.SetPanel(side)
+	lw, _ := m.sh.ListSize()
+	m.profilesList.SetSize(lw, h)
+	sh := h
+	if gone := m.goneNote(lw); gone != "" {
+		sh = max(h-1-strings.Count(gone, "\n"), 1)
+	}
+	m.storesList.SetSize(lw, sh)
+	m.storesList.SetCompact(true)
+	m.profilesList.SetTwoLine(lw < profileTableMin)
+	m.storesList.SetTwoLine(lw < profileTableMin)
+	m.refreshProfileRows() // what a name gets depends on the width
+	m.refreshStoreRows()
+	m.tuplesList.SetSize(lw, h)
+	// What a row holds depends on how wide the list is.
+	changesW, assertionsW := m.changesList.Model.Width(), m.assertionsList.Model.Width()
+	m.layoutTuples()
+	m.changesList.SetSize(lw, h)
 	// The assertions panel reserves one line for the pass/fail tally, but only
-	// once a run has produced one. Like the other sections it is a list/detail
-	// split, so the list is sized to the split's list width.
+	// once a run has produced one.
 	ah := h
 	if m.assertHasResults() {
 		ah = h - 1
@@ -951,35 +1271,46 @@ func (m *Model) resize() {
 	if ah < 1 {
 		ah = 1
 	}
-	m.assertionsList.SetSize(tw, ah)
-	// Dialog-hosted lists (palette, model switcher) must fit the modal's
+	m.assertionsList.SetSize(lw, ah)
+	if changesW != lw {
+		m.populateChanges()
+	}
+	if assertionsW != lw {
+		m.populateAssertions()
+	}
+	// Dialog-hosted lists (model switcher, history) must fit the modal's
 	// interior budget, not the full main pane — otherwise the dialog grows
 	// taller than the terminal and its rounded corners clip off-screen.
 	dw, dh := m.sh.DialogSize()
 	if dh > 12 {
 		dh = 12
 	}
-	m.paletteList.SetSize(dw, dh)
-	m.modelsList.SetSize(dw, dh)
+	mh := dh
+	if room := m.versionNoteRoom(); room > 0 {
+		mh = min(dh, room)
+	}
+	// The filter's row and whole versions of two: the list pads what is left of
+	// one with a blank row.
+	m.modelsList.SetSize(dw, 1+(mh-1)/2*2)
 	m.historyList.SetSize(dw, dh)
 	if m.form != nil {
-		formW, formH := m.sh.DialogSize()
-		m.form.SetWidth(formW)
-		m.form.SetHeight(formH)
+		m.fitForm()
 	}
 	if m.graphVP.Width() == 0 {
 		// First time: create the viewport and populate it.
 		m.graphVP = viewport.New(viewport.WithWidth(w), viewport.WithHeight(h))
 		if len(m.graph.Types) > 0 {
-			m.initGraphState()
-			m.graphVP.SetContent(m.renderGraph())
+			m.staleGraph()
 		}
 	} else {
-		// Resize: just update dimensions to preserve scroll offset.
+		// Resize: update dimensions, preserving the scroll offset where the
+		// diagram is laid out as before.
+		oldW, oldExpanded := m.graphVP.Width(), maps.Clone(m.graphExpanded)
 		m.graphVP.SetWidth(w)
 		m.graphVP.SetHeight(m.graphBodyHeight())
 		if len(m.graph.Types) > 0 {
 			m.graphVP.SetContent(m.renderGraph())
+			m.keepGraphInView(oldW != w || !maps.Equal(oldExpanded, m.graphExpanded))
 		}
 	}
 	// A resize can shrink the editor height enough to push the cursor's line
@@ -988,46 +1319,48 @@ func (m *Model) resize() {
 	if m.editorOpen {
 		m.reflowEditorScroll()
 	}
-	// Resolution viewport: a couple of rows below the query header/hint.
-	rh := h - 2
+	// Resolution viewport: below the header line and its blank row.
+	rh := h - 1 - resGap(h)
 	if rh < 1 {
 		rh = 1
 	}
 	if m.resVP.Width() == 0 {
 		m.resVP = viewport.New(viewport.WithWidth(w), viewport.WithHeight(rh))
 	} else {
+		before := m.resVP
 		m.resVP.SetWidth(w)
 		m.resVP.SetHeight(rh)
-	}
-	// API Logs detail viewport follows the same list/detail split; resize it
-	// (preserving scroll) so the response body stays scrollable after a
-	// terminal resize.
-	if m.apiLogVPInit {
-		m.refreshAPILogVP()
+		m.resVP.SetYOffset(m.resVP.YOffset()) // back in range of a taller pane
+		if m.showRes && before.Width() != w {
+			m.refreshResVP()
+			// A tree too wide for both sizes is laid out as before: a reader who
+			// panned it away from its root keeps their place.
+			x := before.XOffset()
+			before.SetXOffset(openingX(before.GetContent(), before.Width(), m.resFocus[0], m.resFocus[1]))
+			if x != before.XOffset() && m.resVP.GetContent() == before.GetContent() {
+				m.resVP.SetXOffset(x)
+			}
+		}
 	}
 	// Async loads (assertions, etc.) call resize() too, at the same terminal
-	// width — only a genuine width change requires rebuilding the query form.
+	// size — only a change of the form's width (the terminal's, or between one
+	// column and two) requires rebuilding the query form.
 	// Rebuilding unconditionally would call qform.Init(), which refocuses field
 	// 0 and drops the cursor blink, yanking focus away from whatever field the
 	// user is mid-typing in. When a rebuild IS needed, the mode/context is
 	// unchanged here, so the fields line up 1:1 and the focused index carries
 	// over via FocusIndex.
-	if m.qform == nil {
+	if fw := m.queryFormWidth(); m.qform == nil {
 		m.rebuildQueryForm()
-		m.qformWidth = w
-	} else if w != m.qformWidth {
-		vals := m.qform.Values()
-		carets := m.qform.Carets()
-		focus := m.qform.FocusedIndex()
-		m.rebuildQueryForm()
-		m.qform.SetValues(vals)
-		m.qform.SetCarets(carets)
-		m.qform.FocusIndex(focus)
-		m.qformWidth = w
+		m.qformWidth = fw
+	} else if fw != m.qformWidth {
+		m.rebuildQueryFormKeeping()
+		m.qformWidth = fw
 	}
+	// A resize that leaves the form's width alone does not rebuild it; it
+	// still needs the new height.
+	m.qform.SetHeight(h - 2)
 }
-
-func (m *Model) contentSize() (int, int) { return m.sh.MainSize() }
 
 // setResPathOnly switches the resolution view between the full tree and the
 // collapsed ACL path, re-rendering and resetting the scroll. Shared by the `p`
@@ -1046,18 +1379,39 @@ func (m *Model) refreshResVP() {
 	}
 	// vals carry the query the resolution ran for: [user, relation, object].
 	user, relation, object := m.result.vals[0], m.result.vals[1], m.result.vals[2]
+	tree := m.resTree
 	if m.resPathOnly {
-		if p := fga.GrantedPath(m.resTree); p != nil {
-			m.resVP.SetContent(fga.RenderResolution(p, user, object, relation))
-		} else {
-			m.resVP.SetContent(style.Faint.Render("no granting path — this relation doesn't resolve to the user"))
-		}
-		return
+		tree = fga.GrantedPath(tree)
 	}
-	m.resVP.SetContent(fga.RenderResolution(m.resTree, user, object, relation))
+	// A denied check is never on the path view, so this says only why an allowed
+	// one has nothing to draw.
+	none := "no path to draw here"
+	if m.resCut {
+		none = "not every branch was checked"
+	}
+	body := lipgloss.Wrap(style.Faint.Render(none), m.resVP.Width(), "")
+	m.resFocus = [2]int{}
+	if tree != nil {
+		body, m.resFocus[0], m.resFocus[1] = fga.DrawResolution(tree, user, object, relation)
+	}
+	body = centreIfFits(body, m.resVP.Width())
+	m.resVP.SetContent(body)
+	// A tree wider than the pane starts left-aligned (nothing clipped at column
+	// 0) unless that would hide the root, the box the reader looks for first:
+	// then it opens scrolled to the root, and toward the branch that decided as
+	// far as the root allows. A narrower tree is centred instead.
+	m.resVP.SetXOffset(openingX(body, m.resVP.Width(), m.resFocus[0], m.resFocus[1]))
 }
 
 // --- list population ---
+
+// sparkBadge marks the seeded profile: the spark glyph, or "*" with glyphs off.
+func sparkBadge() string {
+	if icons.Current() == icons.ModeOff {
+		return "*"
+	}
+	return style.IconSpark
+}
 
 func (m *Model) populateProfiles() {
 	names := m.cli.Config.ProfileNames()
@@ -1072,34 +1426,98 @@ func (m *Model) populateProfiles() {
 			desc = "active · " + desc
 		}
 		items = append(items, uilist.Item{
-			TitleText: style.IconSpark + " " + safeText(m.ephemeralProfile),
+			TitleText: sparkBadge() + " " + safeText(m.ephemeralProfile),
 			DescText:  desc,
 			Filter:    safeText(m.ephemeralProfile),
 			ID:        m.ephemeralProfile,
 			Index:     len(items),
+			Cells: profileCells(m.ephemeralProfile == m.profile, sparkBadge()+" "+safeText(m.ephemeralProfile),
+				safeText(m.ephemeralEndpoint), "", m.ephemeralStoreID),
 		})
 	}
 	for _, name := range names {
 		p, _ := m.cli.Config.Get(name)
 		safeName := safeText(name)
-		desc := safeText(p.APIURL)
+		desc := safeURL(p.APIURL)
+		if u := m.addressInUse(name); u != "" {
+			desc = safeURL(u)
+		}
+		cells := profileCells(name == m.profile, safeName, desc, safeText(p.ResolvedAuth().Method), p.StoreID)
 		if name == m.profile {
 			desc = "active · " + desc
 		}
-		items = append(items, uilist.Item{TitleText: safeName, DescText: desc, Filter: safeName, ID: name, Index: len(items)})
+		items = append(items, uilist.Item{TitleText: safeName, DescText: desc, Filter: safeName, ID: name, Index: len(items), Cells: cells})
 	}
+	m.setProfileColumns(items)
 	m.profilesList.SetItems(items)
 	m.profilesList.SelectID(m.profile)
 }
 
+// refreshProfileRows redraws the Profiles rows after a profile's store changed,
+// keeping the highlighted row.
+func (m *Model) refreshProfileRows() {
+	sel, ok := m.profilesList.Selected()
+	m.populateProfiles()
+	if ok {
+		m.profilesList.SelectID(sel.ID)
+	}
+}
+
 func (m *Model) populateStores() {
+	m.storesList.SetItems(m.storeItems())
+	m.selectCurrentStore()
+}
+
+// storeItems builds the one-line Stores rows: the name on the left and the
+// middle-elided ID right-aligned and faint, filterable on the full ID.
+func (m *Model) storeItems() []uilist.Item {
+	w := max(m.storesList.Model.Width()-4, 1) // selection bar, padding, gap before a scrollbar
 	items := make([]uilist.Item, len(m.stores))
 	for i, s := range m.stores {
 		name, id := safeText(s.Name), safeText(s.ID)
-		items[i] = uilist.Item{TitleText: name, DescText: id, Filter: name + " " + id, ID: s.ID, Index: i}
+		title, short := name, midElide(id)
+		if s.ID == m.storeID {
+			title += " " + activeMark(true)
+		}
+		if gap := w - lipgloss.Width(title) - lipgloss.Width(short); gap >= 2 {
+			title += strings.Repeat(" ", gap) + style.Faint.Render(short)
+		}
+		items[i] = uilist.Item{TitleText: title, DescText: id, Filter: name + " " + id, ID: s.ID, Index: i,
+			Cells: m.storeCells(s)}
 	}
-	m.storesList.SetItems(items)
-	m.selectCurrentStore()
+	m.setStoreColumns(items)
+	m.storesDrawn = m.clock.Now()
+	return items
+}
+
+// midElide shortens a long ID (a 26-character ULID) to its first 6 and last 4
+// characters around an ellipsis; shorter strings are returned unchanged.
+func midElide(id string) string {
+	r := []rune(id)
+	if len(r) <= 11 {
+		return id
+	}
+	return string(r[:6]) + "…" + string(r[len(r)-4:])
+}
+
+// elideMiddle shortens a name to n runes, keeping both of its ends.
+func elideMiddle(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n || n < 3 {
+		return s
+	}
+	head := n / 2
+	return string(r[:head]) + "…" + string(r[len(r)-(n-1-head):])
+}
+
+// refreshStoreRows re-lays the Stores rows for the current pane width, keeping
+// the highlighted row.
+func (m *Model) refreshStoreRows() {
+	sel, ok := m.storesList.Selected()
+	m.storesList.SetItems(m.storeItems())
+	if ok {
+		m.storesList.SelectID(sel.ID)
+	}
 }
 
 func (m *Model) selectCurrentStore() {
@@ -1118,33 +1536,31 @@ func (m Model) tupleContains(id string) bool {
 }
 
 func (m *Model) populateTuples() {
-	userW := 0
-	if m.compact {
-		for _, t := range m.tuples {
-			if w := lipgloss.Width(safeText(t.Key.User)); w > userW {
-				userW = w
-			}
-		}
-	}
+	now := m.clock.Now()
+	m.tuplesDrawn = now
+	m.tupleIndex = make(map[string]int, len(m.tuples))
+	m.tupleNameWidths = [3]int{}
 	items := make([]uilist.Item, len(m.tuples))
 	for i, t := range m.tuples {
-		user := safeText(t.Key.User)
-		title := user
-		desc := safeText(t.Key.Relation) + " → " + safeText(t.Key.Object)
-		if m.compact {
-			pad := strings.Repeat(" ", userW-lipgloss.Width(user))
-			title = user + pad + "  " + desc
-			desc = ""
+		user, rel, object := safeText(t.Key.User), safeText(t.Key.Relation), safeText(t.Key.Object)
+		written := ""
+		if !t.Timestamp.IsZero() {
+			written = ago(now, t.Timestamp)
 		}
+		for c, name := range []string{user, rel, object} {
+			m.tupleNameWidths[c] = max(m.tupleNameWidths[c], lipgloss.Width(name))
+		}
+		m.tupleIndex[tupleRowKey(t.Key)] = i
 		items[i] = uilist.Item{
-			TitleText: title,
-			DescText:  desc,
+			TitleText: user,
+			DescText:  rel + " " + icons.Arrow() + " " + object,
+			Cells:     []string{user, rel, object, written},
 			Filter:    safeText(fga.FormatTuple(t.Key)),
 			ID:        fga.FormatTuple(t.Key),
 			Index:     i,
 		}
 	}
-	m.tuplesList.SetCompact(m.compact)
+	m.layoutTuples()
 	m.tuplesList.SetItems(items)
 	if m.pendingTupleSelect != "" {
 		id := m.pendingTupleSelect
@@ -1158,96 +1574,70 @@ func (m *Model) populateTuples() {
 		if !found && !m.tupleMutating {
 			switch {
 			case !m.tupleContains(id) && m.tupleFilters.applied.Active():
-				m.status = "written — the active filter hides it (press f)"
+				m.status = "written, the server filter hides it (f edits it)"
 			case m.tupleContains(id):
-				m.status = "written — the / find hides it"
+				m.status = "written, the / filter hides it"
 			case m.tuplesCapped:
-				m.status = "written — beyond the " + itoa(tuplesDisplayCap) + " rows shown (press f to narrow)"
+				m.status = "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (f opens the server filter)"
 			}
 		}
 	}
 }
 
+// versionName is what a message calls the model version id: by the time it was
+// written, which its ULID holds.
+func versionName(id string) string {
+	if u, err := ulid.ParseStrict(id); err == nil {
+		return "model version written " + localStamp(u.Timestamp())
+	}
+	return "model version " + short(safeText(id))
+}
+
 func (m *Model) populateModels() {
 	items := make([]uilist.Item, len(m.models))
 	for i, md := range m.models {
-		desc := "schema " + safeText(md.SchemaVersion)
+		// The marks first: a narrow dialog cuts the row from the right.
+		var parts []string
 		if i == 0 {
-			desc += "  · latest"
+			parts = append(parts, "latest")
 		}
+		if md.ID == m.modelID {
+			parts = append(parts, "open now")
+		}
+		// A version's ID is a ULID, so it holds the time it was written.
+		if u, err := ulid.ParseStrict(md.ID); err == nil {
+			parts = append(parts, localStamp(u.Timestamp()))
+		}
+		// The schema last: it is what a narrow dialog can best do without.
+		desc := strings.Join(append(parts, "schema "+safeText(md.SchemaVersion)), " · ")
 		id := safeText(md.ID)
 		items[i] = uilist.Item{TitleText: id, DescText: desc, Filter: id, ID: md.ID, Index: i}
 	}
 	m.modelsList.SetItems(items)
 }
 
-func (m *Model) populateChanges() {
-	items := make([]uilist.Item, len(m.changes))
-	for i, ch := range m.changes {
-		op := "＋ write"
-		if ch.Operation == "TUPLE_OPERATION_DELETE" {
-			op = "－ delete"
-		}
-		ts := ch.Timestamp.Format("2006-01-02 15:04:05")
-		tuple := safeText(fga.FormatTuple(ch.TupleKey))
-		title := tuple
-		desc := ts + "  " + op
-		if m.compact {
-			title = ts + "  " + op + "   " + tuple
-			desc = ""
-		}
-		items[i] = uilist.Item{
-			TitleText: title,
-			DescText:  desc,
-			Filter:    tuple,
-			Index:     i,
-		}
-	}
-	m.changesList.SetCompact(m.compact)
-	m.changesList.SetItems(items)
-}
-
-func (m *Model) populateAssertions() {
-	items := make([]uilist.Item, len(m.assertions))
-	for i, a := range m.assertions {
-		exp := "expect allow"
-		if !a.Expectation {
-			exp = "expect deny"
-		}
-		filter := safeText(a.TupleKey.User) + " " + safeText(a.TupleKey.Relation) + " " + safeText(a.TupleKey.Object)
-		title := filter
-		desc := exp
-		if i < len(m.assertResults) && m.assertResults[i].ran {
-			r := m.assertResults[i]
-			if r.pass {
-				desc = style.Success.Render(style.IconCheck+" PASS") + style.Faint.Render(" · "+exp)
-			} else {
-				desc = style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" · got "+boolWord(r.got))
-			}
-		}
-		if m.compact {
-			title = desc + "  " + title
-			desc = ""
-		}
-		items[i] = uilist.Item{TitleText: title, DescText: desc, Filter: filter, ID: filter, Index: i}
-	}
-	m.assertionsList.SetCompact(m.compact)
-	m.assertionsList.SetItems(items)
-	if m.pendingAssertionSelect != "" {
-		m.assertionsList.SelectID(m.pendingAssertionSelect)
-		m.pendingAssertionSelect = ""
-	}
-}
-
-// assertHasResults reports whether any assertion has been run (and thus has a
-// badge / tally to show).
+// assertHasResults reports whether any assertion has a verdict or an error (and
+// thus a tally to show).
 func (m Model) assertHasResults() bool {
 	for _, r := range m.assertResults {
-		if r.ran {
+		if r.ran || r.errored {
 			return true
 		}
 	}
 	return false
+}
+
+// closeRes closes the resolution tree. A tree opened from Assertions returns
+// there, on the same row; one opened from Tuple Queries stays in Tuple Queries.
+func (m *Model) closeRes() {
+	m.showRes = false
+	if m.resFromAssert {
+		m.resFromAssert = false
+		m.section = secAssertions
+	}
+	if m.resTyped {
+		m.enterQueryEdit()
+	}
 }
 
 func assertResultWord(r assertResult) string {
@@ -1255,14 +1645,6 @@ func assertResultWord(r assertResult) string {
 		return "assertion passed"
 	}
 	return "assertion FAILED (got " + boolWord(r.got) + ")"
-}
-
-func (m *Model) populatePalette() {
-	items := make([]uilist.Item, len(sectionNames))
-	for i, name := range sectionNames {
-		items[i] = uilist.Item{TitleText: "Go to " + name, DescText: "section " + itoa(i+1), Filter: name, ID: itoa(i), Index: i}
-	}
-	m.paletteList.SetItems(items)
 }
 
 // populateHistory refills the rerun picker. Rows mirror the one-line history
@@ -1273,9 +1655,14 @@ func (m *Model) populateHistory() {
 	// so without this the next open reappears silently narrowed.
 	m.historyList.ResetFilter()
 	m.historyShown = append([]histEntry(nil), m.history...)
+	m.historyList.SetItems(m.historyItems())
+}
+
+// historyItems is the picker's rows for the entries it was opened on.
+func (m *Model) historyItems() []uilist.Item {
 	items := make([]uilist.Item, len(m.historyShown))
 	for i, h := range m.historyShown {
-		verdict := ""
+		verdict := " · " + answerWords(h.mode, h.found)
 		if h.mode == "check" {
 			verdict = " · denied"
 			if h.ok {
@@ -1290,35 +1677,182 @@ func (m *Model) populateHistory() {
 			Index:     i,
 		}
 	}
-	m.historyList.SetItems(items)
+	return items
 }
 
 func (m *Model) rebuildQueryForm() {
-	w, h := m.contentSize()
-	// Leave a small margin for the fields' own focus accent so they don't
-	// touch the panel edge or get clipped.
-	w -= 2
-	if w < 1 {
-		w = 1
-	}
-	m.qform = buildQueryForm(queryModes[m.qmode], w, m.qShowContext)
+	_, h := m.contentSize()
+	m.qform = buildQueryForm(queryModes[m.qmode], m.queryFormWidth(), m.qShowContext, m.graph)
 	m.qform.SetHeight(h - 2)
-	m.qform.SetHighlight(style.FieldHighlight())
 	m.qform.Init()
+	m.layoutQueryForm()
+	if first := m.firstField(); first != 0 {
+		m.qform.FocusIndex(first)
+	}
+	m.refreshQuerySuggestions()
+	if !m.editing || m.qbtn != "" {
+		m.qform.Blur()
+	}
+}
+
+// rebuildQueryFormKeeping rebuilds the query form for the current mode and
+// model while keeping its values, carets and focused field. Callers must not
+// have changed the mode, so the fields line up one to one.
+func (m *Model) rebuildQueryFormKeeping() {
+	if m.qform == nil {
+		m.rebuildQueryForm()
+		return
+	}
+	vals := m.qform.Values()
+	carets := m.qform.Carets()
+	focus := m.qform.FocusedIndex()
+	m.rebuildQueryForm()
+	m.qform.SetValues(vals)
+	m.qform.SetCarets(carets)
+	m.qform.FocusIndex(focus)
+	m.refreshQuerySuggestions()
+	if !m.editing || m.qbtn != "" {
+		m.qform.Blur()
+	}
 }
 
 // cycleQueryMode advances the active query mode by dir (+1 next, -1 previous),
-// wrapping around, and rebuilds the form for the new mode. Centralizing the
-// wrap keeps the backward direction from underflowing.
+// wrapping around, and rebuilds the form for the new mode. Each value moves to
+// the field with the same label in the new mode (a type field with no value of
+// its own takes its id's type, other fields with no match start empty), and the
+// context fields follow. Centralizing the wrap keeps the
+// backward direction from underflowing.
 func (m *Model) cycleQueryMode(dir int) {
 	n := len(queryModes)
-	m.qmode = (m.qmode + dir + n) % n
+	m.setQueryMode((m.qmode + dir + n) % n)
+}
+
+// showParkedTree opens the resolution tree that landed while the form had
+// focus, another mode or another section was on screen. It never opens over a
+// focused form: the tree waits until the user is off it.
+func (m *Model) showParkedTree() {
+	if m.section != secQuery || m.editing || m.qmode != 0 {
+		return
+	}
+	tree, cut := m.modeKept[0].tree, m.modeKept[0].cut
+	if tree == nil {
+		return
+	}
+	m.modeKept[0].tree, m.modeKept[0].cut = nil, false
+	m.openRes(tree, cut)
+}
+
+// graphFor is the loaded graph when it is modelID's, and nil otherwise: only
+// the model a check ran with says anything about its tuples.
+func (m *Model) graphFor(modelID string) *fga.Graph {
+	if g := m.graph; g.ModelID() != "" && g.ModelID() == modelID {
+		return &g
+	}
+	return nil
+}
+
+// openRes shows a resolution tree, on the granting path when there is one.
+func (m *Model) openRes(tree *fga.ResNode, cut bool) {
+	m.resTree, m.resCut = tree, cut
+	m.showRes = true
+	m.setResPathOnly(fga.GrantedPath(tree) != nil)
+}
+
+// setQueryMode switches to query mode i and rebuilds the form, carrying values
+// and carets to the field with the same label and the context fields along. The
+// focus goes with its label too.
+func (m *Model) setQueryMode(i int) {
+	m.qbtn = ""
+	// A choice in a list, and the way back to one, are of the mode left.
+	m.result.pick, m.walk = 0, nil
+	oldMode := queryModes[m.qmode]
+	var oldVals []string
+	var oldCarets []int
+	focus := 0
+	if m.qform != nil {
+		oldVals, oldCarets = m.qform.Values(), m.qform.Carets()
+		focus = m.qform.FocusedIndex()
+	}
+	oldLabels, _ := queryLabels(oldMode, m.graph)
+	if oldVals != nil {
+		if m.qmem == nil {
+			m.qmem = map[string]string{}
+		}
+		for j := 0; j < queryFieldCount(oldMode); j++ {
+			if oldLabels[j] != "" {
+				m.qmem[oldLabels[j]] = oldVals[j]
+			}
+			// A type the id already says is not remembered, so it follows the id.
+			if src, ok := typeSources[oldLabels[j]]; ok && (oldVals[j] == "" || oldVals[j] == typeFromID(oldLabels[j], m.qmem[src])) {
+				delete(m.qmem, oldLabels[j])
+			}
+		}
+	}
+	// A field's own error is about the values on screen, which may be corrected
+	// under the other mode, so it is dropped rather than parked.
+	if m.result.ofField && i != m.qmode {
+		m.setResult(queryResultMsg{})
+		m.hasResult, m.status = false, ""
+	}
+	// Park the shown result with the mode it belongs to and bring back the
+	// target mode's own, so a mode switch never throws a result away.
+	m.modeKept[m.qmode].res, m.modeKept[m.qmode].has = m.result, m.hasResult
+	m.qmode = i
+	m.setResult(m.modeKept[i].res)
+	m.hasResult = m.modeKept[i].has
+	m.showParkedTree()
 	m.rebuildQueryForm()
-	m.hasResult = false
+	if oldVals == nil {
+		return
+	}
+	vals, carets := m.qform.Values(), m.qform.Carets()
+	newMode := queryModes[m.qmode]
+	newLabels, _ := queryLabels(newMode, m.graph)
+	for i := 0; i < queryFieldCount(newMode); i++ {
+		if newLabels[i] == "" {
+			continue
+		}
+		v, ok := m.qmem[newLabels[i]]
+		if src, isType := typeSources[newLabels[i]]; isType && !ok {
+			v = typeFromID(newLabels[i], m.qmem[src])
+			ok = v != ""
+		}
+		if ok {
+			vals[i], carets[i] = v, -1
+		}
+		for j := 0; j < queryFieldCount(oldMode); j++ {
+			if oldLabels[j] == newLabels[i] {
+				vals[i], carets[i] = oldVals[j], oldCarets[j]
+			}
+		}
+	}
+	// The context toggle and its fields sit after the mode's inputs.
+	oldN, newN := queryFieldCount(oldMode), queryFieldCount(newMode)
+	for k := 0; oldN+k < len(oldVals) && newN+k < len(vals); k++ {
+		vals[newN+k], carets[newN+k] = oldVals[oldN+k], oldCarets[oldN+k]
+	}
+	m.qform.SetValues(vals)
+	// The toggle and context fields follow the mode's inputs, so they stay
+	// focused across the n=3 / n=2 boundary (FocusIndex clamps the end). An
+	// input keeps its label when the new mode has a field with that label.
+	if focus >= oldN {
+		focus += newN - oldN
+	} else if oldLabels[focus] != "" {
+		if i := slices.Index(newLabels[:newN], oldLabels[focus]); i >= 0 {
+			focus = i
+		}
+	}
+	m.qform.FocusIndex(focus)
+	m.qform.SetCarets(carets)
+	if !m.editing {
+		m.qform.Blur()
+	}
+	m.refreshQuerySuggestions()
 }
 
 // setQueryError shows msg as the persistent query error in the panel body
-// (red), cleared only by the next query. Every query error — an API failure,
+// (red) until the next query; a field's own error also goes when that field is
+// edited or the mode is switched. Every query error — an API failure,
 // bad context / contextual tuples, or missing fields — is surfaced this way
 // (not as a transient toast) so error presentation is consistent.
 // It does not touch loading/pendingLoads itself: most callers invoke this
@@ -1327,35 +1861,80 @@ func (m *Model) cycleQueryMode(dir int) {
 // load. Callers that do begin a load before validating (rerunHistory) must
 // call endLoad themselves alongside this.
 func (m *Model) setQueryError(msg string) {
-	m.result = queryResultMsg{err: errors.New(msg)}
+	m.queryGen++ // an earlier run's answer must not replace the error
+	m.noteUnanswered(queryModes[m.qmode])
+	m.queryPendingGen = 0
+	if m.qmode == 0 {
+		m.cancelWhy()
+	}
+	m.setResult(queryResultMsg{err: errors.New(msg)})
 	m.hasResult = true
+	m.answersDropped = false
 	m.showRes = false
-	m.resTree = nil
+	m.resFromAssert = false
+	m.resTree, m.resCut = nil, false
+	if m.qmode == 0 {
+		m.modeKept[0].tree, m.modeKept[0].cut = nil, false
+	}
 	m.status = "query failed"
 }
 
-// enterQueryEdit focuses the query form so the first field captures typing,
+// enterQueryEdit focuses the query form so the field last used captures typing,
 // guarding on a selected store. It returns the field's cursor-blink command
 // (nil when there is no store yet).
 func (m *Model) enterQueryEdit() tea.Cmd {
 	if m.storeID == "" {
-		m.status = "select a store first"
-		return nil
+		return m.sayNoStore()
 	}
-	m.editing = true
-	return m.qform.Init()
+	m.editing, m.resTyped, m.qbtn = true, false, ""
+	m.resFromAssert = false                           // under the fields, they now decide it
+	m.result.pick = 0                                 // the arrows are the fields' again
+	cmd := m.qform.FocusIndex(m.qform.FocusedIndex()) // the field last used
+	m.refreshQuerySuggestions()
+	return cmd
 }
 
 // pushHistory records a query result at the front of the history, newest
-// first, capped at 5 entries.
+// first, capped at 5 entries. A query asked again moves to the front with its
+// new answer.
 func (m *Model) pushHistory(h histEntry) {
-	m.history = append([]histEntry{h}, m.history...)
+	kept := []histEntry{h}
+	for _, e := range m.history {
+		if e.mode != h.mode || e.vals != h.vals || !sameContext(e.qctx, h.qctx) {
+			kept = append(kept, e)
+		}
+	}
+	m.history, m.recentTop = kept, 0
 	if len(m.history) > 5 {
 		m.history = m.history[:5]
 	}
 }
 
 // --- store selection ---
+
+// dropResultToasts takes down the query, assertion and test results: they describe
+// the store and model they ran against, so they must not outlive either.
+func (m *Model) dropResultToasts() {
+	m.toasts.Drop("query-result")
+	m.toasts.Drop("assertions-result")
+	m.toasts.Drop("tests-result")
+	m.lastWritten = nil
+	m.toasts.Drop(anotherToast)
+}
+
+// storeInUse is whether something is open that belongs to the open store and
+// would act on it, so a late answer must not switch stores under it.
+func (m Model) storeInUse() bool {
+	switch m.formKind {
+	case formWriteTuple, formTupleFilter, formWriteAssertion:
+		return true
+	}
+	return m.confirm != nil || m.editorOpen || m.pal != nil || m.modelPicking || m.historyPicking ||
+		m.opt.view != optNone ||
+		// A store switch empties these lists' filters, and the letters typed
+		// next would act as commands.
+		m.filterTyping() && (m.section == secTuples || m.section == secChanges || m.section == secAssertions)
+}
 
 func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// Every store-scoped read generation is bumped and all four loads
@@ -1365,38 +1944,32 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// this must not reach, which is why loadStoresCmd rides m.ctx instead.
 	m.renewReqCtx()
 	m.stopOptimizer()
+	m.keepQuestion() // before the store's history goes
 	m.clearResourcePending()
-	m.storeID = s.ID
-	m.storeName = s.Name
+	m.dropObjectTuples()
+	m.dropResultToasts()
+	m.forgetDelete()
+	wasGone := m.storeGone
+	m.replaceStoreState(s.ID, s.Name, "")
+	if wasGone {
+		m.resize()
+	}
+	m.refreshStoreRows() // the mark moves
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
 		m.ephemeralStoreID = s.ID
 	}
 	m.applySandboxWorkspace()
-	m.modelID = ""
-	m.modelIsLatest = false
-	m.graph = fga.Graph{}
-	m.models = nil // the previous store's models must not linger in the picker
-	m.tuples, m.tuplesCapped = nil, false
-	m.tupleFilters.reset()
-	// A "/" find belongs to the rows it was typed against, the same as the /read
-	// filter cleared beside it.
-	m.tuplesList.ResetFilter()
-	m.changes = nil
-	m.assertions = nil
-	m.assertResults = nil
-	m.history = nil
-	m.hasResult = false
-	m.result = queryResultMsg{}
-	m.rebuildQueryForm()
+	m.forgetFailures()
+	m.restoreQuestion()
 	// A failed persist must never be reported as a clean "loaded store" success
 	// (and must not be silently clobbered by that status a moment later) — see
 	// persistStore's doc comment.
 	var extra tea.Cmd
+	m.status = "loaded store " + s.Name
 	if err := m.persistStore(); err != nil {
-		extra = m.configSaveErrCmd(err)
-	} else {
-		m.status = "loaded store " + s.Name
+		extra = m.choiceNotSaved(err)
 	}
+	m.refreshProfileRows()
 	// Bump every per-kind generation before dispatching: staleStore alone
 	// isn't enough to protect a store re-selection cycle (A -> B -> A) — once
 	// the store is back to A, a still-in-flight request from the *original* A
@@ -1412,22 +1985,21 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.changesGen++
 	m.assertLoadGen++
 	m.queryGen++
-	m.resGen++
+	m.cancelWhy()
 	m.assertGen++
-	// This dispatches a fresh changes load unconditionally, so any pending
-	// invalidation from a mutation on the previous store selection is moot.
-	m.changesStale = false
 	// Four concurrent loads start together here; begin each so the spinner
 	// stays on until all four have landed, not just the first.
 	m.beginLoad()
 	m.beginLoad()
 	m.beginLoad()
 	m.beginLoad()
+	m.markLoading(secModel, secTuples)
+	changes := m.loadChanges()
 	return tea.Batch(extra,
-		loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen),
+		loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen),
 		m.tuplesReloadCmd(),
-		loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen),
-		loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
+		changes,
+		m.loadAssertions(m.modelID),
 	)
 }
 
@@ -1454,17 +2026,21 @@ func (m *Model) clearResourcePending() {
 	if !m.storeCreating && !m.storeDeleting {
 		m.mutationStatus = ""
 	}
-	m.assertions = nil
-	m.assertResults = nil
-	m.assertSummary = ""
+	m.setAssertions(nil)
+	m.assertOrder, m.assertionsLoaded = nil, false
+	m.loadErr[secAssertions] = nil
 	m.assertModelID = ""
+	m.dropKeptAssertion()
+	m.forgetAnswers()
 	m.populateAssertions()
 	m.history = nil
-	m.hasResult = false
-	m.result = queryResultMsg{}
-	m.showRes = false
-	m.resTree = nil
+	m.resetKeptResults()
+	m.answersDropped = false
 }
+
+// errServerMoved: the profile no longer names the server connected to, so the
+// ids held are not its own.
+var errServerMoved = errors.New("the profile points at another server")
 
 // persistStore records the selected store on the active profile and saves,
 // clearing the profile's model id (a new store invalidates the old model; the
@@ -1490,7 +2066,7 @@ func (m *Model) persistStore() error {
 		return nil
 	}
 	if m.profileMoved() {
-		return m.profileMovedErr()
+		return errServerMoved
 	}
 	prev := p
 	p.StoreID = m.storeID
@@ -1510,11 +2086,7 @@ func (m *Model) persistStore() error {
 // and model on screen are the old server's and mean nothing to the new one.
 func (m *Model) profileMoved() bool {
 	p, ok := m.cli.Config.Get(m.profile)
-	return ok && p.APIURL != m.profileURL
-}
-
-func (m *Model) profileMovedErr() error {
-	return fmt.Errorf("profile %q now belongs to another server; select it in Profiles to connect there", m.profile)
+	return ok && !sameServer(p.APIURL, m.profileURL)
 }
 
 // persistModel records the loaded model id on the active profile and saves.
@@ -1536,7 +2108,7 @@ func (m *Model) persistModel() error {
 		return nil
 	}
 	if m.profileMoved() {
-		return m.profileMovedErr()
+		return errServerMoved
 	}
 	if p.StoreID != m.storeID {
 		// The profile uses another store than the one on screen, because of a
@@ -1563,7 +2135,13 @@ func (m *Model) saveConfig() error {
 	if m.cli.Config.Path() == "" {
 		return nil
 	}
-	return m.cli.SaveConfig()
+	merges := m.cli.Config.Merges()
+	err := m.cli.SaveConfig()
+	m.saveRefused = m.saveRefused && err != nil
+	if m.cli.Config.Merges() != merges {
+		m.refreshProfileRows()
+	}
+	return err
 }
 
 func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...string) (bool, error) {
@@ -1573,6 +2151,41 @@ func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...
 	return m.cli.SaveConfigWithSecretCleanup(profile, all, fields...)
 }
 
+// readAfterClash reads the config again after another program changed what we
+// were saving, so that the list shows its values and the next save applies to
+// them. Every caller has put its own change back by then.
+func (m *Model) readAfterClash(err error) {
+	var clash *config.ConflictError
+	if !errors.As(err, &clash) {
+		return
+	}
+	// A file that can't be read now leaves what is held, and the next save says
+	// why.
+	if m.cli.Config.Reload() == nil {
+		m.populateProfiles()
+	}
+}
+
+// choiceNotSaved says that the store or model opened will not be remembered.
+// It says so once until a save works again: the file that refused one choice
+// refuses the next, and the session goes on with each.
+func (m *Model) choiceNotSaved(err error) tea.Cmd {
+	if errors.Is(err, errServerMoved) {
+		if m.movedSaid {
+			return nil
+		}
+		m.movedSaid = true
+		return m.wbStatus(toast.Error, "the choice was not remembered: profile "+safeText(m.profile)+" now points at another server; select it in Profiles to connect there")
+	}
+	// A clash is about one value, not the file, so each is said.
+	var clash *config.ConflictError
+	if m.saveRefused && !errors.As(err, &clash) {
+		return nil
+	}
+	m.saveRefused = true
+	return m.configSaveErrCmd(err)
+}
+
 // configSaveErrCmd records a config-save failure as the visible status line
 // and returns a command that also pushes it as an error toast, so a failed
 // persist is never invisible and never quietly overwritten by a
@@ -1580,9 +2193,10 @@ func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...
 // used to set this status and then unconditionally overwrite it with a
 // success message on the very next line).
 func (m *Model) configSaveErrCmd(err error) tea.Cmd {
-	m.status = "config not saved: " + err.Error()
-	if conflict := (*config.ConflictError)(nil); errors.As(err, &conflict) {
-		m.status += "; select your profile in Profiles to load that change"
+	m.readAfterClash(err)
+	m.status = "Could not save the config: " + err.Error()
+	if clash := (*config.ConflictError)(nil); errors.As(err, &clash) && m.profileMoved() {
+		m.status += "; select your profile in Profiles to connect to its new server"
 	}
 	return m.toasts.Push(toast.Error, m.status)
 }
@@ -1608,14 +2222,119 @@ func (m *Model) cycleIcons() tea.Cmd {
 		icons.ModeOff:      "off",
 	}
 	icons.Apply(next)
+	m.spinner.Spinner = icons.Spinner()
+	m.redraw()
 	name := names[next]
 
 	m.cli.Config.Icons = name
-	m.status = "glyphs: " + name
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
 	}
-	return m.toasts.Push(toast.Info, m.status+" — saved")
+	m.status = "Icons: " + name
+	return m.toasts.Push(toast.Info, m.status+", saved")
+}
+
+// setTheme applies the named theme, redraws what caches its colours and
+// persists it. mono implies no motion, matching motion.Auto.
+func (m *Model) setTheme(name string) tea.Cmd {
+	if !m.applyTheme(name) {
+		return nil
+	}
+	m.cli.Config.Theme = name
+	if err := m.saveConfig(); err != nil {
+		return m.configSaveErrCmd(err)
+	}
+	m.status = "Theme: " + name
+	return m.toasts.Push(toast.Info, m.status+", saved")
+}
+
+// applyTheme switches the live theme without persisting it (the palette
+// previews with it); it reports whether the theme exists.
+func (m *Model) applyTheme(name string) bool {
+	if !style.SetTheme(name) {
+		return false
+	}
+	motion.Auto(name, m.cli.Config.MotionMode())
+	// The spinner caches its colour at construction.
+	m.spinner.Style = lipgloss.NewStyle().Foreground(style.Primary)
+	m.redraw()
+	return true
+}
+
+// redraw draws again everything that caches styled text or glyphs, after the
+// theme or the glyph set changes. Each list keeps its cursor, page and find.
+func (m *Model) redraw() {
+	lists := []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.modelsList, m.changesList, m.assertionsList, m.historyList}
+	at := make([]int, len(lists))
+	for i, l := range lists {
+		if l != nil {
+			at[i] = l.Model.Index()
+			l.Restyle()
+		}
+	}
+	// A row waiting to be selected after a reload is left for that reload.
+	tupleSelect, assertionSelect := m.pendingTupleSelect, m.pendingAssertionSelect
+	m.pendingTupleSelect, m.pendingAssertionSelect = "", ""
+	if m.profilesList != nil {
+		m.populateProfiles()
+	}
+	if m.storesList != nil {
+		m.storesList.SetItems(m.storeItems())
+	}
+	if m.tuplesList != nil {
+		m.populateTuples()
+	}
+	if m.changesList != nil {
+		m.populateChanges()
+	}
+	if m.assertionsList != nil {
+		m.populateAssertions()
+	}
+	if m.historyList != nil {
+		m.historyList.SetItems(m.historyItems())
+	}
+	m.pendingTupleSelect, m.pendingAssertionSelect = tupleSelect, assertionSelect
+	for i, l := range lists {
+		if l != nil {
+			l.Model.Select(at[i])
+		}
+	}
+	// The graph, the query form, the open resolution tree and the API log
+	// detail are rendered once, too.
+	if m.graphVP.Width() != 0 && len(m.graph.Types) > 0 {
+		m.graphVP.SetContent(m.renderGraph())
+	}
+	if m.qform != nil {
+		m.rebuildQueryFormKeeping()
+	}
+	if m.showRes {
+		m.refreshResVP()
+	}
+}
+
+// toggleMotion flips animation on or off and persists the choice.
+func (m *Model) toggleMotion() tea.Cmd {
+	state := "off"
+	var start tea.Cmd
+	if motion.Enabled() {
+		m.cli.Config.Motion = "off"
+		motion.Enable(false)
+	} else {
+		m.cli.Config.Motion = ""
+		motion.Auto(style.Active.Name, "")
+		state = "on"
+		if !motion.Enabled() {
+			state = "off (disabled by the theme or environment)"
+		} else {
+			// Restart the ambient loop so the online dot breathes at once.
+			start = m.clock.StartLoop("breathe", breathePeriod)
+		}
+	}
+	if err := m.saveConfig(); err != nil {
+		return tea.Batch(m.configSaveErrCmd(err), start)
+	}
+	m.status = "Motion: " + state
+	return tea.Batch(m.toasts.Push(toast.Info, m.status+", saved"), start)
 }
 
 // switchProfile makes name the active profile and reconnects to it.
@@ -1625,8 +2344,7 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	// directly instead.
 	if name == m.ephemeralProfile {
 		if name == m.profile {
-			m.status = "already on " + name
-			return nil
+			return m.wbStatus(toast.Info, "Already on "+name+".")
 		}
 		return m.switchToEphemeral()
 	}
@@ -1639,8 +2357,7 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		m.populateProfiles()
 	}
 	if name == m.profile && name == m.cli.Config.Active && m.cli.Config.Merges() == m.connMerges {
-		m.status = "already on profile " + name
-		return nil
+		return m.wbStatus(toast.Info, "Already on profile "+name+".")
 	}
 	prevOverride := m.cli.Overrides.Profile
 	m.cli.Overrides.Profile = name
@@ -1657,22 +2374,19 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	if err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
-		return m.toastErr("profile", err)
+		return m.toastErr("switch profile", err)
 	}
 	prevActive, merges := m.cli.Config.Active, m.cli.Config.Merges()
 	if err := m.cli.Config.Use(name); err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
-		return m.toastErr("profile", err)
+		return m.toastErr("switch profile", err)
 	}
-	if err := m.saveConfig(); err != nil {
-		// Roll back so the in-memory active profile matches what's actually on
-		// disk, and never proceed to reconnect (a success-looking action) on a
-		// failed save.
+	saveErr := m.saveConfig()
+	if saveErr != nil {
+		// The file still names the old one. The session switches all the same:
+		// it is the choice that was not kept.
 		_ = m.cli.Config.Use(prevActive)
-		m.cli.Overrides.Profile = prevOverride
-		m.cli.Overrides.APIURL = prevAPIURL
-		return m.configSaveErrCmd(err)
 	}
 	if r, cl, err = m.resolvedAfterSave(merges, r, cl); err != nil {
 		m.cli.Overrides.Profile = prevOverride
@@ -1685,7 +2399,13 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	// profile while the UI claims the newly selected profile is active.
 	m.cli.Overrides.Profile = name
 	m.profile = name
-	return m.activateResolved(r, cl, "switched to profile "+name)
+	cmd := m.activateResolved(r, cl, "switched to profile "+name)
+	if saveErr != nil {
+		m.readAfterClash(saveErr)
+		return tea.Batch(cmd, m.wbStatus(toast.Error,
+			"switched to "+name+" for this session; the choice was not saved: "+saveErr.Error()))
+	}
+	return cmd
 }
 
 // switchToEphemeral reconnects the seeded playground back to its throwaway,
@@ -1732,6 +2452,7 @@ func (m *Model) cannotConnectCmd(profile string, err error) tea.Cmd {
 }
 
 func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status string) tea.Cmd {
+	m.keepQuestion()
 	// Reconnecting supersedes every in-flight generation-tracked read against
 	// the old connection; cancel its request context outright rather than
 	// waiting for the generation bumps below to make each response stale on
@@ -1749,39 +2470,28 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.apiURL = r.APIURL
 	m.profileURL = r.ProfileURL
 	m.connMerges = m.cli.Config.Merges()
+	m.movedSaid = false
 
 	// Reset every per-connection field, then adopt the profile's store/model.
-	m.storeID = r.StoreID
-	m.storeName = ""
+	m.dropResultToasts()
+	// What could not be loaded was the old connection's; a write's toast stays.
+	m.toasts.Drop(loadToast)
+	m.toasts.Drop("model-load")
+	m.forgetDelete()
+	m.replaceStoreState(r.StoreID, "", r.ModelID)
+	m.deletedOpen = false
+	m.resize() // Stores takes back the row that said a store was gone
 	m.applySandboxWorkspace()
-	m.modelID = r.ModelID
-	m.modelIsLatest = false
-	m.stores = nil
-	m.graph = fga.Graph{}
-	m.models = nil
-	m.tuples, m.tuplesCapped = nil, false
-	m.tupleFilters.reset()
-	// A "/" find belongs to the rows it was typed against, the same as the /read
-	// filter cleared beside it.
-	m.tuplesList.ResetFilter()
-	m.changes = nil
-	m.assertions = nil
-	m.assertResults = nil
-	m.assertSummary = ""
-	m.history = nil
-	m.hasResult = false
-	m.result = queryResultMsg{}
-	m.showRes = false
-	m.resTree = nil
-	m.connLost = false
+	m.stores, m.storesLoaded = nil, false
+	m.dropOverviews()
+	m.dropKeptAssertion()
+	m.forgetFailures()
+	m.answered = false
+	m.answer = answerNone // nothing has been heard from this server
 	m.storeCreating = false
 	m.storeDeleting = false
-	m.modelApplying = false
-	m.tupleMutating = false
-	m.assertionsWriting = false
 	m.mutationStatus = ""
-	m.queryPendingGen = 0
-	m.rebuildQueryForm()
+	m.restoreQuestion()
 	m.populateProfiles()
 	m.populateStores()
 	m.status = status
@@ -1809,22 +2519,22 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.assertLoadGen++
 	m.modelsGen++
 	m.queryGen++
-	m.resGen++
+	m.cancelWhy()
 	m.assertGen++
-	cmds := []tea.Cmd{loadStoresCmd(m.ctx, m.client, m.storesGen)}
+	m.markLoading(secStores)
+	cmds := []tea.Cmd{loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen)}
 	if m.storeID != "" {
 		m.beginLoad()
 		m.beginLoad()
 		m.beginLoad()
 		m.beginLoad()
-		// This dispatches a fresh changes load unconditionally, so any pending
-		// invalidation from a mutation before the reconnect is moot.
-		m.changesStale = false
+		m.markLoading(secModel, secTuples)
+		changes := m.loadChanges()
 		cmds = append(cmds,
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
-			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen),
-			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
+			changes,
+			m.loadAssertions(m.modelID),
 		)
 	}
 	return tea.Batch(cmds...)
@@ -1900,12 +2610,17 @@ func (m Model) mutationOrigin(storeID, modelID string, gen ...int) mutationOrigi
 	if len(gen) > 0 {
 		mutationGen = gen[0]
 	}
+	name := ""
+	if storeID == m.storeID {
+		name = m.storeName
+	}
 	return mutationOrigin{
-		connGen: m.connGen,
-		gen:     mutationGen,
-		profile: m.profile,
-		storeID: storeID,
-		modelID: modelID,
+		storeName: name,
+		connGen:   m.connGen,
+		gen:       mutationGen,
+		profile:   m.profile,
+		storeID:   storeID,
+		modelID:   modelID,
 	}
 }
 
@@ -1944,6 +2659,7 @@ func (m *Model) renewReqCtx() {
 		m.reqCancel()
 	}
 	m.reqCtx, m.reqCancel = context.WithCancel(m.ctx)
+	m.cancelEditor() // its file belongs to the store or connection before
 }
 
 // beginLoad registers one more in-flight async load, keeping the spinner
@@ -1966,6 +2682,68 @@ func (m *Model) endLoad() {
 		m.pendingLoads--
 	}
 	m.loading = m.pendingLoads > 0
+}
+
+// loadGen is the generation a current load of sec carries.
+func (m Model) loadGen(sec section) int {
+	switch sec {
+	case secStores:
+		return m.storesGen
+	case secModel:
+		return m.modelGen
+	case secTuples:
+		return m.tuplesGen
+	case secAssertions:
+		return m.assertLoadGen
+	}
+	return m.changesGen
+}
+
+// markLoading notes a load sent for each of secs under its current generation.
+// Bumping a generation leaves the mark behind, so a replaced load blocks nothing.
+func (m *Model) markLoading(secs ...section) {
+	for _, sec := range secs {
+		m.loadingGen[sec] = m.loadGen(sec)
+		m.startWait(sec)
+	}
+}
+
+// loadAssertions marks and builds the load of modelID's assertions, which may
+// not be the model in the header yet, so r compares with the one asked for.
+func (m *Model) loadAssertions(modelID string) tea.Cmd {
+	m.markLoading(secAssertions)
+	m.assertAsked = modelID
+	return loadAssertionsCmd(m.ctxFor(secAssertions), m.client, m.storeID, modelID, m.assertLoadGen)
+}
+
+// loadLanded clears sec's mark when the answer is that of the marked load.
+func (m *Model) loadLanded(sec section, gen int) {
+	if !staleGen(gen, m.loadGen(sec)) {
+		m.loadingGen[sec] = 0
+	}
+}
+
+// sectionLoading reports a load in flight that r would only repeat.
+func (m Model) sectionLoading(sec section) bool {
+	if sec == secChanges {
+		return m.changesLoading == m.changesGen
+	}
+	// Assertions belong to a model: a load that named another one is replaced.
+	if sec == secAssertions && m.assertAsked != "" && m.assertAsked != m.modelID {
+		return false
+	}
+	return m.loadingGen[sec] == m.loadGen(sec)
+}
+
+// addressInUse is the server this session talks to when a flag or the
+// environment points the active profile somewhere else than it was saved with,
+// and "" for any other profile.
+func (m Model) addressInUse(profile string) string {
+	p, _ := m.cli.Config.Get(profile)
+	if profile != m.profile || m.apiURL == "" || p.APIURL == "" || p.APIURL == m.apiURL {
+		return ""
+	}
+	return m.apiURL
 }
 
 // activeAPIURL is the API URL the current connection targets: a one-shot flag
@@ -1996,11 +2774,66 @@ func errStr(err error) string {
 	if err == nil {
 		return ""
 	}
-	return safeMultiline(err.Error())
+	if reason := tokenReason(err); reason != "" {
+		return reason
+	}
+	// An API error's own text is "METHOD URL: status code message"; the
+	// server's message is what the user can act on.
+	var apiErr *openfga.ErrorResponse
+	if errors.As(err, &apiErr) {
+		switch {
+		case apiErr.Message != "":
+			return safeMultiline(apiErr.Message)
+		case apiErr.Code != "":
+			return safeMultiline(apiErr.Code)
+		}
+	}
+	return safeMultiline(apilog.RedactText(err.Error()))
+}
+
+// tupleWriteErrStr is errStr for a failed tuple write. When the server says the
+// tuple already exists it leads with that in the TUI's tuple notation, built
+// from what the user submitted, and keeps the server's text below as detail.
+// The match is on the message because a server that reports the failure as an
+// internal error sends no error code to match on.
+func tupleWriteErrStr(err error, draft []string) string {
+	raw := errStr(err)
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || !strings.Contains(apiErr.Message, "cannot write a tuple which already exists") || len(draft) < 3 {
+		return raw
+	}
+	key, perr := tupleKeyFromDraft(draft)
+	if perr != nil {
+		return raw
+	}
+	return "tuple " + fga.FormatTuple(key) + " already exists"
+}
+
+// tupleKeyFromDraft builds the tuple a Write Tuple form submission stands for,
+// condition included, so the write and any message about it share one key.
+func tupleKeyFromDraft(vals []string) (openfga.TupleKey, error) {
+	key, err := fga.ParseTuple(vals[0], vals[1], vals[2])
+	if err != nil {
+		return key, err
+	}
+	// The condition fields exist only for models with conditions.
+	if len(vals) >= 5 {
+		cond, err := parseCondition(vals[3], vals[4])
+		if err != nil {
+			return key, err
+		}
+		key.Condition = cond
+	}
+	return key, nil
 }
 
 func safeText(s string) string {
-	return style.SanitizeTerminal(s)
+	return style.SanitizeValue(s)
+}
+
+// safeURL is a server's address made safe to draw, without any password in it.
+func safeURL(raw string) string {
+	return safeText(cli.RedactedURL(raw))
 }
 
 func safeMultiline(s string) string {
@@ -2023,6 +2856,11 @@ func isConnErr(err error) bool {
 	if err == nil {
 		return false
 	}
+	// A token server that answered was reached, though the error comes wrapped
+	// as a transport one.
+	if _, _, ok := tokenAnswer(err); ok {
+		return false
+	}
 	var ne net.Error
 	if errors.As(err, &ne) {
 		return true
@@ -2037,4 +2875,12 @@ func isConnErr(err error) bool {
 		}
 	}
 	return false
+}
+
+// dropKeptAssertion forgets the original of a refused edit. Not while its form
+// is open: the save takes the tuples' conditions from it.
+func (m *Model) dropKeptAssertion() {
+	if m.assertAsNew && m.formKind != formWriteAssertion {
+		m.assertEditing, m.assertAsNew = nil, false
+	}
 }

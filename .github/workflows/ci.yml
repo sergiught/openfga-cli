@@ -77,6 +77,9 @@ jobs:
             echo "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
             go test -race -timeout 30m ./...
           '
+      # Skipped under the race detector, which makes it ten times slower.
+      - name: press every region and help key of the playground
+        run: go test -count=1 -run '^TestEvery(Region|KeyTheHelpListsWorks)' ./internal/command/playground
 
   test-macos:
     # Runs on pushes to main only. A macOS runner is often not available for

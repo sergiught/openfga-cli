@@ -1,15 +1,21 @@
 package playground
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	transformer "github.com/openfga/language/pkg/go/transformer"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 )
@@ -28,7 +34,10 @@ const (
 
 // bootNoticeMsg carries a one-time startup notice to the Update loop, where the
 // toast can actually be pushed (Init's receiver mutations are discarded).
-type bootNoticeMsg struct{ text string }
+type bootNoticeMsg struct {
+	text  string
+	stays bool // until a key or a click, as the first-run hint does
+}
 
 type storesLoadedMsg struct {
 	gen int // stores-list generation the load ran under, to drop a response
@@ -47,7 +56,8 @@ type modelLoadedMsg struct {
 	modelID string
 	graph   fga.Graph
 	dsl     string
-	latest  bool // loaded via ReadLatest (i.e. the store's newest model)
+	latest  bool // the store's newest model
+	older   bool // the store named a newer one; neither is set where it did not say
 	err     error
 }
 
@@ -60,6 +70,9 @@ type modelsListedMsg struct {
 	// in-flight list request, and vice versa
 	models []openfga.AuthorizationModel
 	err    error
+	capped bool // the store holds older ones than these
+	// before is the version under the last one of a capped list.
+	before *openfga.AuthorizationModel
 }
 
 type tuplesLoadedMsg struct {
@@ -78,10 +91,8 @@ type changesLoadedMsg struct {
 	gen     int    // request generation the load ran under, to drop a response
 	// superseded by a newer changes load against the same store (e.g. a manual
 	// reload racing the lazy first-entry load)
-	changes []openfga.TupleChange // the latest changesDisplayCap changes, newest first
-	capped  bool                  // the feed has more changes than were kept (total > changesDisplayCap)
-	total   int                   // the feed's true size, known exactly because it is fully drained
-	err     error
+	feed changeFeed
+	err  error
 }
 
 type assertionsLoadedMsg struct {
@@ -125,6 +136,12 @@ type testsRanMsg struct {
 	gen     int // the workbench runGen the run started under
 	results *modeltest.Results
 	err     error
+	// ws is the workspace as it was read for this run.
+	ws *modeltest.Workspace
+	// model is the DSL the tests ran with, "" for the files' own.
+	model string
+	// filter is what the run was restricted to, "" for the whole suite.
+	filter string
 }
 
 // testFileEditedMsg is delivered when the user's external editor (launched via
@@ -132,7 +149,9 @@ type testsRanMsg struct {
 // was edited; err carries any failure from launching/running the editor.
 type testFileEditedMsg struct {
 	path string
-	err  error
+	// created is set for a file that "new test" has just made.
+	created bool
+	err     error
 }
 
 // mutationOrigin identifies the live connection and resource selection that
@@ -143,13 +162,25 @@ type mutationOrigin struct {
 	profile string
 	storeID string
 	modelID string
+	// storeName is for saying where a write went once the store has been left.
+	storeName string
 }
 
 // assertionsWrittenMsg reports the outcome of replacing a model's assertion set.
 type assertionsWrittenMsg struct {
 	origin  mutationOrigin
 	modelID string
-	err     error
+	// added is the set an add wrote, the new one last. Only the command knows it.
+	added []openfga.Assertion
+	// changed says set is what an edit or a delete wrote over the server's set.
+	changed, deleted bool
+	set              []openfga.Assertion
+	// copying says set came from copying the previous version's: how many were
+	// added, and how many no longer fit.
+	copying         bool
+	copied, dropped int
+	kept            int // asked already, expecting the other answer
+	err             error
 }
 
 // resolutionMsg carries the parsed Expand (userset) tree for a check.
@@ -159,6 +190,7 @@ type resolutionMsg struct {
 	gen     int    // request generation, to drop a response superseded by a
 	// newer resolution request against the same store/model
 	root *fga.ResNode
+	cut  bool // some branch was not checked
 	err  error
 }
 
@@ -168,6 +200,9 @@ type assertResult struct {
 	got      bool
 	pass     bool
 	label    string
+	ms       int64
+	errored  bool  // the run ended without an answer
+	err      error // why it could not be run, when errored
 }
 
 type storeCreatedMsg struct {
@@ -184,6 +219,7 @@ type storeDeletedMsg struct {
 
 type modelAppliedMsg struct {
 	origin  mutationOrigin
+	sent    string // the model as it was sent
 	modelID string
 	err     error
 	// optimized is the number of optimizer rewrites written; 0 for an editor apply.
@@ -192,9 +228,9 @@ type modelAppliedMsg struct {
 
 type tupleWrittenMsg struct {
 	origin  mutationOrigin
-	label   string
 	deleted bool
 	err     error
+	key     openfga.TupleKey
 }
 
 type queryResultMsg struct {
@@ -211,6 +247,21 @@ type queryResultMsg struct {
 	vals  [3]string // the three field values the query ran with, in form order
 	mode  string    // mode the query ran under (from queryModes)
 	qctx  queryCtx  // ABAC context + contextual tuples the query ran with (for history rerun)
+	// ofField says a field's own validation blocked the submit: err is that
+	// message and field is its index in the form.
+	ofField bool
+	field   int
+	// unchecked are the relations list-relations could not decide, why is what
+	// the server said about them, and note is why in the screen's words.
+	unchecked []string
+	why       error
+	note      string
+	top       int // the first row of a long list in view
+	seq       int // tells one stored result from the next; see setResult
+	// pick is the chosen name of a list, counted from 1, and 0 for none. away
+	// is that the keys are elsewhere, which the choice is drawn by.
+	pick int
+	away bool
 }
 
 // --- command builders ---
@@ -225,13 +276,33 @@ type queryResultMsg struct {
 func loadStoresCmd(ctx context.Context, cl *openfga.Client, gen int) tea.Cmd {
 	return func() tea.Msg {
 		var stores []openfga.Store
-		for st, err := range cl.Stores.All(ctx, nil) {
+		for st, err := range client.AllStores(ctx, cl) {
 			if err != nil {
 				return storesLoadedMsg{gen: gen, err: err}
 			}
 			stores = append(stores, st)
 		}
 		return storesLoadedMsg{gen: gen, stores: stores}
+	}
+}
+
+// storeCheckedMsg is the server's answer about the open store, asked for when
+// a list of stores did not hold it.
+type storeCheckedMsg struct {
+	gen     int // the stores list that raised the question
+	storeID string
+	name    string
+	err     error
+}
+
+func checkStoreCmd(ctx context.Context, cl *openfga.Client, gen int, storeID string) tea.Cmd {
+	return func() tea.Msg {
+		st, err := cl.Stores.Get(ctx, storeID)
+		msg := storeCheckedMsg{gen: gen, storeID: storeID, err: err}
+		if err == nil {
+			msg.name = st.Name
+		}
+		return msg
 	}
 }
 
@@ -264,29 +335,40 @@ func loadModelByIDCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 	return func() tea.Msg {
 		m, err := cl.AuthorizationModels.Get(ctx, modelID, openfga.WithStore(storeID))
 		if err != nil {
-			return modelLoadedMsg{storeID: storeID, gen: gen, err: err}
+			return modelLoadedMsg{storeID: storeID, gen: gen, modelID: modelID, err: err}
 		}
-		// Learn whether this model is the store's newest so the footer's
-		// "(latest)" tag is correct even before the full model list is loaded
+		// Learn whether this model is the store's newest so the top bar's
+		// "(not latest)" is correct even before the full model list is loaded
 		// (e.g. when restoring a persisted model on startup).
-		latest := false
+		var latest, older bool
 		if newest, lerr := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(storeID)); lerr == nil {
 			latest = newest.ID == m.ID
+			older = !latest
 		}
-		return modelLoadedMsg{storeID: storeID, gen: gen, modelID: m.ID, graph: fga.ParseModel(m), dsl: modelToDSL(m), latest: latest}
+		return modelLoadedMsg{storeID: storeID, gen: gen, modelID: m.ID, graph: fga.ParseModel(m), dsl: modelToDSL(m), latest: latest, older: older}
 	}
 }
+
+// modelsDisplayCap is the most versions the model picker lists. The store gives
+// them newest first, each one whole, so reading them all can take seconds.
+const modelsDisplayCap = 100
 
 func loadModelsCmd(ctx context.Context, cl *openfga.Client, storeID string, gen int) tea.Cmd {
 	return func() tea.Msg {
 		var models []openfga.AuthorizationModel
+		capped := false
+		var before *openfga.AuthorizationModel
 		for m, err := range cl.AuthorizationModels.All(ctx, nil, openfga.WithStore(storeID)) {
 			if err != nil {
 				return modelsListedMsg{storeID: storeID, gen: gen, err: err}
 			}
+			if len(models) == modelsDisplayCap {
+				capped, before = true, &m
+				break
+			}
 			models = append(models, m)
 		}
-		return modelsListedMsg{storeID: storeID, gen: gen, models: models}
+		return modelsListedMsg{storeID: storeID, gen: gen, models: models, capped: capped, before: before}
 	}
 }
 
@@ -357,11 +439,6 @@ func (s *tupleFilters) reject(answered bool, reason string) {
 	s.wanted, s.answered, s.reason = s.applied, answered, reason
 }
 
-// reset drops the filter entirely — for a store switch, a reconnect or the
-// deletion of the store it was written for, all of which invalidate the types
-// and ids it names.
-func (s *tupleFilters) reset() { *s = tupleFilters{} }
-
 // tupleReadRequest builds the tuples pane's /read request — the same shape the
 // CLI's `tuples read` sends.
 func tupleReadRequest(f tupleFilter) *openfga.ReadRequest {
@@ -374,7 +451,7 @@ func tupleReadRequest(f tupleFilter) *openfga.ReadRequest {
 // the difference is hard to notice. Callers still own beginLoad and the
 // generation bump, since most of them dispatch several loads at once.
 func (m Model) tuplesReloadCmd() tea.Cmd {
-	return loadTuplesCmd(m.reqCtx, m.client, m.storeID, m.tupleFilters.wanted, m.tuplesGen)
+	return loadTuplesCmd(m.ctxFor(secTuples), m.client, m.storeID, m.tupleFilters.wanted, m.tuplesGen)
 }
 
 func loadTuplesCmd(ctx context.Context, cl *openfga.Client, storeID string, f tupleFilter, gen int) tea.Cmd {
@@ -398,50 +475,38 @@ func loadTuplesCmd(ctx context.Context, cl *openfga.Client, storeID string, f tu
 	}
 }
 
-// loadChangesCmd drains the store's entire change feed (ChangesAll always
-// iterates oldest-to-newest until caught up) but keeps only the LAST
-// changesDisplayCap entries, since it's the most recent activity a debugging
-// user wants to see, not the oldest. It reports the feed's true size (total),
-// known exactly because the feed is fully drained regardless of the cap.
-func loadChangesCmd(ctx context.Context, cl *openfga.Client, storeID string, gen int) tea.Cmd {
+// loadChangesCmd reads the latest changes, what a debugging user wants to see,
+// without draining the feed. now is where the search for them starts.
+func loadChangesCmd(ctx context.Context, cl *openfga.Client, storeID string, gen int, now time.Time) tea.Cmd {
 	return func() tea.Msg {
-		changes := make([]openfga.TupleChange, 0, changesDisplayCap)
-		total := 0
-		pos := 0 // once the buffer is full, the next (oldest) slot to overwrite
-		for ch, err := range cl.Tuples.ChangesAll(ctx, &openfga.ReadChangesOptions{}, openfga.WithStore(storeID)) {
-			if err != nil {
-				return changesLoadedMsg{storeID: storeID, gen: gen, err: err}
-			}
-			total++
-			if len(changes) < changesDisplayCap {
-				changes = append(changes, ch)
-			} else {
-				// Circular buffer: O(1) per entry instead of shifting the
-				// whole window — memory stays bounded at changesDisplayCap,
-				// and the wrap is unrotated once, after the drain completes.
-				changes[pos] = ch
-				pos = (pos + 1) % changesDisplayCap
-			}
-		}
-		// Once wrapped, pos is the oldest surviving entry's slot (the next one
-		// due to be overwritten); rotate so the buffer reads oldest-to-newest,
-		// then reverse in place so the pane renders newest-first.
-		if total > changesDisplayCap {
-			rotated := make([]openfga.TupleChange, 0, len(changes))
-			rotated = append(rotated, changes[pos:]...)
-			rotated = append(rotated, changes[:pos]...)
-			changes = rotated
-		}
-		for i, j := 0, len(changes)-1; i < j; i, j = i+1, j-1 {
-			changes[i], changes[j] = changes[j], changes[i]
-		}
-		return changesLoadedMsg{
-			storeID: storeID,
-			gen:     gen,
-			changes: changes,
-			capped:  total > changesDisplayCap,
-			total:   total,
-		}
+		feed, err := readLatestChanges(ctx, storeChangesReader(cl, storeID), now, changesDisplayCap, changesRequestCap)
+		return changesLoadedMsg{storeID: storeID, gen: gen, feed: feed, err: err}
+	}
+}
+
+// startChangesLoad cancels any running changes search and marks one in flight
+// for the current generation. It also settles a pending invalidation.
+func (m *Model) startChangesLoad() {
+	m.cancelChangesLoad()
+	m.changesCtx, m.changesCancel = context.WithCancel(m.reqCtx)
+	m.changesLoading = m.changesGen
+	m.loadSince[secChanges] = m.clock.Now()
+	m.changesStale = false
+}
+
+func (m Model) changesCmd() tea.Cmd {
+	return loadChangesCmd(m.changesCtx, m.client, m.storeID, m.changesGen, m.clock.Now())
+}
+
+// loadChanges is startChangesLoad and its command, for Update.
+func (m *Model) loadChanges() tea.Cmd {
+	m.startChangesLoad()
+	return m.changesCmd()
+}
+
+func (m *Model) cancelChangesLoad() {
+	if m.changesCancel != nil {
+		m.changesCancel()
 	}
 }
 
@@ -490,7 +555,13 @@ func runAssertionsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 		for i, a := range assertions {
 			r, err := checkAssertion(ctx, cl, storeID, modelID, a)
 			if err != nil {
-				return assertTestMsg{storeID: storeID, modelID: modelID, gen: gen, err: err}
+				if endsRun(err) {
+					// The run stops here: the rest were not tried.
+					results[i] = assertResult{errored: true, err: err}
+					return assertTestMsg{storeID: storeID, modelID: modelID, gen: gen, results: results, err: err}
+				}
+				// Only this one could not be evaluated: the others still run.
+				r = assertResult{errored: true, err: err}
 			}
 			results[i] = r
 			if r.pass {
@@ -501,10 +572,20 @@ func runAssertionsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 	}
 }
 
+// endsRun reports a failed check that says nothing about its assertion alone:
+// the others would fail the same way.
+func endsRun(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	return staleCancel(err) || isConnErr(err) || isPermissionErr(err) ||
+		errors.As(err, &apiErr) && apiErr.StatusCode() == http.StatusTooManyRequests
+}
+
 // runOneAssertionCmd runs a single assertion by index and reports its result.
 func runOneAssertionCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string, idx int, a openfga.Assertion, gen int) tea.Cmd {
 	return func() tea.Msg {
+		start := time.Now()
 		r, err := checkAssertion(ctx, cl, storeID, modelID, a)
+		r.ms = time.Since(start).Milliseconds()
 		if err != nil {
 			return assertOneMsg{storeID: storeID, modelID: modelID, gen: gen, idx: idx, err: err}
 		}
@@ -512,31 +593,109 @@ func runOneAssertionCmd(ctx context.Context, cl *openfga.Client, storeID, modelI
 	}
 }
 
-// runSuiteCmd runs ws's tests (or, with filter set, just those matching it —
-// see modeltest.FileStem) against a fresh embedded OpenFGA engine, hermetic
-// from and independent of the seeded/live server this playground session is
-// otherwise connected to. filter is passed straight through to
-// modeltest.Options.Run.
-func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, filter string, gen int) tea.Cmd {
+// runSuiteCmd reads ws's files again and runs its tests (or, with filter set,
+// just those matching it — see modeltest.FileStem) against a fresh embedded
+// OpenFGA engine, hermetic from and independent of the seeded/live server this
+// playground session is otherwise connected to. filter is passed straight
+// through to modeltest.Options.Run. model, when set, is the DSL of the model the
+// tests run with in place of the files' own.
+func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, model, filter string, gen int) tea.Cmd {
 	return func() tea.Msg {
-		var serverOpts map[string]any
-		if ws.Manifest != nil {
-			serverOpts = ws.Manifest.Server
-		}
-		eng, err := modeltest.NewEmbeddedEngine(serverOpts)
+		ws, err := modeltest.Reload(ws)
 		if err != nil {
 			return testsRanMsg{gen: gen, err: err}
 		}
-		defer func() { _ = eng.Close() }()
+		res := &modeltest.Results{}
+		if ws.HasTests(filter) {
+			var serverOpts map[string]any
+			if ws.Manifest != nil {
+				serverOpts = ws.Manifest.Server
+			}
+			eng, err := modeltest.NewEmbeddedEngine(serverOpts)
+			if err != nil {
+				return testsRanMsg{gen: gen, err: err}
+			}
+			defer func() { _ = eng.Close() }()
 
-		res, err := modeltest.Run(ctx, ws, modeltest.Options{Run: filter, Coverage: true, Engine: eng})
-		return testsRanMsg{gen: gen, results: res, err: err}
+			opts := modeltest.Options{Run: filter, Coverage: true, Engine: eng}
+			if model != "" {
+				if opts.Model, err = modeltest.LoadModelBytes([]byte(model)); err != nil {
+					return testsRanMsg{gen: gen, err: err}
+				}
+			}
+			res, err = modeltest.Run(ctx, ws, opts)
+			if err != nil {
+				return testsRanMsg{gen: gen, err: err}
+			}
+		}
+		unread := ws.Unread(filter)
+		res.Tests = append(res.Tests, unread...)
+		res.Summary.Total += len(unread)
+		res.Summary.Failed += len(unread)
+		return testsRanMsg{gen: gen, ws: ws, results: res, model: model, filter: filter}
 	}
 }
 
-// writeAssertionsCmd replaces the model's whole assertion set (the OpenFGA API
-// is a full PUT), then the caller reloads to confirm.
-func writeAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, assertions []openfga.Assertion) tea.Cmd {
+// changeAssertionCmd is an edit or, with now nil, a delete of was. A write
+// replaces the whole set with no version check, so the set is read first and
+// only that entry is changed: what others added meanwhile stays. If was is not
+// there as it was, nothing is written.
+func changeAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, was openfga.Assertion, now *openfga.Assertion) tea.Cmd {
+	return func() tea.Msg {
+		out := assertionsWrittenMsg{origin: origin, modelID: origin.modelID, changed: true, deleted: now == nil}
+		if out.modelID == "" {
+			m, err := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(origin.storeID))
+			if err != nil {
+				out.err = err
+				return out
+			}
+			out.modelID = m.ID
+		}
+		res, err := cl.Assertions.Read(ctx, out.modelID, openfga.WithStore(origin.storeID))
+		if err != nil {
+			out.err = err
+			return out
+		}
+		set := res.Assertions
+		i := indexAssertion(set, was)
+		switch {
+		case i < 0 && now == nil:
+			out.err = errDeleteGone
+			return out
+		case i < 0:
+			out.err = errEditGone
+			return out
+		case now == nil:
+			set = slices.Delete(set, i, i+1)
+		default:
+			set[i] = *now
+		}
+		req := &openfga.WriteAssertionsRequest{Assertions: set}
+		if out.err = cl.Assertions.Write(ctx, out.modelID, req, openfga.WithStore(origin.storeID)); out.err == nil {
+			out.set = set
+		}
+		return out
+	}
+}
+
+// goneError is a sentence shown as it is: the entry a write was for is not on
+// the server any more.
+type goneError string
+
+func (e goneError) Error() string { return string(e) }
+
+const (
+	errEditGone   goneError = "This assertion was changed or deleted on the server; nothing saved."
+	errDeleteGone goneError = "This assertion was changed or deleted on the server; nothing deleted."
+)
+
+// saveAsNew follows errEditGone where the form is still open.
+const saveAsNew = "Save again to add yours as a new one."
+
+// addAssertionCmd is the form's add: a goes after the assertions origin's model
+// holds now. A write replaces the whole set, and the list on screen may be
+// empty or old, so the set is read first.
+func addAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, a openfga.Assertion) tea.Cmd {
 	return func() tea.Msg {
 		id := origin.modelID
 		if id == "" {
@@ -546,12 +705,44 @@ func writeAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutation
 			}
 			id = m.ID
 		}
-		req := &openfga.WriteAssertionsRequest{Assertions: assertions}
+		res, err := cl.Assertions.Read(ctx, id, openfga.WithStore(origin.storeID))
+		if err != nil {
+			return assertionsWrittenMsg{origin: origin, modelID: id, err: err}
+		}
+		set := append(res.Assertions, a)
+		req := &openfga.WriteAssertionsRequest{Assertions: set}
 		if err := cl.Assertions.Write(ctx, id, req, openfga.WithStore(origin.storeID)); err != nil {
 			return assertionsWrittenMsg{origin: origin, modelID: id, err: err}
 		}
-		return assertionsWrittenMsg{origin: origin, modelID: id}
+		return assertionsWrittenMsg{origin: origin, modelID: id, added: set}
 	}
+}
+
+// indexAssertion is where set holds a, or -1. Empty and absent are one thing
+// and numbers count by value: what was just saved differs that way from the
+// server's copy of it.
+func indexAssertion(set []openfga.Assertion, a openfga.Assertion) int {
+	want := assertionQuestion(a)
+	return slices.IndexFunc(set, func(b openfga.Assertion) bool {
+		return b.Expectation == a.Expectation && assertionQuestion(b) == want
+	})
+}
+
+// assertionQuestion is what a asks, as one comparable string: its tuple, its
+// context and its contextual tuples in any order. An empty one is none.
+func assertionQuestion(a openfga.Assertion) string {
+	// Marshalling cannot fail: every value here was decoded from JSON.
+	tuples := make([]string, len(a.ContextualTuples))
+	for i, t := range a.ContextualTuples {
+		b, _ := json.Marshal(t)
+		tuples[i] = string(b)
+	}
+	slices.Sort(tuples)
+	if len(a.Context) == 0 {
+		a.Context = nil
+	}
+	b, _ := json.Marshal([]any{a.TupleKey, a.Context, tuples})
+	return string(b)
 }
 
 func createStoreCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, name string) tea.Cmd {
@@ -582,15 +773,12 @@ func writeTupleCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigi
 			req = &openfga.WriteRequest{Writes: &openfga.WriteRequestTuples{TupleKeys: []openfga.TupleKey{key}}}
 		}
 		if err := cl.Tuples.Write(ctx, req, openfga.WithStore(origin.storeID), openfga.WithAuthorizationModel(origin.modelID)); err != nil {
-			return tupleWrittenMsg{origin: origin, err: err, deleted: del}
+			return tupleWrittenMsg{origin: origin, key: key, err: err, deleted: del}
 		}
-		return tupleWrittenMsg{origin: origin, label: fga.FormatTuple(key), deleted: del}
+		return tupleWrittenMsg{origin: origin, key: key, deleted: del}
 	}
 }
 
-// expandCmd fetches the Expand (userset) tree for object#relation, parses it,
-// and marks the branch that grants `user` (resolving computed usersets with
-// live Checks) so the tree can highlight the resolution path.
 // Recursive resolution safety bounds: how deep ExpandTree recurses and how many
 // extra Expand calls it may make in total, so a deep or cyclic model can't fan
 // the tree (and the API traffic) out without limit.
@@ -599,39 +787,53 @@ const (
 	resolveMaxNodes = 64
 )
 
-func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, relation, object string, gen int) tea.Cmd {
+// whyCheckCap is how many Checks one tree may send, the question included.
+const whyCheckCap = 32
+
+// startWhy stops the running Why and begins one for the question asked of
+// modelID, with a context of its own.
+func (m *Model) startWhy(modelID, user, relation, object string, qc queryCtx) tea.Cmd {
+	m.cancelWhy()
+	ctx, cancel := context.WithCancel(m.reqCtx)
+	m.whyCancel = cancel
+	return expandCmd(ctx, m.client, m.storeID, modelID, m.graphFor(modelID), user, relation, object, qc, m.resGen)
+}
+
+// cancelWhy stops the running Why and disowns its answer.
+func (m *Model) cancelWhy() {
+	if m.whyCancel != nil {
+		m.whyCancel()
+		m.whyCancel = nil
+	}
+	m.resGen++
+}
+
+// expandCmd fetches the Expand (userset) tree for object#relation, parses it,
+// and marks the branch that grants `user` (resolving each branch with a live
+// Check) so the tree can highlight the resolution path. qc is the question's
+// context and contextual tuples, so conditions are judged as the engine did.
+// model is the checked model, nil when unknown.
+func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string, model *fga.Graph, user, relation, object string, qc queryCtx, gen int) tea.Cmd {
 	return func() tea.Msg {
-		// tupleset lists the objects related to `object` via `relation` — the
-		// "user" side of matching tuples — used both to expand tuple-to-userset
-		// branches and to resolve them in MarkGranted.
-		tupleset := func(object, relation string) []string {
-			var xs []string
-			req := &openfga.ReadRequest{
-				TupleKey: &openfga.ReadRequestTupleKey{Object: object, Relation: relation},
-				PageSize: 100,
-			}
-			for tp, terr := range cl.Tuples.ReadAll(ctx, req, openfga.WithStore(storeID)) {
-				if terr != nil {
-					break
-				}
-				xs = append(xs, tp.Key.User)
-				if len(xs) >= 100 {
-					break
-				}
-			}
-			return xs
-		}
+		// cut says some branch was not checked, or parents may be missing.
+		cut := false
+		var firstErr error
 		// expand fetches one level of resolution for object#relation, so
 		// ExpandTree can splice nested branches in place of dead-end leaves.
 		expand := func(obj, rel string) *fga.ResNode {
 			er, eerr := cl.Relationships.Expand(ctx, &openfga.ExpandRequest{
-				TupleKey: openfga.CheckRequestTupleKey{Relation: rel, Object: obj},
+				TupleKey:         openfga.CheckRequestTupleKey{Relation: rel, Object: obj},
+				ContextualTuples: contextualTupleKeys(qc.contextual),
+				Context:          qc.context,
 			}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 			if eerr != nil {
+				firstErr = cmp.Or(firstErr, eerr)
+				cut = true
 				return nil
 			}
 			sub, ok := fga.ParseResolution(er.Tree)
 			if !ok {
+				cut = true
 				return nil
 			}
 			return sub
@@ -639,36 +841,87 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, 
 
 		root := expand(object, relation)
 		if root == nil {
-			return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, err: errors.New("empty resolution tree")}
+			return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, err: cmp.Or(firstErr, errors.New("empty resolution tree"))}
 		}
 		// Recursively resolve computed-userset and tuple-to-userset leaves so the
 		// tree shows nested branches, not one-level dead ends.
-		fga.ExpandTree(root, object+"#"+relation, expand, tupleset, resolveMaxDepth, resolveMaxNodes)
+		// No tupleset: Expand, sent the contextual tuples, names every parent.
+		if fga.ExpandTree(root, object+"#"+relation, expand, nil, resolveMaxDepth, resolveMaxNodes) {
+			cut = true
+		}
+		// ExpandTree does not count a cycle, but a parent beside opened ones
+		// that was not opened was not checked either.
+		cut = cut || fga.AnyUnopened(root)
 
-		fga.MarkGranted(root, user, fga.GrantResolver{
-			Check: func(u, rel, obj string) bool {
-				cr, cerr := cl.Relationships.Check(ctx, &openfga.CheckRequest{
-					TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: rel, Object: obj},
-				}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
-				return cerr == nil && cr.Allowed
-			},
-			Tupleset: tupleset,
-		})
-		return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, root: root}
+		// A branch whose check is over the cap or fails reads as not granting,
+		// and cut says it was not checked.
+		answers := map[openfga.CheckRequestTupleKey]bool{}
+		// missed counts the checks asked for and not answered.
+		missed, failed := 0, map[openfga.CheckRequestTupleKey]bool{}
+		check := func(u, rel, obj string) bool {
+			key := openfga.CheckRequestTupleKey{User: u, Relation: rel, Object: obj}
+			if allowed, ok := answers[key]; ok {
+				if failed[key] {
+					missed++
+				}
+				return allowed
+			}
+			if len(answers) == whyCheckCap {
+				cut = true
+				missed++
+				return false
+			}
+			cr, cerr := cl.Relationships.Check(ctx, &openfga.CheckRequest{
+				TupleKey:         key,
+				ContextualTuples: contextualTupleKeys(qc.contextual),
+				Context:          qc.context,
+			}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
+			if cerr != nil {
+				cut, failed[key] = true, true
+				missed++
+			}
+			answers[key] = cerr == nil && cr.Allowed
+			return answers[key]
+		}
+		// The question goes first: a skipped "but not" branch must not draw a
+		// path for a check that is denied.
+		allowed := check(user, relation, object)
+		// A link the model never conditions holds. Any other is asked about,
+		// and as a check covers the whole relation, a no for an entry that is
+		// only part of the rule leaves that branch unjudged.
+		link := func(subject, rel, obj string, part bool) bool {
+			if model != nil && model.PlainLink(subject, rel, obj) || check(subject, rel, obj) {
+				return true
+			}
+			if part {
+				cut = true
+				missed++
+			}
+			return false
+		}
+		notDenied := allowed || failed[openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object}]
+		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }})
+		root.Granted, root.NotDenied = root.Granted && allowed, notDenied
+		// A cancelled request leaves a half-checked tree nobody asked to see.
+		if err := ctx.Err(); err != nil {
+			return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, err: err}
+		}
+		return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, root: root, cut: cut}
 	}
 }
 
 func checkCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, relation, object string, qc queryCtx, gen int) tea.Cmd {
 	start := time.Now()
 	return func() tea.Msg {
-		res, err := cl.Relationships.Check(ctx, &openfga.CheckRequest{
+		req := &openfga.CheckRequest{
 			TupleKey:         openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object},
 			ContextualTuples: contextualTupleKeys(qc.contextual),
 			Context:          qc.context,
-		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
+		}
+		res, err := cl.Relationships.Check(ctx, req, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{user, relation, object}, mode: "check", qctx: qc}
 		}
 		lines := []string{user + " " + relation + " " + object}
 		if res.Resolution != "" {
@@ -688,65 +941,104 @@ func listObjectsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, t
 		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{user, relation, typ}, mode: "list-objects", qctx: qc}
 		}
 		title := user + " can " + relation + " these " + typ + " objects:"
-		vals := [3]string{typ, relation, user}
-		if len(res.Objects) == 0 {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-objects", qctx: qc}
-		}
+		vals := [3]string{user, relation, typ}
+		// The server makes a list side by side, in a new order on every run.
+		slices.Sort(res.Objects)
 		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: res.Objects, ms: ms, vals: vals, mode: "list-objects", qctx: qc}
 	}
 }
 
 func listUsersCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, object, relation, userType string, qc queryCtx, gen int) tea.Cmd {
 	start := time.Now()
+	// "team#member" asks for a userset. A "#" with no relation after it stays in
+	// the type, so the server refuses it rather than answer for the bare type.
+	filter := openfga.UserTypeFilter{Type: userType}
+	if typ, rel, _ := strings.Cut(userType, "#"); rel != "" {
+		filter = openfga.UserTypeFilter{Type: typ, Relation: rel}
+	}
 	return func() tea.Msg {
 		res, err := cl.Relationships.ListUsers(ctx, &openfga.ListUsersRequest{
 			Object:           openfga.FGAObjectRelation{Object: object},
 			Relation:         relation,
-			UserFilters:      []openfga.UserTypeFilter{{Type: userType}},
+			UserFilters:      []openfga.UserTypeFilter{filter},
 			ContextualTuples: contextualTupleKeys(qc.contextual),
 			Context:          qc.context,
 		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{userType, relation, object}, mode: "list-users", qctx: qc}
 		}
 		title := "users with " + relation + " on " + object + ":"
-		vals := [3]string{object, relation, userType}
-		if len(res.Users) == 0 {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-users", qctx: qc}
-		}
+		vals := [3]string{userType, relation, object}
 		lines := make([]string, 0, len(res.Users))
 		for _, u := range res.Users {
 			lines = append(lines, formatUserEntry(u))
 		}
+		slices.Sort(lines) // as for list-objects
 		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: lines, ms: ms, vals: vals, mode: "list-users", qctx: qc}
 	}
 }
 
 // listRelationsCmd tests user against each of relations on object and reports
-// the ones that hold. The relations are resolved from the model by the caller
-// so the command stays independent of the graph.
+// the ones that hold, and the ones the server could not decide: the SDK's
+// ListRelations would read those as "no". The relations are resolved from the
+// model by the caller so the command stays independent of the graph.
 func listRelationsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, object string, relations []string, qc queryCtx, gen int) tea.Cmd {
 	start := time.Now()
 	return func() tea.Msg {
-		res, err := cl.Relationships.ListRelations(ctx, &openfga.ListRelationsRequest{
-			User: user, Object: object, Relations: relations,
-			ContextualTuples: contextualTupleKeys(qc.contextual),
-			Context:          qc.context,
-		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
+		checks := make([]openfga.BatchCheckItem, len(relations))
+		for i, rel := range relations {
+			// By position: a relation name may not be a legal correlation ID.
+			checks[i] = openfga.BatchCheckItem{
+				TupleKey:         openfga.CheckRequestTupleKey{User: user, Relation: rel, Object: object},
+				ContextualTuples: contextualTupleKeys(qc.contextual),
+				Context:          qc.context,
+				CorrelationID:    strconv.Itoa(i),
+			}
+		}
+		res, err := cl.Relationships.BatchCheckAll(ctx, &openfga.BatchCheckRequest{Checks: checks},
+			openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
+		msg := queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, ms: ms, vals: [3]string{user, object, ""}, mode: "list-relations", qctx: qc}
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			msg.err = err
+			return msg
 		}
-		title := user + " has these relations on " + object + ":"
-		vals := [3]string{user, object, ""}
-		if len(res) == 0 {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-relations", qctx: qc}
+		var said []string
+		for i, rel := range relations {
+			item, ok := res.Result[strconv.Itoa(i)]
+			why := "the server sent no result for a relation"
+			switch {
+			case ok && item.Error == nil:
+				if item.Allowed {
+					msg.lines = append(msg.lines, rel)
+				}
+				continue
+			case ok:
+				if m, _ := item.Error["message"].(string); m != "" {
+					why = m
+				} else {
+					why = "the server could not check a relation"
+				}
+			}
+			msg.unchecked = append(msg.unchecked, rel)
+			if !slices.Contains(said, why) {
+				said = append(said, why)
+			}
 		}
-		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: res, ms: ms, vals: vals, mode: "list-relations", qctx: qc}
+		if len(said) > 0 {
+			msg.why = errors.New(strings.Join(said, "\n"))
+		}
+		// With nothing that holds, "no relation" would be a claim nobody made.
+		if len(msg.lines) == 0 && msg.why != nil {
+			msg.err = msg.why
+			return msg
+		}
+		msg.title = user + " has these relations on " + object + ":"
+		return msg
 	}
 }
 
@@ -754,17 +1046,17 @@ func applyModelCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigi
 	return func() tea.Msg {
 		jsonStr, err := transformer.TransformDSLToJSON(dsl)
 		if err != nil {
-			return modelAppliedMsg{origin: origin, err: err}
+			return modelAppliedMsg{origin: origin, sent: dsl, err: err}
 		}
 		var req openfga.WriteAuthorizationModelRequest
 		if err := json.Unmarshal([]byte(jsonStr), &req); err != nil {
-			return modelAppliedMsg{origin: origin, err: err}
+			return modelAppliedMsg{origin: origin, sent: dsl, err: err}
 		}
 		res, err := cl.AuthorizationModels.Write(ctx, &req, openfga.WithStore(origin.storeID))
 		if err != nil {
-			return modelAppliedMsg{origin: origin, err: err}
+			return modelAppliedMsg{origin: origin, sent: dsl, err: err}
 		}
-		return modelAppliedMsg{origin: origin, modelID: res.AuthorizationModelID}
+		return modelAppliedMsg{origin: origin, sent: dsl, modelID: res.AuthorizationModelID}
 	}
 }
 

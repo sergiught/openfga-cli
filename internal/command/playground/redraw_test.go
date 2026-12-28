@@ -45,7 +45,7 @@ func TestCtrlLForcesRepaintUnderOverlays(t *testing.T) {
 		setup func(Model) Model
 	}{
 		{"help overlay", func(m Model) Model { m.helpOpen = true; return m }},
-		{"command palette", func(m Model) Model { m.paletteOpen = true; return m }},
+		{"command palette", func(m Model) Model { m.openPalette(); return m }},
 		{"error dialog", func(m Model) Model { m.formErr = "boom"; return m }},
 		{"form takeover", func(m Model) Model {
 			nm, _ := m.enterForm(formWriteTuple)

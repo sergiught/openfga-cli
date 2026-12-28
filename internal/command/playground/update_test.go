@@ -12,7 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func TestApplyErrorWhileEditingHasNoToast(t *testing.T) {

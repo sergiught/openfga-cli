@@ -546,6 +546,25 @@ func TestResolveNoticesCompleteEnvGrantIsQuiet(t *testing.T) {
 	}
 }
 
+func TestConfigMotionRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	c, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Motion = "off"
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Motion != "off" || got.MotionMode() != "off" {
+		t.Fatalf("Motion = %q, want off", got.Motion)
+	}
+}
+
 func TestConfigSidebarRoundTrip(t *testing.T) {
 	for _, mode := range []string{"open", "closed", ""} {
 		path := filepath.Join(t.TempDir(), "config.toml")

@@ -1,0 +1,98 @@
+package playground
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func paletteModel(t *testing.T, h int) tea.Model {
+	t.Helper()
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: h})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if m.(Model).pal == nil {
+		t.Fatal("ctrl+k should open the command palette")
+	}
+	return m
+}
+
+func TestPaletteShowsEightRowsAtHeight40(t *testing.T) {
+	m := paletteModel(t, 40).(Model)
+	rows := 0
+	for _, id := range regionIDs(m) {
+		if strings.HasPrefix(id, "row:palette:") {
+			rows++
+		}
+	}
+	if rows < 8 {
+		t.Fatalf("palette shows %d rows at height 40, want >= 8:\n%s", rows, seen(m))
+	}
+}
+
+func TestPaletteFiltersWhileTypingWithoutSlash(t *testing.T) {
+	m := paletteModel(t, 40)
+	for _, r := range "tup" {
+		m, _ = m.Update(key(string(r)))
+	}
+	plain := stripANSIView(m.(Model).viewString())
+	if !strings.Contains(plain, "› tup") {
+		t.Errorf("the query must show on the prompt row:\n%s", plain)
+	}
+	if !regexp.MustCompile(`Tuples +4 `).MatchString(plain) {
+		t.Errorf("Tuples must match %q:\n%s", "tup", plain)
+	}
+	// The pane behind the palette is headed by the same name and count.
+	behind := strings.Replace(plain, "Profiles  1  servers", "", 1)
+	if regexp.MustCompile(`Profiles +1 `).MatchString(behind) {
+		t.Errorf("Profiles must be filtered out:\n%s", plain)
+	}
+	m, _ = m.Update(key("enter"))
+	if got := m.(Model).section; got != secTuples {
+		t.Errorf("enter after filtering went to section %v, want Tuples", got)
+	}
+	if m.(Model).pal != nil {
+		t.Error("enter should close the palette")
+	}
+}
+
+func TestPaletteBackspaceAndReopenResetQuery(t *testing.T) {
+	m := paletteModel(t, 40)
+	m, _ = m.Update(key("t"))
+	m, _ = m.Update(key("z"))
+	m, _ = m.Update(key("backspace"))
+	if q := m.(Model).pal.input.Value(); q != "t" {
+		t.Fatalf("query after backspace = %q, want t", q)
+	}
+	m, _ = m.Update(key("esc"))
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if q := m.(Model).pal.input.Value(); q != "" {
+		t.Fatalf("reopened palette kept the query %q", q)
+	}
+}
+
+func TestFormHintIsPrecededByABlankLine(t *testing.T) {
+	m := newTestModel().(Model)
+	nm, _ := m.enterForm(formCreateStore)
+	lines := strings.Split(stripANSIView(nm.(Model).viewString()), "\n")
+	for i, ln := range lines {
+		if strings.Contains(ln, "Cancel") && strings.Contains(ln, "Create") {
+			if i == 0 {
+				t.Fatal("buttons are on the first row")
+			}
+			prev := lines[i-1]
+			if a, b := strings.Index(prev, "│"), strings.LastIndex(prev, "│"); a < 0 || a == b {
+				t.Fatalf("row above the buttons is not inside the dialog frame: %q", prev)
+			} else {
+				prev = prev[a+len("│") : b]
+			}
+			if strings.TrimSpace(prev) != "" {
+				t.Fatalf("buttons must follow a blank line, got %q", lines[i-1])
+			}
+			return
+		}
+	}
+	t.Fatal("button row not found")
+}

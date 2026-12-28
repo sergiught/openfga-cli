@@ -21,6 +21,8 @@ func openEditorOn(t *testing.T, dsl string) tea.Model {
 	m, _ = m.Update(key("enter"))
 	mm := m.(Model)
 	mm.modelDSL = dsl
+	// Nothing the change could leave behind, so that applying asks nothing.
+	mm.tuples, mm.assertions = nil, nil
 	m, _ = mm.Update(key("e"))
 	if !m.(Model).editorOpen {
 		t.Fatal("editor did not open")
@@ -40,6 +42,7 @@ func typeKeys(m tea.Model, s string) tea.Model {
 // keystroke on a 1000-line model. Typing, moving and editing there, with a
 // redraw after every key as the program does, must stay interactive.
 func TestEditorLargeModelKeystrokesStayFast(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../fga/testdata/stress_model.fga")
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +77,9 @@ func TestEditorLargeModelKeystrokesStayFast(t *testing.T) {
 func TestEditorColonWAppliesAndColonQConfirms(t *testing.T) {
 	m := openEditorOn(t, "model\n  schema 1.1\ntype user\n")
 	m, _ = m.Update(key("esc"))
-	m = typeKeys(m, "ddu:w")
+	m = typeKeys(m, "dduGotype doc")
+	m, _ = m.Update(key("esc"))
+	m = typeKeys(m, ":w")
 	m, cmd := m.Update(key("enter"))
 	if !m.(Model).modelApplying || cmd == nil {
 		t.Fatal(":w should start applying the model")
@@ -253,5 +258,18 @@ func TestEditorLongCommandLineShowsItsEnd(t *testing.T) {
 	line := ansi.Strip(mm.editorStatusLine(80))
 	if !strings.Contains(line, "/END") || ansi.StringWidth(line) > 80 {
 		t.Fatalf("status line lost the end of the command or overflowed: %q", line)
+	}
+}
+
+// The mode indicator is a bold coloured word, not a painted pill.
+func TestEditorModeIndicatorPaintsNoBackground(t *testing.T) {
+	m := openEditorOn(t, "model\n")
+	m, _ = m.Update(key("i"))
+	raw := m.(Model).editorStatusLine(80)
+	if !strings.Contains(ansi.Strip(raw), "INSERT") {
+		t.Fatalf("no mode name: %q", ansi.Strip(raw))
+	}
+	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
+		t.Fatalf("mode indicator paints a background: %q", raw)
 	}
 }

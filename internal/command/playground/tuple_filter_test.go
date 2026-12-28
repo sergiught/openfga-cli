@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,8 +24,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // The tuples pane's /read request carries a tuple_key filter only when a
@@ -137,7 +138,7 @@ func openTupleFilter(t *testing.T) tea.Model {
 }
 
 func TestTupleFilterKeyRequiresStore(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "", "")
 	var m tea.Model = mdl
@@ -149,7 +150,7 @@ func TestTupleFilterKeyRequiresStore(t *testing.T) {
 	if m.(Model).formKind != formNone {
 		t.Fatal("f without a store must not open the filter form")
 	}
-	if !strings.Contains(m.(Model).status, "select a store") {
+	if !strings.Contains(m.(Model).status, "Select a store") {
 		t.Fatalf("status = %q, want the select-a-store hint", m.(Model).status)
 	}
 }
@@ -271,8 +272,9 @@ func TestTupleFilterInvalidSubmitResumes(t *testing.T) {
 	mm.form.SetValues([]string{"user:anne", "", ""}) // user alone: server would reject
 	m, _ = tea.Model(mm).Update(ctrlS())
 	mm = m.(Model)
-	if mm.formKind != formTupleFilter || mm.formErr == "" {
-		t.Fatalf("invalid combination should resume the form with an error, kind=%d err=%q", mm.formKind, mm.formErr)
+	if mm.formKind != formTupleFilter || mm.formErr != "" || mm.form.FocusedError() == "" {
+		t.Fatalf("invalid combination should keep the form open with the error in its note row, kind=%d err=%q field=%q",
+			mm.formKind, mm.formErr, mm.form.FocusedError())
 	}
 	if mm.tupleFilters.applied.Active() {
 		t.Fatalf("invalid submit must not set the filter, got %+v", mm.tupleFilters.applied)
@@ -344,7 +346,7 @@ func TestTupleFilterEscLeavesFilterUntouched(t *testing.T) {
 	}
 }
 
-// The Tuples empty state tells the user to "press f"; that must work from the
+// The Tuples empty state tells the user f edits the filter; that must work from the
 // sidebar too, like the a/d call-to-action keys, not only once the panel is
 // focused.
 func TestTupleFilterKeyReachesPanelFromSidebar(t *testing.T) {
@@ -369,35 +371,41 @@ func TestTupleFilterKeyFromSidebarIsTuplesOnly(t *testing.T) {
 	}
 }
 
-func TestMainTitleShowsActiveTupleFilter(t *testing.T) {
+func TestTheChipNamesTheActiveTupleFilter(t *testing.T) {
 	m := newTestModel().(Model)
-	m.section = secTuples
-	if got := m.mainTitle(); strings.Contains(got, "filter:") {
-		t.Fatalf("no filter should mean a plain title, got %q", got)
+	m.section, m.width = secTuples, 200
+	if _, ok := m.filterChip(); ok {
+		t.Fatal("no filter should mean no chip")
 	}
 	m.tupleFilters.applied = tupleFilter{User: "user:anne", Object: "document:"}
-	got := m.mainTitle()
-	for _, want := range []string{"filter:", "user=user:anne", "object=document:"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("title %q should contain %q", got, want)
+	chip, ok := m.filterChip()
+	for _, want := range []string{"user=user:anne", "object=document:"} {
+		if !ok || !strings.Contains(chip.Label, want) {
+			t.Fatalf("chip %q should contain %q", chip.Label, want)
 		}
 	}
-	if strings.Contains(got, "relation=") {
-		t.Fatalf("unset fields should not render, got %q", got)
+	if strings.Contains(chip.Label, "relation=") {
+		t.Fatalf("unset fields should not render, got %q", chip.Label)
 	}
 }
 
 func TestSectionStatusMarksFilteredTuples(t *testing.T) {
-	m := newTestModel().(Model)
-	m.section = secTuples
+	m := tuplesPanelModel()
 	m.tupleFilters.applied = tupleFilter{Object: "document:roadmap"}
-	if got := m.sectionStatus(); !strings.Contains(got, "matching tuple") {
-		t.Fatalf("filtered count should say matching, got %q", got)
+	// The count alone reads as the total, so the chip beside it says otherwise.
+	marked := func() {
+		t.Helper()
+		screen := ansi.Strip(m.viewString())
+		if lineHolding(screen, "Tuples", "× F") == "" || !slices.Contains(regionIDs(m), "key:F") {
+			t.Fatalf("the heading should mark the list as filtered, got:\n%s", screen)
+		}
 	}
+	marked()
 	m.tuplesCapped = true
-	if got := m.sectionStatus(); !strings.Contains(got, "matching") || !strings.Contains(got, "more exist") {
-		t.Fatalf("capped filtered count should keep both markers, got %q", got)
+	if got := m.sectionStatus(); !strings.HasSuffix(got, "+") {
+		t.Fatalf("a capped filtered count should say there is more, got %q", got)
 	}
+	marked()
 }
 
 // The hint that names f in an empty filtered pane is what makes the sidebar
@@ -436,7 +444,7 @@ func TestWriteHiddenByFilterStaysQuietOtherwise(t *testing.T) {
 	capped.tuplesCapped = true
 	capped.pendingTupleSelect = fga.FormatTuple(openfga.TupleKey{User: "user:zed", Relation: "viewer", Object: "folder:secret"})
 	capped.populateTuples()
-	if !strings.Contains(capped.status, "beyond the 500") || !strings.Contains(capped.status, "press f to narrow") {
+	if !strings.Contains(capped.status, "beyond the 500") || !strings.Contains(capped.status, "f opens the server filter") {
 		t.Fatalf("a row past the cap should say so, got %q", capped.status)
 	}
 
@@ -484,7 +492,7 @@ func TestWriteHiddenByTheFindBlamesTheFind(t *testing.T) {
 	mm.pendingTupleSelect = fga.FormatTuple(openfga.TupleKey{
 		User: "user:zed", Relation: "viewer", Object: "document:roadmap"})
 	mm.populateTuples()
-	if !strings.Contains(mm.status, "/ find hides it") {
+	if !strings.Contains(mm.status, "/ filter hides it") {
 		t.Fatalf("a row the server returned but the find hides is not the filter's doing, got %q", mm.status)
 	}
 }
@@ -494,7 +502,7 @@ func TestFilteredEmptyPaneNamesF(t *testing.T) {
 	mm.tupleFilters.confirm(tupleFilter{Object: "document:roadmap"})
 	mm.tuples = nil
 	mm.populateTuples()
-	if body := ansi.Strip(mm.sectionBody()); !strings.Contains(body, "press f") {
+	if body := ansi.Strip(mm.sectionBody()); !strings.Contains(body, "f edits or clears") {
 		t.Fatalf("a filtered empty pane must point at f, got:\n%s", body)
 	}
 }
@@ -525,7 +533,7 @@ func TestFilterDialogDoesNotCryRefusalMidFlight(t *testing.T) {
 	m, _ = m.Update(key("f")) // reopened while the read is still in flight
 	_, body := m.(Model).dialogContent()
 	body = ansi.Strip(body)
-	if !strings.Contains(body, "Re-reads from the server") {
+	if !strings.Contains(body, "The server filters.") {
 		t.Fatalf("mid-flight should show the ordinary subtitle, got:\n%s", body)
 	}
 	for _, blamed := range []string{"refused", "never reached"} {
@@ -536,14 +544,17 @@ func TestFilterDialogDoesNotCryRefusalMidFlight(t *testing.T) {
 }
 
 func TestTupleHintFilterAware(t *testing.T) {
-	if got := tupleHint("", true); got != "Select a store first — press 2" {
-		t.Fatalf("no-store hint must win, got %q", got)
-	}
-	if got := tupleHint("store-1", false); !strings.Contains(got, "press a to add") {
+	m := newTestModel().(Model)
+	if got := ansi.Strip(m.tupleEmptyBody()); !strings.Contains(got, "add a tuple") {
 		t.Fatalf("unfiltered empty hint should suggest adding, got %q", got)
 	}
-	if got := tupleHint("store-1", true); !strings.Contains(got, "press f") {
+	m.tupleFilters.applied = tupleFilter{User: "user:anne"}
+	if got := ansi.Strip(m.tupleEmptyBody()); !strings.Contains(got, "f edits or clears") {
 		t.Fatalf("filtered empty hint should point at f, got %q", got)
+	}
+	m.storeID = ""
+	if got := ansi.Strip(m.tupleEmptyBody()); got != "Select a store first (press 2)." {
+		t.Fatalf("no-store hint must win, got %q", got)
 	}
 }
 
@@ -553,14 +564,14 @@ func TestHelpAdvertisesTupleFilterKey(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section = secTuples
 	body := m.helpBody()
-	for _, want := range []string{"f", "filter on the server", "loaded rows"} {
+	for _, want := range []string{"f", "server filter", "loaded rows"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("Tuples help should mention %q, got:\n%s", want, body)
 		}
 	}
-	// "/" must not be described as a filter here, or the two read as one key.
-	if strings.Contains(body, "/ filter") {
-		t.Fatalf("/ should be described as a find, not a filter, got:\n%s", body)
+	// Both keys are filters; "server" is what tells them apart.
+	if strings.Contains(body, "find") {
+		t.Fatalf("/ is a filter everywhere now, got:\n%s", body)
 	}
 }
 
@@ -571,42 +582,52 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 	for _, sec := range []section{secTuples, secChanges, secAssertions} {
 		m := newTestModel().(Model)
 		m.section = sec
-		if body := m.helpBody(); !strings.Contains(body, "compact view") {
+		if body := m.helpBody(); !strings.Contains(body, "hide or show the details") {
 			t.Errorf("section %v should advertise v, got:\n%s", sec, body)
 		}
 	}
 }
 
-// The Tuples key row is tiered: the count on the other side of the footer is
-// worth more than the compact hint on a narrow terminal.
-func TestTuplesFooterTiersOnWidth(t *testing.T) {
-	narrow := tuplesPanelModel()
-	narrow.width = 100
-	if keys := strings.Join(narrow.statusKeys(), " "); !strings.Contains(keys, "d del ") || strings.Contains(keys, "compact") || strings.Contains(keys, "detail") {
-		t.Fatalf("a narrow footer should drop the compact hint, got %q", keys)
-	}
-	wide := tuplesPanelModel()
-	wide.width = 140
-	if keys := strings.Join(wide.statusKeys(), " "); !strings.Contains(keys, "d delete") || (!strings.Contains(keys, "compact") && !strings.Contains(keys, "detail")) {
-		t.Fatalf("a wide footer should spell out delete and keep the compact hint, got %q", keys)
+// The status row keeps the main keys at any width; "?" has the ones it leaves
+// out.
+func TestTuplesFooterFitsItsWidth(t *testing.T) {
+	for w, want := range map[int][]string{80: {"d delete", "/ filter", "? more"}, 200: {"d delete", "/ filter", "f server filter", "? help"}} {
+		nm, _ := tea.Model(tuplesPanelModel()).Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		m := nm.(Model)
+		foot := lastNonEmptyLine(ansi.Strip(m.viewString()))
+		for _, k := range want {
+			if !strings.Contains(foot, k) {
+				t.Errorf("width %d: footer lacks %q: %s", w, k, foot)
+			}
+		}
+		help := ansi.Strip(m.helpBody())
+		rows := []string{"esc", "server filter"}
+		if w == 200 { // a narrow screen has no side panel to hide
+			rows = append(rows, "hide or show the details")
+		}
+		for _, k := range rows {
+			if !strings.Contains(help, k) {
+				t.Errorf("width %d: ? lacks %q:\n%s", w, k, help)
+			}
+		}
 	}
 }
 
-// The footer key row is always on screen, unlike the ? overlay, so it is the
-// only place a user reliably discovers f — at the default width and at the
-// wide tier, which builds the row separately.
+// The filter on the server stands beside the one on the loaded rows, and ? and
+// the palette have it too, at the default width and at the wide tier.
 func TestFooterAdvertisesTupleFilterKey(t *testing.T) {
 	m := tuplesPanelModel()
-	keys := strings.Join(m.statusKeys(), " ")
-	if !strings.Contains(keys, "f filter") {
-		t.Fatalf("Tuples footer should advertise f, got %q", keys)
-	}
-	if !strings.Contains(keys, "/ find") {
-		t.Fatalf("Tuples footer should call / a find, not a filter, got %q", keys)
-	}
-	m.width = 140
-	if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "f filter") {
-		t.Fatalf("the wide footer must advertise f too, got %q", keys)
+	for _, w := range []int{m.width, 140} {
+		m.width = w
+		if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "/ filter") || !strings.Contains(keys, "f server filter") {
+			t.Fatalf("width %d: Tuples footer should name both filters, got %q", w, keys)
+		}
+		if help := ansi.Strip(m.helpBody()); !strings.Contains(help, "server filter") {
+			t.Fatalf("width %d: ? must list f, got:\n%s", w, help)
+		}
+		if !slices.ContainsFunc(press(t, m, "ctrl+k").paletteRows(), func(c paletteCmd) bool { return c.title == "Server filter" }) {
+			t.Fatalf("width %d: the palette must offer the server filter", w)
+		}
 	}
 }
 
@@ -614,7 +635,7 @@ func TestFooterAdvertisesTupleFilterKey(t *testing.T) {
 // staler there than on a store switch.
 func TestActivateResolvedClearsTupleFilter(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "")
 	m.tupleFilters.applied = tupleFilter{Object: "document:roadmap"}
@@ -636,7 +657,7 @@ func TestActivateResolvedClearsTupleFilter(t *testing.T) {
 // A filter is store-specific: switching stores must clear it.
 func TestSelectStoreClearsTupleFilter(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "")
 	m.tupleFilters.applied = tupleFilter{Object: "document:roadmap"}
@@ -690,24 +711,19 @@ func TestLoadTuplesCmdOmitsTupleKeyWhenUnfiltered(t *testing.T) {
 	}
 }
 
-// --- layout: the Tuples pane carries two hints in a ~21-column master pane.
-// Overflowing it wraps the list and drops the status bar entirely, which is
-// how the f advertisement got silently deleted once already.
+// --- layout: overflowing the Tuples pane wraps the list and drops the status
+// row entirely.
 
-func TestTuplesPaneFitsAndKeepsAdvertisingF(t *testing.T) {
+func TestTuplesPaneFitsAndKeepsItsFooter(t *testing.T) {
 	for _, w := range []int{80, 100, 120} {
 		mm := tuplesPanelModel()
 		m, _ := tea.Model(mm).Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		view := ansi.Strip(m.(Model).viewString())
-		if !strings.Contains(view, "f filter") {
-			t.Fatalf("w=%d: the footer must advertise f, got:\n%s", w, view)
-		}
-		// The list's own title bar also says "f filter", so scope the check to
-		// the footer — and the last keycap surviving is what proves the key row
-		// still fits, since it is truncated from the right.
+		// The last hints surviving whole is what proves the key row still fits,
+		// since it is cut from the right.
 		footer := lastNonEmptyLine(view)
-		if !strings.Contains(footer, "f filter") || !strings.Contains(footer, "? help") {
-			t.Fatalf("w=%d: footer must advertise f and not be truncated, got %q", w, footer)
+		if !strings.Contains(footer, "/ filter") || (!strings.Contains(footer, "? help") && !strings.Contains(footer, "? more")) {
+			t.Fatalf("w=%d: footer must keep its last key and help, got %q", w, footer)
 		}
 		for _, line := range strings.Split(view, "\n") {
 			if got := lipgloss.Width(line); got > w {
@@ -759,7 +775,7 @@ func TestFindHidingEveryRowExplainsItself(t *testing.T) {
 		t.Fatalf("the stale find should hide every row, got %d visible", got)
 	}
 	body := ansi.Strip(mm.viewString())
-	if !strings.Contains(body, "clear the find hiding 1 row") {
+	if !strings.Contains(body, `Nothing matches "anne". esc clears the filter.`) {
 		t.Fatalf("an empty-by-find pane must say so, got:\n%s", body)
 	}
 }
@@ -784,7 +800,7 @@ func TestFindHintStaysOutOfTheWayWhileTyping(t *testing.T) {
 	if strings.Contains(body, "hides") {
 		t.Fatalf("the hint must not replace the input being typed into, got:\n%s", body)
 	}
-	if !strings.Contains(body, "find: zzzz") {
+	if !strings.Contains(body, "/ zzzz") {
 		t.Fatalf("the find input must stay on screen, got:\n%s", body)
 	}
 }
@@ -817,11 +833,14 @@ func TestTupleFilterFormValidatesUser(t *testing.T) {
 	if m.(Model).formKind != formTupleFilter {
 		t.Fatal("a malformed user must keep the form open")
 	}
-	// The same message the --user flag gives for the same value: both go through
-	// fga.ValidateReadUser.
-	want := fga.ValidateReadUser("anne").Error()
-	if got := ansi.Strip(m.(Model).form.View()); !strings.Contains(got, want) {
-		t.Fatalf("the form should give the shared user message %q, got:\n%s", want, got)
+	// The same decision the --user flag makes (fga.ValidateReadUser), said in a
+	// message that fits the dialog's real width and quotes the form's example.
+	if fga.ValidateReadUser("anne") == nil {
+		t.Fatal("the shared check should refuse a user with no type")
+	}
+	got := ansi.Strip(m.(Model).form.View())
+	if !strings.Contains(got, "type:id, e.g. user:anne") || strings.Contains(got, "…") {
+		t.Fatalf("the form should say, whole, what the user needs:\n%s", got)
 	}
 }
 
@@ -852,7 +871,7 @@ func TestReloadPathsSendTheWantedFilter(t *testing.T) {
 	}{
 		{"r", func(Model) tea.Msg { return key("r") }},
 		{"write reload", func(m Model) tea.Msg {
-			return tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), label: "x"}
+			return tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen)}
 		}},
 	} {
 		cl, body := readBody(t)
@@ -903,45 +922,18 @@ func TestRejectedDraftSurvivesAnUnrelatedReload(t *testing.T) {
 	}
 }
 
-// --- the render branches the header, dialog and footer gained.
-
-func TestMainTitleAtTheDisplayCap(t *testing.T) {
-	m := tuplesPanelModel()
-	m.tuplesCapped = true
-	if got := m.mainTitle(); !strings.Contains(got, "first 500") || !strings.Contains(got, "press f") {
-		t.Fatalf("a capped unfiltered pane should point at f, got %q", got)
-	}
-	m.tupleFilters.confirm(tupleFilter{Object: "document:roadmap"})
-	got := m.mainTitle()
-	if !strings.Contains(got, "object=document:roadmap") || !strings.Contains(got, "first 500") {
-		t.Fatalf("a capped filtered pane should show both the filter and the cap, got %q", got)
-	}
-	// The header truncates from the right, so a long filter must not be able to
-	// push the cap marker off the end.
-	m.tupleFilters.confirm(tupleFilter{
-		Object:   "document:" + strings.Repeat("x", 120),
-		User:     "user:" + strings.Repeat("y", 60),
-		Relation: strings.Repeat("z", 40),
-	})
-	nm, _ := tea.Model(m).Update(tea.WindowSizeMsg{Width: 80, Height: 30})
-	m = nm.(Model)
-	if view := ansi.Strip(m.viewString()); !strings.Contains(view, "first 500") {
-		t.Fatalf("the cap marker must survive a long filter, got:\n%s", view)
-	}
-}
-
 func TestFilterDialogExplainsItself(t *testing.T) {
 	m := openTupleFilter(t).(Model)
 	title, body := m.dialogContent()
-	if title != "Filter Tuples" {
+	if title != "Filter the tuples" {
 		t.Fatalf("dialog title = %q", title)
 	}
-	body = ansi.Strip(body)
-	if !strings.Contains(body, "Re-reads from the server") {
+	body = ansi.Strip(body + m.dialogFooter())
+	if !strings.Contains(body, "The server filters.") {
 		t.Fatalf("the dialog must say it re-reads from the server, got:\n%s", body)
 	}
-	if !strings.Contains(body, "ctrl+s apply") {
-		t.Fatalf("the dialog must label ctrl+s as apply, got:\n%s", body)
+	if !strings.Contains(ansi.Strip(m.viewString()), "Apply     ") {
+		t.Fatalf("the dialog must have an Apply button, got:\n%s", body)
 	}
 	keys := strings.Join(m.statusKeys(), " ")
 	if !strings.Contains(keys, "ctrl+s apply") || strings.Contains(keys, "save") {
@@ -962,21 +954,6 @@ func TestFilterDialogFlagsARefusedDraft(t *testing.T) {
 	// And what the server actually said — the toast carrying it has faded.
 	if !strings.Contains(body, errRefused.Error()) {
 		t.Fatalf("the dialog should carry the server's reason %q, got:\n%s", errRefused, body)
-	}
-}
-
-// The tuples list carries its own filter chrome: the two keys named apart in
-// the title bar, and a prompt that does not repeat the word "filter".
-func TestTuplesListFilterChrome(t *testing.T) {
-	m := tuplesPanelModel()
-	idle := ansi.Strip(m.tuplesList.View())
-	if !strings.Contains(idle, "/ find") || !strings.Contains(idle, "f filter") {
-		t.Fatalf("the list should name both filters, got:\n%s", idle)
-	}
-	nm, _ := tea.Model(m).Update(key("/"))
-	typing := ansi.Strip(nm.(Model).tuplesList.View())
-	if !strings.Contains(typing, "find:") || strings.Contains(typing, "filter:") {
-		t.Fatalf("the / input should prompt with find:, got:\n%s", typing)
 	}
 }
 
@@ -1020,7 +997,10 @@ func TestResizeUnderAnAppliedFindKeepsTheFrame(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	// Long enough to exceed the title budget once the pane narrows — a short
 	// term fits at every width, and the branch under test never runs.
-	m = applyFind(t, m, "averylongprincipalname"+strings.Repeat("a", 20))
+	m = applyFind(t, m, "user:averylongprincipalnamea owner document:averylong")
+	if !m.(Model).tuplesList.FilterApplied() {
+		t.Fatal("the find must be applied for the resize to test anything")
+	}
 
 	for _, w := range []int{160, 120, 100, 90, 80} {
 		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
@@ -1030,7 +1010,7 @@ func TestResizeUnderAnAppliedFindKeepsTheFrame(t *testing.T) {
 				t.Fatalf("w=%d: line overflows the frame by %d columns: %q", w, got-w, line)
 			}
 		}
-		if !strings.Contains(lastNonEmptyLine(view), "f filter") {
+		if foot := lastNonEmptyLine(view); !strings.Contains(foot, "esc clear filter") || (!strings.Contains(foot, "? help") && !strings.Contains(foot, "? more")) {
 			t.Fatalf("w=%d: the footer is gone after the resize:\n%s", w, view)
 		}
 	}
@@ -1091,7 +1071,7 @@ func TestRefusedClearLeavesTheFilterEditable(t *testing.T) {
 // Every field goes, including the draft a refusal left behind.
 func TestStoreSwitchClearsTheDraftToo(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "")
 	m.tupleFilters.request(tupleFilter{Object: "document:roadmap"})

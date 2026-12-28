@@ -18,7 +18,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 const (
@@ -36,7 +36,7 @@ func loadConfig(t *testing.T, path string) *config.Config {
 	return cfg
 }
 
-func save(t *testing.T, cfg *config.Config) {
+func saveFile(t *testing.T, cfg *config.Config) {
 	t.Helper()
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func playgroundOn(t *testing.T, p config.Profile) (Model, string) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	cfg := loadConfig(t, path)
 	cfg.Set("default", p)
-	save(t, cfg)
+	saveFile(t, cfg)
 	cl, err := openfga.NewClient(p.APIURL)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestTheFirstSaveDecidesWhatWeConnectTo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	ours, theirs := loadConfig(t, path), loadConfig(t, path)
 	theirs.Set("default", config.Profile{APIURL: "https://new.example", StoreID: storeB})
-	save(t, theirs)
+	saveFile(t, theirs)
 
 	r, _, err := startupConnection(cli.New(log.New(io.Discard), ours, "test"))
 	if err != nil {
@@ -83,10 +83,10 @@ func TestDroppingABadModelKeepsTheGoodOneOfAnotherProfile(t *testing.T) {
 	first := loadConfig(t, path)
 	first.Set("default", config.Profile{APIURL: "https://a.example", StoreID: storeA, ModelID: "bad"})
 	first.Set("other", config.Profile{APIURL: "https://b.example", StoreID: storeB, ModelID: modelA})
-	save(t, first)
+	saveFile(t, first)
 	ours, theirs := loadConfig(t, path), loadConfig(t, path)
 	theirs.Active = "other"
-	save(t, theirs)
+	saveFile(t, theirs)
 
 	r, notice, err := startupConnection(cli.New(log.New(io.Discard), ours, "test"))
 	if err != nil {
@@ -118,9 +118,9 @@ func TestAModelIsNotSavedBesideAnotherStore(t *testing.T) {
 	m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example", StoreID: storeA})
 	theirs := loadConfig(t, path)
 	theirs.Set("default", config.Profile{APIURL: "https://a.example", StoreID: storeB})
-	save(t, theirs)
+	saveFile(t, theirs)
 	m.cli.Config.Icons = "off"
-	save(t, m.cli.Config)
+	saveFile(t, m.cli.Config)
 
 	m.modelID = modelA
 	if err := m.persistModel(); err != nil {
@@ -135,10 +135,10 @@ func TestAModelIsNotSavedBesideAnotherStore(t *testing.T) {
 func TestSwitchingConnectsToWhatTheSaveBroughtIn(t *testing.T) {
 	m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
 	m.cli.Config.Set("other", config.Profile{APIURL: "https://old.example"})
-	save(t, m.cli.Config)
+	saveFile(t, m.cli.Config)
 	theirs := loadConfig(t, path)
 	theirs.Set("other", config.Profile{APIURL: "https://new.example"})
-	save(t, theirs)
+	saveFile(t, theirs)
 
 	m.switchProfile("other")
 	if m.profile != "other" || m.activeAPIURL() != "https://new.example" {
@@ -159,7 +159,7 @@ func TestEditingConnectsToWhatTheSaveBroughtIn(t *testing.T) {
 	m, path := playgroundOn(t, config.Profile{APIURL: srv.URL})
 	theirs := loadConfig(t, path)
 	theirs.Set("default", config.Profile{APIURL: srv.URL, Headers: []string{"X-Gate: open"}})
-	save(t, theirs)
+	saveFile(t, theirs)
 
 	m = submitEdit(t, m, srv.URL)
 	if m.storeID != storeA {
@@ -197,9 +197,9 @@ func TestEditingStaysOnTheProfileOnScreen(t *testing.T) {
 	theirs := loadConfig(t, path)
 	theirs.Set("other", config.Profile{APIURL: "https://b.example", StoreID: storeB})
 	theirs.Active = "other"
-	save(t, theirs)
+	saveFile(t, theirs)
 	m.cli.Config.Icons = "off"
-	save(t, m.cli.Config)
+	saveFile(t, m.cli.Config)
 
 	m = submitEdit(t, m, "https://a.example")
 	if m.profile != "default" || m.activeAPIURL() != "https://a.example" || m.storeID != storeA {
@@ -214,10 +214,10 @@ func TestSettingsThatCannotConnectAreSaid(t *testing.T) {
 	t.Run("switch", func(t *testing.T) {
 		m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
 		m.cli.Config.Set("other", config.Profile{APIURL: "https://b.example"})
-		save(t, m.cli.Config)
+		saveFile(t, m.cli.Config)
 		theirs := loadConfig(t, path)
 		theirs.Set("other", config.Profile{APIURL: "https://b.example", Headers: broken})
-		save(t, theirs)
+		saveFile(t, theirs)
 		live := m.client
 
 		m.switchProfile("other")
@@ -233,7 +233,7 @@ func TestSettingsThatCannotConnectAreSaid(t *testing.T) {
 		m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
 		theirs := loadConfig(t, path)
 		theirs.Set("default", config.Profile{APIURL: "https://a.example", Headers: broken})
-		save(t, theirs)
+		saveFile(t, theirs)
 		live := m.client
 
 		m = submitEdit(t, m, "https://a.example")

@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/playground"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
@@ -203,7 +204,7 @@ func TestPlaygroundQuit_CancelledContextSkipsPrompt(t *testing.T) {
 	f := &fakeSession{dirty: true, path: filepath.Join(t.TempDir(), "p.db")}
 	var out bytes.Buffer
 	// The reader would answer yes; a cancelled context must not read it.
-	if err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil); err != nil {
+	if err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil); clierr.Code(err) != clierr.CodeCanceled {
 		t.Fatal(err)
 	}
 	if out.Len() != 0 {
@@ -211,5 +212,25 @@ func TestPlaygroundQuit_CancelledContextSkipsPrompt(t *testing.T) {
 	}
 	if f.saved != 0 || f.closed != 1 {
 		t.Fatalf("saved=%d closed=%d, want 0/1", f.saved, f.closed)
+	}
+}
+
+func TestPlaygroundExitCodeBySignal(t *testing.T) {
+	// SIGINT, SIGTERM and SIGHUP all cancel the same context, so they share
+	// one exit path: 130 and the message "canceled".
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Whatever the TUI returned (library text, or nil) collapses to one error.
+	for _, in := range []error{nil, errors.New("program was killed: context canceled")} {
+		err := playgroundCanceled(ctx, in)
+		if got := clierr.Code(err); got != 130 {
+			t.Errorf("code = %d, want 130", got)
+		}
+		if err.Error() != "canceled" {
+			t.Errorf("message = %q, want %q", err.Error(), "canceled")
+		}
+	}
+	if err := playgroundCanceled(context.Background(), nil); err != nil {
+		t.Errorf("uncancelled ctx: err = %v, want nil", err)
 	}
 }
