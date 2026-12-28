@@ -40,6 +40,9 @@ func TestMaskURL(t *testing.T) {
 		"https://h//SEC@idp":                    HiddenURL,
 		"https://h/%2F%2fSEC%40idp":             HiddenURL,
 		"https://h/cb%3Ftoken%3DSEC":            HiddenURL,
+		"https://h/https%3A%2F%2Fi%23t%3DSEC":   HiddenURL,
+		"https://h/cb%23SEC":                    HiddenURL,
+		"https://h/cb;token=SEC":                HiddenURL,
 		"https://h/https://u:SEC?x=1@idp":       HiddenURL,
 		"https://h/https://SEC#x@idp":           HiddenURL,
 		"https://h//stores":                     "https://h//stores",
@@ -186,5 +189,13 @@ func TestUnreadableUserinfo(t *testing.T) {
 		if got := UnreadableUserinfo(raw); got != want {
 			t.Errorf("UnreadableUserinfo(%q) = %t, want %t", raw, got, want)
 		}
+	}
+}
+
+// The SDK's errors have the address unquoted, and a query may hold a quote.
+func TestRedactTextMasksAnUnquotedQueryPastAQuote(t *testing.T) {
+	const in, want = `GET https://h/t?client_secret=PRE"SEC: 400 validation_error no`, `GET https://h/t?****** 400 validation_error no`
+	if got := RedactText(in); got != want {
+		t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
 	}
 }

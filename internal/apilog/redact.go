@@ -20,10 +20,11 @@ var (
 	// nested is a server and path with a user or a query inside, encoded or not,
 	// or with the rest of a password that has a "/" in it: "u:12/SEC@h". The "@"
 	// of an address in the path may be behind a "?" or "#" of its password.
-	nested = regexp.MustCompile(`(?is)^[^?#]*(?:(?::|%3a)[^?#]*(?:@|%40)|(?:/|%2f){2}.*(?:@|%40)|%3f|%25)`)
+	nested = regexp.MustCompile(`(?is)^[^?#]*(?:(?::|%3a)[^?#]*(?:@|%40)|(?:/|%2f){2}.*(?:@|%40)|=|%(?:3f|23|3d|25))`)
 	// address is an address in a text: up to the closing quote where one is
-	// quoted as %q does, which is how errors quote it, else up to a space.
-	address = regexp.MustCompile(`"[^\s"\\:]*://(?:\\.|[^"\\])*"|://[^\s"]*`)
+	// quoted as %q does, which is how errors quote it, else up to a space. A
+	// query, unlike what is in front of it, may hold a quote of its own.
+	address = regexp.MustCompile(`"[^\s"\\:]*://(?:\\.|[^"\\])*"|://[^\s"?]*(?:\?\S*)?`)
 )
 
 // MaskURL is an address with only its harmless parts: the scheme, the server, the

@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/sergiught/go-openfga/openfga"
 )
 
 func TestFriendlyMasksSecretsInURLs(t *testing.T) {
@@ -42,5 +46,24 @@ func TestMarshalledEnvelopeHidesSecretsEverywhere(t *testing.T) {
 				t.Errorf("%s in %s", secret, b)
 			}
 		}
+	}
+}
+
+// The SDK's error has the address unquoted, and a query may hold a quote.
+func TestAnAPIErrorIsMaskedPastAQuoteInItsQuery(t *testing.T) {
+	u, err := url.Parse(`https://h/t?client_secret=PRE"SEC`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiErr := &openfga.ErrorResponse{
+		Response: &http.Response{StatusCode: http.StatusBadRequest, Request: &http.Request{Method: http.MethodGet, URL: u}},
+		Code:     "validation_error", Message: "no",
+	}
+	b, err := json.Marshal(NewEnvelope(apiErr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Friendly(apiErr) + string(b); strings.Contains(got, "SEC") {
+		t.Fatalf("got %s", got)
 	}
 }

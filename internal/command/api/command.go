@@ -137,20 +137,32 @@ func validateMethod(method string) error {
 	return nil
 }
 
+var errOtherServer = clierr.WithCode(clierr.CodeUsage,
+	errors.New("API path must be relative to the configured server and begin with a single '/'"))
+
 func validatePath(path string) error {
 	// Before parsing: the parser's error quotes the whole of what it was given,
 	// and a full URL may hold a password.
 	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
-		return clierr.WithCode(clierr.CodeUsage,
-			errors.New("API path must be relative to the configured server and begin with a single '/'"))
+		return errOtherServer
 	}
-	if _, err := url.Parse(path); err != nil {
+	// The SDK drops the "/" and resolves the rest, so that "/https://h" would be
+	// another server, and get the credentials.
+	ref, err := url.Parse(strings.TrimPrefix(path, "/"))
+	if err != nil {
 		// The reason alone: the whole error quotes the path, query included.
 		var bad *url.Error
 		if errors.As(err, &bad) {
 			err = bad.Err
 		}
 		return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("invalid API path: %w", err))
+	}
+	if ref.Scheme != "" {
+		return errOtherServer
+	}
+	// No server accepts one, and an error that quotes the address would end there.
+	if strings.Contains(ref.RawQuery, " ") {
+		return clierr.WithCode(clierr.CodeUsage, errors.New("invalid API path: write a space in the query as %20"))
 	}
 	return nil
 }

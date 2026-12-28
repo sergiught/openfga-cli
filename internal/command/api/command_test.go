@@ -64,7 +64,7 @@ func TestRequestBodyStdin(t *testing.T) {
 }
 
 func TestValidatePathRequiresSameOriginRelativePath(t *testing.T) {
-	for _, path := range []string{"https://evil.example/stores", "//evil.example/stores", "stores"} {
+	for _, path := range []string{"https://evil.example/stores", "//evil.example/stores", "stores", "/https://evil.example/stores", "/HTTP://evil.example", "/idp:token?client_secret=PRE SEC"} {
 		if err := validatePath(path); err == nil {
 			t.Errorf("validatePath(%q) should reject cross-origin/non-rooted input", path)
 		} else if clierr.Code(err) != clierr.CodeUsage {
@@ -211,6 +211,8 @@ func TestValidatePathDoesNotQuoteThePath(t *testing.T) {
 	for path, want := range map[string]string{
 		"https://u:PWaa/SLASH@h":              "API path must be relative to the configured server and begin with a single '/'",
 		"/bad path%zz?client_secret=PRE PWaa": `invalid API path: invalid URL escape "%zz"`,
+		"/1:token?client_secret=PRE PWaa":     "invalid API path: first path segment in URL cannot contain colon",
+		"/stores?client_secret=PRE PWaa":      "invalid API path: write a space in the query as %20",
 	} {
 		if err := validatePath(path); err == nil || err.Error() != want {
 			t.Errorf("validatePath(%q) = %v, want %s", path, err, want)
