@@ -62,7 +62,8 @@ are your data.
 
 A request the server turns away with `429`, or one that never reached it, is
 sent again by itself. After a server error or a cut connection only reads are:
-a write may already have arrived, so check before you run it again.
+a write may already have arrived, so check before you run it again. A request
+that runs into `--timeout` is not sent again.
 
 An API URL, or an OAuth token URL, with a raw `@` in its path or query is
 refused: write it as `%40`. In a password written inside a URL

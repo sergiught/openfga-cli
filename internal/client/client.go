@@ -231,7 +231,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	var resp *http.Response
 	for attempt := range retryMaxAttempts {
-		r2 := req.Clone(req.Context())
+		r2 := req.Clone(apilog.WithAttempt(req.Context(), attempt+1))
 		if getBody != nil {
 			body, berr := getBody()
 			if berr != nil {
@@ -276,7 +276,8 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // mayResend reports whether a request that got no answer may be sent again. A
 // dial that failed sent nothing. Anything later may have reached the server, so
-// only a read goes out again. A canceled or expired request never does.
+// only a read goes out again. A canceled request never does, nor one that used
+// up its timeout: that is how long the user agreed to wait.
 func mayResend(req *http.Request, err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false

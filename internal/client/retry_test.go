@@ -7,12 +7,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 )
 
@@ -316,5 +318,58 @@ func TestATokenRequestIsSentAgainOnlyAfterAFailedDial(t *testing.T) {
 				t.Errorf("token requests received = %d, want 1", n)
 			}
 		})
+	}
+}
+
+// A dial that fails leaves the body unread and an early answer may cut it short,
+// so the log cannot tell a retry by what was sent.
+func TestTheLogNumbersEveryAttempt(t *testing.T) {
+	calls := 0
+	base := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		switch calls {
+		case 1:
+			return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+		case 2:
+			_, _ = io.CopyN(io.Discard, r.Body, 1)
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		return &http.Response{StatusCode: http.StatusBadRequest, Body: http.NoBody}, nil
+	})
+	rec := apilog.NewRecorder(8)
+	rt := &retryTransport{wait: noWait, base: apilog.Transport(base, rec, "https://api.example", nil)}
+	for range 2 { // the second time, the call is a new one
+		resp, err := post(t, context.Background(), rt, "https://api.example/stores/s/write")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close() // which is when the log takes the answer
+	}
+	var got []int
+	for _, e := range rec.Snapshot() {
+		got = append(got, e.Attempt)
+	}
+	if want := []int{1, 2, 3, 1}; !slices.Equal(got, want) {
+		t.Errorf("attempts = %v, want %v", got, want)
+	}
+}
+
+// --timeout is how long the user waits for a server that hangs, not a third of it.
+func TestATimedOutRequestIsSentOnce(t *testing.T) {
+	var arrived atomic.Int32
+	hang := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		arrived.Add(1)
+		<-hang
+	}))
+	defer srv.Close()
+	defer close(hang)
+	rt := &retryTransport{wait: noWait, base: baseTransport(50 * time.Millisecond)}
+	if _, err := post(t, context.Background(), rt, srv.URL+"/stores/s/check"); err == nil {
+		t.Error("want an error")
+	}
+	if n := arrived.Load(); n != 1 {
+		t.Errorf("requests = %d, want 1", n)
 	}
 }

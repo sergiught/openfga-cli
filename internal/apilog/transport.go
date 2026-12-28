@@ -2,7 +2,6 @@ package apilog
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -92,11 +91,14 @@ type roundTripper struct {
 	rec               Sink
 	apiHost           string
 	configuredHeaders []string
+}
 
-	mu         sync.Mutex
-	lastCall   string
-	lastFailed bool
-	attempt    int
+type attemptKey struct{}
+
+// WithAttempt says which attempt of its call a request sent with ctx is, counted
+// from 1. Only the layer that sends a request again knows.
+func WithAttempt(ctx context.Context, n int) context.Context {
+	return context.WithValue(ctx, attemptKey{}, n)
 }
 
 func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -109,6 +111,10 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		Method:     req.Method,
 		URL:        RedactURL(req.URL),
 		ReqHeaders: redactHeaders(req.Header, rt.configuredHeaders),
+		Attempt:    1,
+	}
+	if n, ok := req.Context().Value(attemptKey{}).(int); ok {
+		e.Attempt = n
 	}
 	var reqCapture *bodyCapture
 	if req.Body != nil {
@@ -122,7 +128,6 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if reqCapture != nil {
 		e.ReqBody = reqCapture.body()
 	}
-	e.Attempt = rt.nextAttempt(e.Method+" "+e.URL+"\x00"+string(e.ReqBody), retryable(req, resp, err))
 
 	if err != nil {
 		e.Err = RedactText(err.Error())
@@ -220,34 +225,6 @@ func (r *recordingBody) Close() error {
 	err := r.ReadCloser.Close()
 	r.once.Do(r.finish)
 	return err
-}
-
-// nextAttempt returns 1 for a new request and counts up while consecutive
-// RoundTrips of one call (method, URL and body) follow a failed call, so
-// back-to-back retries roll up as attempts. failed says whether this call is
-// one worth retrying.
-func (rt *roundTripper) nextAttempt(call string, failed bool) int {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if call == rt.lastCall && rt.lastFailed {
-		rt.attempt++
-	} else {
-		rt.lastCall = call
-		rt.attempt = 1
-	}
-	rt.lastFailed = failed
-	return rt.attempt
-}
-
-// retryable reports whether a call failed in a way that may be retried: no
-// answer, a rate limit or a server error. Not every such call is (a write is not
-// repeated on a 5xx), so the same call made again by hand counts as an attempt
-// too. A call its caller cancelled did not fail.
-func retryable(req *http.Request, resp *http.Response, err error) bool {
-	if err != nil {
-		return !errors.Is(req.Context().Err(), context.Canceled)
-	}
-	return resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError
 }
 
 // redactHeaders clones h and masks credentials and session material commonly
