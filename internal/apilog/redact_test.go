@@ -1,6 +1,8 @@
 package apilog
 
 import (
+	"context"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -225,20 +227,46 @@ func TestASecretInANestedAddressIsHidden(t *testing.T) {
 		for _, start := range []string{
 			"https://h/in?next=", "https://h/in?page=2&next=", "https://h/in?", "https://h/cb#", "https://h/cb#next=",
 		} {
-			value := nested
-			for times := range 8 {
-				in := start + value
-				got := map[string]string{"MaskURL": MaskURL(in), "RedactText": RedactText("Get " + in + " or \"" + in + "\": EOF")}
-				if u, err := url.Parse(in); err == nil {
-					got["RedactURL"] = RedactURL(u)
-				}
-				for name, text := range got {
-					if strings.Contains(text, "SEC") {
-						t.Errorf("%s(%q), encoded %d times = %q", name, in, times, text)
+			// A secret parameter may follow that isn't encoded, or not as often.
+			for _, end := range []string{"", "?token=x", ";code=x", "#access_token=x", "%3Ftoken%3Dx"} {
+				value := nested
+				for times := range 8 {
+					in := start + value + end
+					got := map[string]string{"MaskURL": MaskURL(in), "RedactText": RedactText("Get " + in + " or \"" + in + "\": EOF")}
+					if u, err := url.Parse(in); err == nil {
+						got["RedactURL"] = RedactURL(u)
 					}
+					for name, text := range got {
+						if strings.Contains(text, "SEC") {
+							t.Errorf("%s(%q), encoded %d times = %q", name, in, times, text)
+						}
+					}
+					value = url.QueryEscape(value)
 				}
-				value = url.QueryEscape(value)
 			}
+		}
+	}
+}
+
+// net/http's errors show the user decoded, so that it may hold any character.
+func TestATokenAsTheUserIsHiddenInAClientError(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, user := range []string{"SEC", "SEC/tail", "SEC:tail", "SEC?a=1", "SEC#tail", "SEC@tail", "SEC tail", `SEC"tail`, `SEC\tail`, "SEC|tail", "a&b/SEC", ":***@SEC"} {
+		u := url.URL{Scheme: "https", User: url.UserPassword(user, ""), Host: "issuer", Path: "/token"}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), ":***@issuer") {
+			t.Fatalf("the error of net/http has changed: %v", err)
+		}
+		if got, want := RedactText(err.Error()), `Get "https://xxxxx@issuer/token": context canceled`; got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", err, got, want)
 		}
 	}
 }

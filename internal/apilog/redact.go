@@ -1,6 +1,7 @@
 package apilog
 
 import (
+	"cmp"
 	"encoding/hex"
 	"net/url"
 	"regexp"
@@ -26,6 +27,10 @@ var (
 	// that parses has them there, and what follows is often somebody's name.
 	urlUserinfo = regexp.MustCompile(`://[^/?#\s"|\\]*@`)
 
+	// clientUserinfo is how net/http's errors show a user with a password, even an
+	// empty one: the user is decoded, so it may hold any character.
+	clientUserinfo = regexp.MustCompile(`"[A-Za-z][A-Za-z0-9+.-]*://(?:\\.|[^"\\])*:\*\*\*@|://[^\s"\\]*:\*\*\*@`)
+
 	secretNames = []string{
 		"client_secret", "access_token", "refresh_token", "id_token", "client_assertion", "assertion",
 		"private_key", "token", "api_key", "apikey", "key", "secret", "password", "signature", "sig", "code",
@@ -35,6 +40,7 @@ var (
 	// query of its own.
 	nestedUser  = regexp.MustCompile(`//[^\s"]*@`)
 	nestedName  = regexp.MustCompile(`(?i)[?&;#=](?:` + strings.Join(secretNames, "|") + `)=`)
+	plainName   = regexp.MustCompile(`^[?&#][\w.~-]+=`)
 	encodedByte = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 )
 
@@ -87,6 +93,10 @@ func maskSegments(segment *regexp.Regexp, s string) string {
 // maskSegment masks the value of a secret parameter in seg, a piece of the text
 // that follows before.
 func maskSegment(before, seg string) string {
+	if nestedSecret(seg) {
+		// Without a name of its own, what is before a "=" may be the secret.
+		return cmp.Or(plainName.FindString(seg), seg[:1]) + "******"
+	}
 	for i := 0; i < len(seg); i++ {
 		// ";" and a second "?" separate parameters for some servers, "#" opens a
 		// fragment, where a redirect puts its token, and a value may be a query.
@@ -108,13 +118,7 @@ func maskSegment(before, seg string) string {
 			return seg[:i+1+len(name)+1] + "******"
 		}
 	}
-	if !nestedSecret(seg) {
-		return seg
-	}
-	if name, _, ok := strings.Cut(seg, "="); ok {
-		return name + "=******"
-	}
-	return seg[:1] + "******"
+	return seg
 }
 
 // nestedSecret reports whether seg holds an address with a user, or, once it is
@@ -151,7 +155,7 @@ func inURL(text string) bool {
 // MaskUserinfo is u with its secret replaced by mask: the password, or, when
 // there is none or an empty one, the user, which is then a token.
 func MaskUserinfo(u *url.Userinfo, mask string) *url.Userinfo {
-	if password, _ := u.Password(); isPassword(password) {
+	if password, _ := u.Password(); password != "" {
 		return url.UserPassword(u.Username(), mask)
 	}
 	if u.Username() == "" {
@@ -160,19 +164,20 @@ func MaskUserinfo(u *url.Userinfo, mask string) *url.Userinfo {
 	return url.User(mask)
 }
 
-// isPassword reports whether password is one: net/http's errors show an empty
-// password as "***".
-func isPassword(password string) bool { return password != "" && password != "***" }
-
 // RedactText hides the passwords and secret query values of the URLs in s, such
 // as an error message that quotes the request.
 func RedactText(s string) string {
+	s = clientUserinfo.ReplaceAllStringFunc(s, func(m string) string {
+		// Whether the password was empty, so that the user is a token, isn't shown.
+		scheme, _, _ := strings.Cut(m, "://")
+		return scheme + "://xxxxx@"
+	})
 	s = urlUserinfo.ReplaceAllStringFunc(s, func(m string) string {
 		info := m[len("://") : len(m)-1]
 		if info == "" {
 			return m
 		}
-		if user, password, _ := strings.Cut(info, ":"); isPassword(password) {
+		if user, password, _ := strings.Cut(info, ":"); password != "" {
 			return "://" + user + ":xxxxx@"
 		}
 		return "://xxxxx@"
