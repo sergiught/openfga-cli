@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"charm.land/log/v2"
@@ -929,5 +930,53 @@ func TestListRelationsUndecidedKeepsYAMLList(t *testing.T) {
 	}
 	if out.String() != "- viewer\n" {
 		t.Errorf("stdout = %q, want a list of names", out.String())
+	}
+}
+
+type closedPipe struct{}
+
+func (closedPipe) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+// main treats a closed stdout as success, which must not hide a check that failed.
+func TestAClosedPipeDoesNotHideAFailedCheck(t *testing.T) {
+	commands := map[string]func(*Command, bool) *cobra.Command{
+		"list-relations": func(c *Command, fails bool) *cobra.Command {
+			cmd := c.listRelationsCmd()
+			args := []string{"user:anne", "document:roadmap", "--relation", "viewer"}
+			if fails {
+				args = append(args, "--relation", "editor")
+			}
+			cmd.SetArgs(args)
+			return cmd
+		},
+		"batch-check": func(c *Command, fails bool) *cobra.Command {
+			cmd := c.batchCheckCmd()
+			args := []string{"--check", "user:anne,viewer,document:roadmap"}
+			if fails {
+				args = append(args, "--check", "user:anne,editor,document:roadmap")
+			}
+			cmd.SetArgs(args)
+			return cmd
+		},
+	}
+	for name, build := range commands {
+		for _, format := range []string{"human", "plain", "json"} {
+			for _, fails := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/%s/fails=%t", name, format, fails), func(t *testing.T) {
+					srv := newUndecidedServer(t, map[string]map[string]any{"viewer": relationHolds, "editor": needsContext})
+					output.Plain = format == "plain"
+					t.Cleanup(func() { output.Plain = false })
+					a := newQueryCLI(t, srv.URL)
+					a.JSON = format == "json"
+					cmd := build(New(a), fails)
+					cmd.SetOut(closedPipe{})
+					cmd.SetErr(io.Discard)
+					err := cmd.Execute()
+					if err == nil || clierr.IsIgnorableBrokenPipe(err) == fails {
+						t.Fatalf("err = %v", err)
+					}
+				})
+			}
+		}
 	}
 }

@@ -333,11 +333,9 @@ func (c *Command) batchCheckCmd() *cobra.Command {
 					failed++
 				}
 			}
+			failure := batchCheckErr(callErr, failed, len(items))
 			if c.cli.JSON || c.cli.YAML {
-				if err := output.Emit(cmd.OutOrStdout(), c.cli.YAML, res); err != nil {
-					return err
-				}
-				return batchCheckErr(callErr, failed, len(items))
+				return preferFailure(failure, output.Emit(cmd.OutOrStdout(), c.cli.YAML, res))
 			}
 			for i, o := range outcomes {
 				if output.Plain {
@@ -346,13 +344,13 @@ func (c *Command) batchCheckCmd() *cobra.Command {
 						word = "error"
 					}
 					if err := writePlainBatchResult(cmd.OutOrStdout(), word, labels[i], o.detail); err != nil {
-						return err
+						return preferFailure(failure, err)
 					}
 				} else if err := writeBatchResult(cmd.OutOrStdout(), o, labels[i]); err != nil {
-					return err
+					return preferFailure(failure, err)
 				}
 			}
-			return batchCheckErr(callErr, failed, len(items))
+			return failure
 		},
 	}
 	cmd.Flags().StringArrayVar(&checks, "check", nil, "a check as user,relation,object (repeatable)")
@@ -515,10 +513,7 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 			}
 			failure := undecidedErr(callErr, undecided, reasons, len(candidates))
 			if c.cli.JSON || c.cli.YAML {
-				if err := output.Emit(cmd.OutOrStdout(), c.cli.YAML, allowed); err != nil {
-					return err
-				}
-				return failure
+				return preferFailure(failure, output.Emit(cmd.OutOrStdout(), c.cli.YAML, allowed))
 			}
 			if len(allowed) == 0 && failure == nil {
 				output.Infof(cmd.ErrOrStderr(), "no relations")
@@ -528,11 +523,11 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 				safe := output.SanitizeField(r)
 				if output.Plain {
 					if _, err := fmt.Fprintln(cmd.OutOrStdout(), safe); err != nil {
-						return err
+						return preferFailure(failure, err)
 					}
 				} else {
 					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", style.Bullet(), safe); err != nil {
-						return err
+						return preferFailure(failure, err)
 					}
 				}
 			}
@@ -549,6 +544,15 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 	_ = cmd.MarkFlagFilename("contextual-tuples-file")
 	cli.RegisterConsistencyFlag(cmd, &fConsistency)
 	return cmd
+}
+
+// preferFailure picks between a failed check and a failed write of the output:
+// main ignores a closed pipe, and must not ignore the check along with it.
+func preferFailure(failure, writeErr error) error {
+	if failure != nil {
+		return failure
+	}
+	return writeErr
 }
 
 // undecidedErr is list-relations' exit error: like batchCheckErr, but naming
