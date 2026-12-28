@@ -4,13 +4,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestSaveIntoReadOnlyDirNamesThePathOnce(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions are not enforced here")
 	}
 	dir := filepath.Join(t.TempDir(), "cfg")
 	if err := os.Mkdir(dir, 0o700); err != nil {
