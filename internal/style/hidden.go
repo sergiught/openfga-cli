@@ -69,6 +69,12 @@ func Invisible(r rune) bool {
 	if r >= 0x2000 && r <= 0x200A || r >= 0x206A && r <= 0x206F {
 		return true
 	}
+	// Controls for annotations and music, and what Unicode keeps free for more
+	// characters that are not drawn.
+	if r == 0x2065 || r >= 0xFFF0 && r <= 0xFFFB || r >= 0x1D173 && r <= 0x1D17A ||
+		r >= 0xE0080 && r <= 0xE00FF || r >= 0xE01F0 && r <= 0xE0FFF {
+		return true
+	}
 	return spoofingRune(r)
 }
 
@@ -78,7 +84,35 @@ func markable(r rune) bool {
 	case '\t', 0x034F, 0x061C, 0x200C, 0x200D, 0x200E, 0x200F, 0xFE0E, 0xFE0F:
 		return true
 	}
-	return Invisible(r) || isTag(r)
+	return Invisible(r) || isTag(r) || shapes(r) != nil
+}
+
+// shapers are the unseen characters that pick a form of the character right
+// before them, and the writing in which they do.
+var shapers = []struct {
+	lo, hi rune
+	in     []*unicode.RangeTable
+}{
+	{0x17B4, 0x17B5, []*unicode.RangeTable{unicode.Khmer}},
+	{0x180B, 0x180D, []*unicode.RangeTable{unicode.Mongolian, unicode.Phags_Pa}},
+	{0x180F, 0x180F, []*unicode.RangeTable{unicode.Mongolian, unicode.Phags_Pa}},
+	{0xFE00, 0xFE0D, []*unicode.RangeTable{
+		unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Myanmar, unicode.Phags_Pa,
+		unicode.Manichaean, unicode.Egyptian_Hieroglyphs, unicode.Sm,
+	}},
+	{0x13430, 0x1343F, []*unicode.RangeTable{unicode.Egyptian_Hieroglyphs}},
+	{0x1BCA0, 0x1BCA3, []*unicode.RangeTable{unicode.Duployan}},
+	{0xE0100, 0xE01EF, []*unicode.RangeTable{unicode.Han}},
+}
+
+// shapes is the writing r picks a form in, or nil when it is no such character.
+func shapes(r rune) []*unicode.RangeTable {
+	for _, s := range shapers {
+		if r >= s.lo && r <= s.hi {
+			return s.in
+		}
+	}
+	return nil
 }
 
 func isTag(r rune) bool { return r >= 0xE0000 && r <= 0xE007F }
@@ -105,6 +139,11 @@ func hidden(r rune, before, after string) bool {
 		return !takesSelector(prev)
 	case isTag(r):
 		return !inFlag(r, before, after)
+	}
+	if in := shapes(r); in != nil {
+		// Scripts count their own selectors as letters: a second one picks nothing.
+		prev, _ := utf8.DecodeLastRuneInString(before)
+		return markable(prev) || !unicode.In(prev, in...)
 	}
 	return Invisible(r)
 }
@@ -234,7 +273,10 @@ var markPattern = regexp.MustCompile(`<U\+[0-9A-F]{4,6}>`)
 
 // Unmark turns the marks written for hidden characters back into them, for text
 // that was drawn in an input and is now read back. Anything else, a mark for an
-// ordinary character included, stays as typed.
+// ordinary character included, stays as typed. A mark that the text itself spells
+// out is not told apart from one. It cannot be escaped where marks are written: a
+// line is often cleaned again after its values were, and that would escape every
+// real mark in it.
 func Unmark(s string) string {
 	return markPattern.ReplaceAllStringFunc(s, func(m string) string {
 		if r, ok := markRune(m); ok {

@@ -28,6 +28,10 @@ func (m Model) View() tea.View {
 	// reporting simply never send the event; Ctrl+L stays the manual fallback.
 	v.ReportFocus = true
 	v.BackgroundColor = style.ViewBackground()
+	// Text without a colour of its own must show on that background.
+	if v.BackgroundColor != nil {
+		v.ForegroundColor = style.Fg
+	}
 	// Enable wheel events so the scrollable panes (model graph, resolution tree)
 	// respond to the mouse. Note: this captures the mouse, so native terminal
 	// text selection then needs Shift held.

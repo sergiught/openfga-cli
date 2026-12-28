@@ -1,7 +1,9 @@
 package style_test
 
 import (
+	"fmt"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 
@@ -40,6 +42,32 @@ func TestOddSpacesAndBlanksAreMarked(t *testing.T) {
 	}
 }
 
+// Every character Unicode says is not drawn, not a list of the known ones.
+func TestEveryUnseenCharacterIsMarkedInAName(t *testing.T) {
+	for r := rune(0x80); r <= unicode.MaxRune; r++ {
+		if !unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) ||
+			unicode.Is(unicode.Prepended_Concatenation_Mark, r) { // drawn, around the digits after it
+			continue
+		}
+		in := "user:an" + string(r) + "ne"
+		got := style.SanitizeValue(in)
+		if want := fmt.Sprintf("user:an<U+%04X>ne", r); got != want || style.Unmark(got) != in || style.MarkTyped("", in, "") != want {
+			t.Fatalf("%q is drawn as %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A selector picks a form of the one letter before it.
+func TestASecondSelectorIsMarked(t *testing.T) {
+	for in, want := range map[string]string{
+		"葛\U000E0100\U000E0101": "葛\U000E0100<U+E0101>",
+		"ᠠ\u180b\u180c":         "ᠠ\u180b<U+180C>",
+		"\ufe00山":               "<U+FE00>山",
+	} {
+		assert.Equalf(t, want, style.SanitizeValue(in), "%q", in)
+	}
+}
+
 func TestRealWritingStaysAsItIs(t *testing.T) {
 	for _, s := range []string{
 		"مَرْحَبًا بالعالم",
@@ -49,6 +77,7 @@ func TestRealWritingStaysAsItIs(t *testing.T) {
 		"🏴\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F",
 		"abc \u200fשלום\u200e",
 		"caf\u00e9 cafe\u0301",
+		"葛\U000E0100城 山\ufe00 ≨\ufe00 ᠠ\u180bᠡ က\ufe00",
 		"❤️ ⚠️ ©️ ℹ️ ‼️ ↔️ 1️⃣ #️⃣ 🏳️\u200d🌈",
 	} {
 		assert.Equalf(t, s, style.SanitizeValue(s), "%q", s)

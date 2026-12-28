@@ -110,6 +110,27 @@ func TestTTYConnReadEOFDoesNotSpin(t *testing.T) {
 	}
 }
 
+// A read that fails reports -1 bytes, which must not reach a slice. A directory
+// is always ready to read, and always fails.
+func TestAFailedReadIsNotSliced(t *testing.T) {
+	fd, err := unix.Open(t.TempDir(), unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	c := &ttyConn{fd: fd, deadline: time.Now().Add(time.Second)}
+	if n, err := c.Read(make([]byte, 8)); n != 0 || err == nil {
+		t.Errorf("got (%d, %v), want 0 bytes and an error", n, err)
+	}
+	if n, err := c.Write([]byte("x")); n != 0 || err == nil {
+		t.Errorf("write: got (%d, %v), want 0 bytes and an error", n, err)
+	}
+	if light, _ := probeReply(c, io.Discard, time.Second); light {
+		t.Error("a failed read must mean dark")
+	}
+	drainLate(c)
+}
+
 func TestDrainLateConsumesLateReply(t *testing.T) {
 	c, w := newPipeConn(t)
 	go func() {

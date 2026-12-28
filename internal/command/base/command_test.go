@@ -298,6 +298,21 @@ func TestApplyEnvironmentAppearance(t *testing.T) {
 			}
 		}
 	})
+	for name, off := range map[string]func(*testing.T, *cli.CLI){
+		"--no-color": func(_ *testing.T, a *cli.CLI) { a.NoColor = true },
+		"--plain":    func(_ *testing.T, a *cli.CLI) { a.Plain = true },
+		"NO_COLOR":   func(t *testing.T, _ *cli.CLI) { t.Setenv("NO_COLOR", "1") },
+	} {
+		t.Run("bogus flag is a usage error without colour: "+name, func(t *testing.T) {
+			err := run(t, func(a *cli.CLI) { a.AppearanceName = "bogus"; off(t, a) })
+			if err == nil || clierr.Code(err) != clierr.CodeUsage {
+				t.Fatalf("err = %v, want usage error", err)
+			}
+			if style.Active.Name != "mono" {
+				t.Errorf("theme = %s, want mono: the error is printed without colour too", style.Active.Name)
+			}
+		})
+	}
 	t.Run("unknown theme flag under light still errors", func(t *testing.T) {
 		err := run(t, func(a *cli.CLI) { a.AppearanceName = "light"; a.ThemeName = "nope" })
 		if err == nil || !isLightBg(t, "aurora") {

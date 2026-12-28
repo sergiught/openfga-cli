@@ -371,6 +371,10 @@ func (c *Command) applyEnvironment() error {
 	output.JSONL = a.Output == "jsonl"
 	output.Interactive = term.IsTerminal(os.Stdout.Fd())
 
+	// A wrong --appearance is a bad invocation with or without colour, but the
+	// error is printed like any other output, so it waits until that is set up.
+	light, err := resolveAppearance(a)
+
 	// --plain is an explicit machine-output mode: always unstyled and
 	// tab-separated regardless of FORCE_COLOR or a TTY, so scripts get a
 	// deterministic, escape-free stream.
@@ -378,7 +382,7 @@ func (c *Command) applyEnvironment() error {
 		style.Apply(theme.Mono())
 		c.outW.Profile = colorprofile.NoTTY
 		c.errW.Profile = colorprofile.NoTTY
-		return nil
+		return err
 	}
 
 	if a.NoColor || colorDisabledByEnv() {
@@ -389,7 +393,7 @@ func (c *Command) applyEnvironment() error {
 		// matching the pre-v2 behavior.
 		c.outW.Profile = colorprofile.NoTTY
 		c.errW.Profile = colorprofile.NoTTY
-		return nil
+		return err
 	}
 	if ForceColor() {
 		// Force full-color output even when writing to a pipe (colorprofile
@@ -398,9 +402,8 @@ func (c *Command) applyEnvironment() error {
 		c.errW.Profile = colorprofile.TrueColor
 	}
 
-	// Resolve light/dark once, before any theme is chosen, so every later
+	// Set light/dark once, before any theme is chosen, so every later
 	// SetTheme (flag, config, palette preview) picks the same variant.
-	light, err := resolveAppearance(a)
 	if err != nil {
 		// The appearance is unresolved and the command is failing, so dark is fine.
 		style.Apply(theme.Default())

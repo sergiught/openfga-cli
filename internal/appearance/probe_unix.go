@@ -27,7 +27,10 @@ type ttyConn struct {
 
 func (t *ttyConn) SetReadDeadline(d time.Time) error { t.deadline = d; return nil }
 
-func (t *ttyConn) Write(p []byte) (int, error) { return unix.Write(t.fd, p) }
+func (t *ttyConn) Write(p []byte) (int, error) {
+	n, err := unix.Write(t.fd, p)
+	return max(n, 0), err // a failed call reports -1
+}
 
 // Read waits for input until the deadline, returning os.ErrDeadlineExceeded
 // once it passes. It only reads after select reports the descriptor readable.
@@ -64,7 +67,7 @@ func (t *ttyConn) Read(p []byte) (int, error) {
 			// the read instead of spinning until the deadline.
 			return 0, io.EOF
 		}
-		return n, err
+		return max(n, 0), err // a failed call reports -1
 	}
 }
 
