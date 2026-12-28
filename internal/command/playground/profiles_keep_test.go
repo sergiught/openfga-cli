@@ -27,7 +27,7 @@ import (
 // keepModel is a playground on cfg, in Profiles with name highlighted.
 func keepModel(t *testing.T, cfg *config.Config, name string) tea.Model {
 	t.Helper()
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	var m tea.Model = newModel(context.Background(), cli.New(log.New(io.Discard), cfg, "test"), cl, "", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m, _ = m.Update(key("1"))

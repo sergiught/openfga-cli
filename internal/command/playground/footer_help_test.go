@@ -445,6 +445,7 @@ func TestDeletedAssertionDropsResultToast(t *testing.T) {
 }
 
 func TestHelpAt41x10ShowsBindingsAndPagesByScreen(t *testing.T) {
+	t.Parallel()
 	m := helpModel(41, 10, secTuples)
 	m.helpOpen = true
 	// The key column is as wide as GLOBAL's, so the gap is more than two cells.

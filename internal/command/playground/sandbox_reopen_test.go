@@ -23,7 +23,7 @@ func reopenModel(t *testing.T, o SandboxOptions) Model {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	o.Endpoint = sandboxEndpoint
 	return newSandboxModel(context.Background(), cli.New(log.New(io.Discard), cfg, "test"), cl, o)
 }

@@ -87,6 +87,7 @@ func offerAnswered(t *testing.T, m Model, k string) Model {
 func offerFlat(m Model) string { return strings.Join(strings.Fields(card(m)), " ") }
 
 func TestTheOfferedTupleAllowsTheCheckOnARealServer(t *testing.T) {
+	t.Parallel()
 	anne := func(rel string) [3]string { return [3]string{"user:anne", rel, "document:1"} }
 	held := func(rel string) openfga.TupleKey { return key3("user:anne", rel, "document:1") }
 	timed := held("timed")
@@ -220,6 +221,7 @@ func TestAChangedTupleStillAsksTheCheckAgain(t *testing.T) {
 
 // Who has gone elsewhere while the write was out stays there.
 func TestNothingAsksAgainElsewhere(t *testing.T) {
+	t.Parallel()
 	for name, leave := range map[string]func(*Model){
 		"another section": func(m *Model) { m.section = secTuples },
 		"another store":   func(m *Model) { m.storeID = "other" },
@@ -288,6 +290,7 @@ func TestAskingAgainSkipsTheServersCache(t *testing.T) {
 // The first denial of an empty store, or of a name no tuple has yet, offers the
 // write too, after the advice on spelling.
 func TestANameNoTupleHasStillOffersTheTuple(t *testing.T) {
+	t.Parallel()
 	bob := key3("user:bob", "writer", "document:1")
 	for name, c := range map[string]struct {
 		q     [3]string
@@ -341,6 +344,7 @@ func drawnOffer(t *testing.T, m Model) string {
 // At every size the drawn screen has the whole tuple and one way to write it,
 // while the question is typed and after esc.
 func TestTheDrawnScreenOffersTheWriteAtEverySize(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{40, 10}, {40, 12}, {40, 24}, {45, 24}, {48, 24}, {50, 24}, {52, 24}, {55, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			typing := press(t, deniedAnne(t, size[0], size[1]), "i")
@@ -396,6 +400,7 @@ func TestTheOtherButtonsStayWhereTheWriteHasNoRow(t *testing.T) {
 // Names as long as the demo's still show whole on the smallest screens: the gap
 // above the sentence gives way to them.
 func TestALongTupleIsNotCutOnAShortScreen(t *testing.T) {
+	t.Parallel()
 	q := [3]string{"user:anne", "reader", "document:openfga/openfga"}
 	for _, h := range []int{11, 12} {
 		m := offerAsked(t, 40, h, q, queryCtx{}, key3("user:bob", "writer", q[2]))

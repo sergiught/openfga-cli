@@ -28,8 +28,7 @@ func twoRows(t *testing.T) Model {
 	cfg.Set("alpha", config.Profile{APIURL: "https://alpha.example"})
 	cfg.Set("zeta", config.Profile{APIURL: "https://zeta.example"})
 	require.NoError(t, cfg.Use("zeta"))
-	cl, err := openfga.NewClient("http://localhost:8080")
-	require.NoError(t, err)
+	cl := offlineClient()
 	m := newModel(context.Background(), cli.New(log.New(io.Discard), cfg, "test"), cl, "store-1", "")
 	m = sized(t, m, 150, 42)
 	keys := []openfga.TupleKey{

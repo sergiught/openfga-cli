@@ -9,6 +9,7 @@ import (
 )
 
 func TestQuittingFromAnErrorDialogShowsTheQuestion(t *testing.T) {
+	t.Parallel()
 	edited := func(t *testing.T) Model {
 		m := editing(t, 120, 36, []openfga.TupleKey{ownerTuple("user:anne")}, nil)
 		m.editor.SetValue(reviewOld + "    define editor: [user]\n")

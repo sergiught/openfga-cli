@@ -11,6 +11,7 @@ import (
 )
 
 func TestTheAnswersKeysActFromTheSidebar(t *testing.T) {
+	t.Parallel()
 	rest := func() Model {
 		m := deniedAnne(t, 150, 42)
 		m.leaveFields()

@@ -135,7 +135,7 @@ func palettable(m Model, a action) bool {
 }
 
 func TestEveryActionIsInThePaletteAndTheHelp(t *testing.T) {
-	configtest.Isolate(t)
+	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
 		for name, state := range actionStates(size[0], size[1]) {
 			m := state(t)
@@ -156,7 +156,7 @@ func TestEveryActionIsInThePaletteAndTheHelp(t *testing.T) {
 }
 
 func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
-	configtest.Isolate(t)
+	t.Parallel()
 	var buttons, rows atomic.Int32
 	var visited sync.Map
 	t.Run("on", func(t *testing.T) {
@@ -301,7 +301,7 @@ func writesSent(t *testing.T) (*openfga.Client, func() []string) {
 }
 
 func TestNoWriteRunsWithoutItsQuestion(t *testing.T) {
-	configtest.Isolate(t)
+	t.Parallel()
 	cl, writes := writesSent(t)
 	run := func(cmd tea.Cmd) {
 		var queue []tea.Msg

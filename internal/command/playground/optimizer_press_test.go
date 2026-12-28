@@ -33,7 +33,7 @@ func benchChecks(n int) *bench.Result {
 // benched is the benchmark view over n deny checks in a w by h window.
 func benched(t *testing.T, w, h, n int) Model {
 	t.Helper()
-	m, _ := shiftB(t, optModel(t, referenceDSL(t)), false)
+	m, _ := optModel(t, referenceDSL(t)).Update(key("B")) // still running
 	mm := sized(t, m.(Model), w, h)
 	mm.handleOptBench(optBenchMsg{origin: mm.mutationOrigin(mm.storeID, mm.modelID, mm.opt.gen), kind: optKindProfile, result: benchChecks(n)})
 	return mm
@@ -276,7 +276,7 @@ func TestBenchmarkStop(t *testing.T) {
 		assert.Equal(t, optNone, m.opt.view, press)
 	}
 
-	m, _ := shiftB(t, optModel(t, referenceDSL(t)), false)
+	m, _ := optModel(t, referenceDSL(t)).Update(key("B")) // still running
 	assert.Equal(t, optNone, feed(t, m.(Model), key("esc")).opt.view)
 }
 
@@ -345,7 +345,7 @@ func TestBenchmarkEscOrder(t *testing.T) {
 		running := func() Model {
 			m := sized(t, review(t, referenceDSL(t)).(Model), size[0], size[1])
 			m = feed(t, m, key("a"))
-			nm, _ := shiftB(t, m, false)
+			nm, _ := m.Update(key("B")) // still running
 			m = feed(t, nm.(Model), key("tab"))
 			require.True(t, m.panelFocused() || m.detailShown(), size)
 			return m

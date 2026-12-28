@@ -304,6 +304,7 @@ func TestTheNewTestFileDialogHasButtons(t *testing.T) {
 }
 
 func TestTheWriteDialogStartsOnCancel(t *testing.T) {
+	t.Parallel()
 	tm, _ := writeDialog(t, referenceDSL(t), true)
 	m := tm.(Model)
 	m.opt.carry = nil // the copy box has its own test
@@ -376,6 +377,7 @@ func TestAFormsHintSaysWhatWorksOnAButton(t *testing.T) {
 }
 
 func TestAWriteDialogWithNoRoomForTheChangesWritesNothing(t *testing.T) {
+	t.Parallel()
 	tm, _ := writeDialog(t, referenceDSL(t), true)
 	for _, tc := range []struct {
 		h    int

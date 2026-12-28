@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -125,13 +124,12 @@ func TestHelpDescriptionsWrapInTheirColumn(t *testing.T) {
 }
 
 func TestHelpNamesNoKeyTwiceForTheSameThing(t *testing.T) {
-	configtest.Isolate(t)
-	for name, open := range walkStates(t) {
-		front, _ := open(t, 150, 42).helpRows()
+	onEveryScreen(t, func(t *testing.T, name string, m Model) {
+		front, _ := m.helpRows()
 		seen := map[[2]string]bool{}
 		for _, r := range front {
 			assert.False(t, seen[r], "%s: the help has %q twice", name, r)
 			seen[r] = true
 		}
-	}
+	})
 }

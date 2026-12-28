@@ -82,6 +82,7 @@ func TestShiftAndTheWheelPanTheEditor(t *testing.T) {
 
 // The selected request's URL moves only as far as its end.
 func TestShiftAndTheWheelMoveTheURL(t *testing.T) {
+	t.Parallel()
 	for url, moves := range map[string]bool{"/stores/1": false, "/" + strings.Repeat("long/", 40) + "END": true} {
 		m := playground(t, 90, 30)
 		m.recorder = apilog.NewRecorder(apiLogHistory)

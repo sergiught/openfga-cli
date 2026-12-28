@@ -49,6 +49,7 @@ func usePalette(t *testing.T, m Model, title string) Model {
 // Run has a button and the answer's actions are in the status row: each is there
 // to press, from wherever the keys are, and does what its key does.
 func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
+	t.Parallel()
 	froms := map[string]func(*Model){
 		"panel":   func(*Model) {},
 		"sidebar": func(m *Model) { m.focus = shell.FocusSidebar },

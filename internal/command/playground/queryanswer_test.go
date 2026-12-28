@@ -37,6 +37,7 @@ func checked(t *testing.T, w, h int, ok bool) Model {
 func drawn(m Model, w, rows int) string { return ansi.Strip(hit.Strip(m.answerView(w, rows, false))) }
 
 func TestAnswerStaysInItsBox(t *testing.T) {
+	t.Parallel()
 	recent := []histEntry{
 		{mode: "check", vals: longQuestion, ok: true},
 		{mode: "list-users", vals: [3]string{"user", "reader", "repo:openfga/openfga"}, found: 3},
@@ -116,6 +117,7 @@ func repos(n int) []string {
 }
 
 func TestLongListScrollsUnderTheWheel(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {100, 30}} {
 		m := inMode(t, size[0], size[1], "list-objects", "user:diane", "reader", "repo")
 		m = withAnswer(m, queryResultMsg{vals: [3]string{"user:diane", "reader", "repo"}, lines: repos(500)})

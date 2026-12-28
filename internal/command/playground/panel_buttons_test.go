@@ -73,6 +73,7 @@ func seeded(t *testing.T, sec section, w, h int) Model {
 var reopenSizes = [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}}
 
 func TestAHiddenPanelCanBePressedBackOpen(t *testing.T) {
+	t.Parallel()
 	hidden := 0
 	for _, size := range reopenSizes {
 		for sec := range section(len(sectionNames)) {
@@ -180,6 +181,7 @@ func TestLongPanelTextNamesTheKeysThatScrollIt(t *testing.T) {
 }
 
 func TestThePanelButtonsWorkWithTheFocusOnTheSidebar(t *testing.T) {
+	t.Parallel()
 	cl, writes := writesSent(t)
 	pressed := 0
 	for _, sec := range []section{secProfiles, secStores, secTuples, secAssertions, secTestResults} {

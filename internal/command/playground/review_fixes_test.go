@@ -98,7 +98,7 @@ func TestStaleStoreLoadIgnored(t *testing.T) {
 // store must NOT auto-persist its id onto the saved profile (whose URL differs).
 func TestNoPersistStoreUnderURLOverride(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	a.Overrides.APIURL = "http://flag-override:9999"
 	m := newModel(context.Background(), a, cl, "", "")
@@ -114,7 +114,7 @@ func TestNoPersistStoreUnderURLOverride(t *testing.T) {
 // TUI-27 (control): without an override, selecting a store persists its id.
 func TestPersistStoreWithoutOverride(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "", "")
 

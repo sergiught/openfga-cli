@@ -65,6 +65,7 @@ func TestAPressOnTheSelectedRowShowsItsDetails(t *testing.T) {
 // A completion offered alone is taken by a press on its line or on the letters
 // drawn after what was typed.
 func TestALoneCompletionTakesAPress(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
 		open := func() Model {
 			m := playground(t, size[0], size[1])

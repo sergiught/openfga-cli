@@ -83,7 +83,7 @@ type document
 		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(front.Close)
-	if s.cl, err = openfga.NewClient(front.URL); err != nil {
+	if s.cl, err = openfga.NewClient(front.URL, openfga.WithoutRetry()); err != nil {
 		t.Fatal(err)
 	}
 	def, err := s.cl.AuthorizationModels.ReadLatest(t.Context(), openfga.WithStore(s.store))

@@ -17,6 +17,7 @@ import (
 var fieldPosition = regexp.MustCompile(`field \d+/\d+`)
 
 func TestClippedDialogShowsFieldPosition(t *testing.T) {
+	t.Parallel()
 	type dialog struct {
 		name string
 		sec  section

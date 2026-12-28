@@ -647,14 +647,7 @@ func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			for name, open := range states {
 				t.Run(name, func(t *testing.T) {
-					// A theme row of the palette changes the colours of every
-					// screen, so these run alone and put them back.
-					if strings.HasPrefix(name, "palette") {
-						prev := style.Active
-						defer style.Apply(prev)
-					} else {
-						t.Parallel()
-					}
+					besideOthers(t, name)
 					for _, size := range sizes {
 						walk(t, kind, &done, size, name, open)
 					}
@@ -672,15 +665,36 @@ func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
 	run("glyphs off", [2]int{80, 24}, [2]int{40, 10})
 }
 
+// besideOthers lets the test of a state run in parallel. A theme row of the
+// palette changes the colours of every screen, so the palette's run alone and
+// put them back.
+func besideOthers(t *testing.T, state string) {
+	t.Helper()
+	if !strings.HasPrefix(state, "palette") {
+		t.Parallel()
+		return
+	}
+	prev := style.Active
+	t.Cleanup(func() { style.Apply(prev) })
+}
+
+// onEveryScreen runs test on each of the walk's states.
+func onEveryScreen(t *testing.T, test func(t *testing.T, name string, m Model)) {
+	t.Helper()
+	for name, open := range walkStates(t) {
+		t.Run(name, func(t *testing.T) {
+			besideOthers(t, name)
+			test(t, name, open(t, 150, 42))
+		})
+	}
+}
+
 // What applies on any of these screens, the palette offers and ? names.
 func TestEveryActionOfEveryScreenIsInThePaletteAndTheHelp(t *testing.T) {
-	configtest.Isolate(t)
-	states := walkStates(t)
-	for _, name := range slices.Sorted(maps.Keys(states)) {
-		m := states[name](t, 150, 42)
+	onEveryScreen(t, func(t *testing.T, name string, m Model) {
 		// A dialog, the editor and the palette have their own keys.
 		if m.dialogOpen() || m.editorOpen || m.pal != nil {
-			continue
+			return
 		}
 		for _, a := range m.actions() {
 			if a.key == "" {
@@ -697,7 +711,7 @@ func TestEveryActionOfEveryScreenIsInThePaletteAndTheHelp(t *testing.T) {
 			_, ok := paletteRow(m, a.name)
 			assert.True(t, ok, "%s: no palette row %q", name, a.name)
 		}
-	}
+	})
 }
 
 // A scroll is hinted only for a detail that has more than it shows.

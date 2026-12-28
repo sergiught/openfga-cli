@@ -219,7 +219,7 @@ func TestMutationProgressIsSpecificAndDuplicateBlocked(t *testing.T) {
 }
 
 func TestMutationOriginIncludesEffectiveProfileAndGeneration(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "model-1")
 	m.profile = "effective"

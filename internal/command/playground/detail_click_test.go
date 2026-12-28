@@ -8,7 +8,6 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/config"
-	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -25,7 +24,6 @@ var listSections = map[string]section{
 // twoRowsEach is a model w columns wide whose list sections hold two or more rows.
 func twoRowsEach(t *testing.T, w int) Model {
 	t.Helper()
-	configtest.Isolate(t)
 	m := newTestModel().(Model)
 	m.cli.Config.Set("alpha", config.Profile{APIURL: "https://alpha.example"})
 	m.cli.Config.Set("zeta", config.Profile{APIURL: "https://zeta.example"})

@@ -405,6 +405,7 @@ func optWriting(t *testing.T, known bool) Model {
 }
 
 func TestTheOptimizerWriteOffersTheAssertions(t *testing.T) {
+	t.Parallel()
 	m := optWriting(t, true)
 	view := seen(m)
 	assert.Equal(t, "Write [x] Copy 1 assertion [Cancel]", buttons(m))
@@ -435,6 +436,7 @@ func TestTheOptimizerWriteOffersTheAssertions(t *testing.T) {
 }
 
 func TestTheOptimizerWriteSaysUnreadAssertions(t *testing.T) {
+	t.Parallel()
 	m := optWriting(t, false)
 	assert.Equal(t, "model-1", m.assertAsked)
 	assert.Contains(t, seen(m), "were not read")
@@ -444,6 +446,7 @@ func TestTheOptimizerWriteSaysUnreadAssertions(t *testing.T) {
 
 // The copy box costs a narrow window no more than one row of the changes.
 func TestTheCopyBoxTakesOneRowAtMost(t *testing.T) {
+	t.Parallel()
 	for _, h := range []int{16, 18, 20, 24} {
 		m := feed(t, optWriting(t, true), tea.WindowSizeMsg{Width: 40, Height: h})
 		_, _, with := m.writeDialogLayout()
@@ -463,6 +466,7 @@ func landing(t *testing.T, m Model) Model {
 }
 
 func TestLateAssertionsLeaveTheFocusOnItsButton(t *testing.T) {
+	t.Parallel()
 	review := func(t *testing.T) Model {
 		m := playground(t, 100, 30)
 		lm, err := modeltest.LoadModelBytes([]byte(reviewOld))
@@ -507,6 +511,7 @@ func TestLateAssertionsLeaveTheFocusOnItsButton(t *testing.T) {
 // The box only ticks: unlike a button that answers, it leaves the focus where it
 // was, by mouse as by key.
 func TestTickingTheCopyBoxLeavesTheFocus(t *testing.T) {
+	t.Parallel()
 	m := optWriting(t, true)
 	for _, toggled := range []Model{press(t, m, "c"), clickID(t, m, "type:c")} {
 		assert.Equal(t, "Write [ ] Copy 1 assertion [Cancel]", buttons(toggled))
@@ -562,6 +567,7 @@ func TestTheEditorOffersNothingWhileAReviewedWriteIsOut(t *testing.T) {
 // A short window has one row to spare for the assertions, and the changes come
 // into view under it.
 func TestAShortWriteDialogShowsAChangeUnderTheAssertions(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{60, 16}, {40, 18}} {
 		m := feed(t, optWriting(t, true), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		view := seen(m)
@@ -575,6 +581,7 @@ func TestAShortWriteDialogShowsAChangeUnderTheAssertions(t *testing.T) {
 // The box is read away from the lines that count the assertions, so it says
 // what it copies.
 func TestTheCopyBoxSaysWhatItCopies(t *testing.T) {
+	t.Parallel()
 	for size, want := range map[[2]int]string{
 		{80, 24}: "[x] Copy 1 assertion",
 		{60, 16}: "[x] Copy 1 assertion",

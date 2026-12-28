@@ -41,7 +41,7 @@ func newTestSandbox(t *testing.T) (Model, *cli.CLI, map[string]*modeltest.Worksp
 		t.Fatalf("load config: %v", err)
 	}
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	wss := map[string]*modeltest.Workspace{"github": sandboxWS("a", "b"), "gdrive": sandboxWS("c")}
 	m := newSandboxModel(context.Background(), a, cl, SandboxOptions{Endpoint: sandboxEndpoint, Workspaces: wss})
 	return m, a, wss
@@ -94,7 +94,7 @@ func TestSeededModel_KeepsWorkspaceOnStoreSelect(t *testing.T) {
 	configtest.Isolate(t)
 	cfg, _ := config.Load()
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	ws := sandboxWS("a")
 	m := newSeededModel(context.Background(), a, SeedOptions{Client: cl, StoreID: "x", Endpoint: sandboxEndpoint, Workspace: ws})
 	m.selectStore(openfga.Store{ID: "s1", Name: "github"})
@@ -170,7 +170,7 @@ func TestSandboxModel_NameCollisionWithRealProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	m := newSandboxModel(context.Background(), a, cl, SandboxOptions{Endpoint: sandboxEndpoint})
 
 	if m.profile == "playground" || m.profile != m.ephemeralProfile {
@@ -227,7 +227,7 @@ func TestSandboxModel_NameCollisionChain(t *testing.T) {
 	cfg.Set("playground", config.Profile{APIURL: "http://127.0.0.1:1"})
 	cfg.Set("playground (sandbox)", config.Profile{APIURL: "http://127.0.0.1:2"})
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	m := newSandboxModel(context.Background(), a, cl, SandboxOptions{Endpoint: sandboxEndpoint})
 
 	if m.ephemeralProfile != "playground (sandbox 2)" {

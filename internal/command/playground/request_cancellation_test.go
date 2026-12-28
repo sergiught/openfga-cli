@@ -161,7 +161,7 @@ func TestSwitchProfileCancelsPreviousRequestContext(t *testing.T) {
 // needed, and nothing is left running after the program exits.
 func TestReqCtxDerivedFromProgramContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(ctx, a, cl, "", "")
 

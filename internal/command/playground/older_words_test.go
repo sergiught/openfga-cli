@@ -50,6 +50,7 @@ func TestTheTitleDoesNotCallAVersionOlderWithoutKnowing(t *testing.T) {
 
 // A note under one version says nothing about where the others are.
 func TestPickerKeepsTheNoteOnlyUnderTwoVersions(t *testing.T) {
+	t.Parallel()
 	noteSeen := false
 	for h := 12; h <= 38; h++ {
 		m := picking(t, 60, h, "v2", false, nil, threeVersions(t)...)

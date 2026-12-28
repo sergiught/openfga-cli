@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"testing/synctest"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
@@ -77,6 +78,12 @@ func (r *running) settle() {
 	}
 }
 
+// inFakeTime runs test on a clock that jumps to the next frame as soon as
+// nothing else is left to do.
+func inFakeTime(test func(*testing.T)) func(*testing.T) {
+	return func(t *testing.T) { synctest.Test(t, test) }
+}
+
 // onShow is a large graph, laid out and at rest, with motion on.
 func onShow(t *testing.T, g fga.Graph) *running {
 	t.Helper()
@@ -110,7 +117,7 @@ func TestALandingLayoutLeavesTheScrollAlone(t *testing.T) {
 		if name == "a pan" {
 			g = chainGraph(41, "t")
 		}
-		t.Run(name, func(t *testing.T) {
+		t.Run(name, inFakeTime(func(t *testing.T) {
 			// Where the steps lead when no layout ever lands.
 			want := onShow(t, g)
 			if name == "the wheel" {
@@ -147,7 +154,7 @@ func TestALandingLayoutLeavesTheScrollAlone(t *testing.T) {
 				top := r.m.graphVP.YOffset()
 				assert.True(t, b.Y >= top && b.Y < top+r.m.graphVP.Height(), "%s at %d, view from %d", b.Type, b.Y, top)
 			}
-		})
+		}))
 	}
 }
 
@@ -204,7 +211,7 @@ func ownedGraph(n int) fga.Graph {
 func TestALandingLayoutKeepsTheSelectedTitleInView(t *testing.T) {
 	for _, n := range []int{45, 60} {
 		for _, moving := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%d motion %v", n, moving), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%d motion %v", n, moving), inFakeTime(func(t *testing.T) {
 				r := onShow(t, ownedGraph(n))
 				motion.Enable(moving)
 				inView := func(when string) {
@@ -227,7 +234,7 @@ func TestALandingLayoutKeepsTheSelectedTitleInView(t *testing.T) {
 					r.settle()
 					inView(step.key + ", landed")
 				}
-			})
+			}))
 		}
 	}
 }

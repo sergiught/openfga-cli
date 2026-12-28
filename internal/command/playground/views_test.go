@@ -294,6 +294,7 @@ func TestSidebarNavDigitsMatchTheirBinding(t *testing.T) {
 // At a small terminal the help overlay is taller than the screen: it keeps its
 // border inside the frame and scrolls its content with the arrow keys.
 func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
+	t.Parallel()
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 24})
 	m, _ = m.Update(key("3")) // Model has the longest help

@@ -138,7 +138,7 @@ func openTupleFilter(t *testing.T) tea.Model {
 }
 
 func TestTupleFilterKeyRequiresStore(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "", "")
 	var m tea.Model = mdl
@@ -635,7 +635,7 @@ func TestFooterAdvertisesTupleFilterKey(t *testing.T) {
 // staler there than on a store switch.
 func TestActivateResolvedClearsTupleFilter(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "")
 	m.tupleFilters.applied = tupleFilter{Object: "document:roadmap"}
@@ -657,7 +657,7 @@ func TestActivateResolvedClearsTupleFilter(t *testing.T) {
 // A filter is store-specific: switching stores must clear it.
 func TestSelectStoreClearsTupleFilter(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "")
 	m.tupleFilters.applied = tupleFilter{Object: "document:roadmap"}
@@ -1071,7 +1071,7 @@ func TestRefusedClearLeavesTheFilterEditable(t *testing.T) {
 // Every field goes, including the draft a refusal left behind.
 func TestStoreSwitchClearsTheDraftToo(t *testing.T) {
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "")
 	m.tupleFilters.request(tupleFilter{Object: "document:roadmap"})

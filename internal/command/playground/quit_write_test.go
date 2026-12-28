@@ -41,6 +41,7 @@ func optimizerLanded(m Model, err error) modelAppliedMsg {
 }
 
 func TestQuittingDuringAnyModelWriteAsks(t *testing.T) {
+	t.Parallel()
 	// An older version is written again as it is, with its assertions copied.
 	unchanged := func(t *testing.T) Model {
 		m := editing(t, 120, 36, []openfga.TupleKey{ownerTuple("user:anne")}, nil)
@@ -99,6 +100,7 @@ func TestQuittingDuringAnyModelWriteAsks(t *testing.T) {
 }
 
 func TestAWriteThatEndsTakesItsQuitQuestionAway(t *testing.T) {
+	t.Parallel()
 	for name, err := range map[string]error{"written": nil, "refused": errors.New("no"), "unknown": io.ErrUnexpectedEOF} {
 		t.Run(name, func(t *testing.T) {
 			m := press(t, optimizing(t, false), "ctrl+c")
@@ -122,6 +124,7 @@ func TestAFailedOptimizerWriteLeavesTheEditsQuestion(t *testing.T) {
 }
 
 func TestAnOptimizerWriteThatMayHaveArrivedSaysSo(t *testing.T) {
+	t.Parallel()
 	m := optimizing(t, false)
 	open := feed(t, m, optimizerLanded(m, io.ErrUnexpectedEOF))
 	assert.Contains(t, open.opt.writeErr, writeUnsure)

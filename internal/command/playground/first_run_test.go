@@ -24,7 +24,7 @@ import (
 func hinted(t *testing.T, w, h int, o SandboxOptions, msg func(Model) tea.Msg) Model {
 	t.Helper()
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	o.Endpoint = sandboxEndpoint
 	o.Workspaces = map[string]*modeltest.Workspace{}
 	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g"} {

@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,8 +13,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
 // oldWords are the second names a thing once had, each with what the screens
@@ -67,6 +64,7 @@ func refuseOldWords(t *testing.T, where, text string) {
 // Every text written in the code of both programs, and of what they draw from,
 // so that a message no test brings up is read too.
 func TestNoTextUsesAnOldWord(t *testing.T) {
+	t.Parallel()
 	for _, root := range []string{".", "../mapping", "../../ui", "../../mapping", "../../optimize", "../../config", "../../clierr"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			switch {
@@ -113,10 +111,7 @@ func TestNoTextUsesAnOldWord(t *testing.T) {
 
 // The screens themselves, for what they draw from further off.
 func TestNoScreenUsesAnOldWord(t *testing.T) {
-	configtest.Isolate(t)
-	states := walkStates(t)
-	for _, name := range slices.Sorted(maps.Keys(states)) {
-		m := states[name](t, 150, 42)
+	onEveryScreen(t, func(t *testing.T, name string, m Model) {
 		for row := range strings.SplitSeq(ansi.Strip(m.View().Content), "\n") {
 			row = strings.ReplaceAll(row, "anne-cannot-view", "") // a test's name
 			refuseOldWords(t, name, row)
@@ -124,5 +119,5 @@ func TestNoScreenUsesAnOldWord(t *testing.T) {
 		for row := range strings.SplitSeq(ansi.Strip(m.helpBody()), "\n") {
 			refuseOldWords(t, "? on "+name, row)
 		}
-	}
+	})
 }

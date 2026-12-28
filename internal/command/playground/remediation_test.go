@@ -50,7 +50,7 @@ func brokenConfig(t *testing.T) *config.Config {
 func TestSelectStoreConfigSaveFailureNoFalseSuccess(t *testing.T) {
 	cfg := brokenConfig(t)
 	prev, _ := cfg.Get(cfg.Active)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	m := newModel(context.Background(), a, cl, "", "")
 
@@ -82,7 +82,7 @@ func TestModelLoadedConfigSaveFailureNoFalseSuccess(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set(cfg.Active, config.Profile{APIURL: config.DefaultAPIURL, StoreID: "store-1"})
 	prev, _ := cfg.Get(cfg.Active)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "store-1", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -111,7 +111,7 @@ func TestModelLoadedConfigSaveFailureNoFalseSuccess(t *testing.T) {
 func TestSwitchProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set("other", config.Profile{APIURL: "http://other:8080"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	m := newModel(context.Background(), a, cl, "", "")
 
@@ -133,7 +133,7 @@ func TestSwitchProfileConfigSaveFailureRollsBack(t *testing.T) {
 // created-profile success.
 func TestAddProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -179,7 +179,7 @@ func TestAddProfileConfigSaveFailureRollsBack(t *testing.T) {
 func TestEditProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
 	prev, _ := cfg.Get("default")
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	mdl := newModel(context.Background(), a, cl, "", "")
 	mdl.profileEditName = "default"
@@ -212,7 +212,7 @@ func TestEditProfileConfigSaveFailureRollsBack(t *testing.T) {
 func TestRemoveProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set("other", config.Profile{APIURL: "http://other:8080"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -270,7 +270,7 @@ func TestCannotRemoveEnvironmentSelectedProfile(t *testing.T) {
 func TestStoreDeletedConfigCleanupFailureIsAdditive(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set(cfg.Active, config.Profile{APIURL: config.DefaultAPIURL, StoreID: "store-1"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "store-1", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -382,7 +382,7 @@ func TestStaleResponseStillFreesLoadSlot(t *testing.T) {
 // single begin covered all four, so whichever landed first stopped the
 // spinner while its siblings were still in flight.
 func TestSelectStoreConcurrentLoadsKeepSpinnerOn(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "", "")
 	// Isolate this assertion from whatever Init()'s own startup budget left
@@ -441,7 +441,7 @@ func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 // --- Item 4: Stores empty-state CTA (advertises n, handler only took a) ---
 
 func TestStoresEmptyStateNKeyOpensCreateForm(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -666,7 +666,7 @@ func TestStaleStoresLoadAfterReconnectDropped(t *testing.T) {
 	configtest.Isolate(t)
 	cfg := config.New()
 	cfg.Set("other", config.Profile{APIURL: "http://other:8080"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	m := newModel(context.Background(), a, cl, "", "")
 	oldStoresGen := m.storesGen

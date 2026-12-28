@@ -62,6 +62,7 @@ func openedPanel(t *testing.T, m Model) Model {
 }
 
 func TestPanelOpensAndCloses(t *testing.T) {
+	t.Parallel()
 	for _, size := range panelSizes {
 		wide := size[0] >= 120
 		ways := map[string]func(Model) Model{
@@ -98,6 +99,7 @@ func TestPanelOpensAndCloses(t *testing.T) {
 }
 
 func TestPanelScrollsToItsLastRow(t *testing.T) {
+	t.Parallel()
 	for _, size := range panelSizes {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m := openedPanel(t, longPanel(t, size[0], size[1]))
@@ -244,7 +246,6 @@ func panelCases() []panelCase {
 		{name: "assertions", model: list(secAssertions), filter: true},
 		{name: "tests", model: func(t *testing.T) Model {
 			t.Helper()
-			configtest.Isolate(t)
 			m := newTestModel().(Model)
 			wbSeedDocuments(&m)
 			m.wb.results = failingTestResults()
@@ -261,7 +262,6 @@ func panelCases() []panelCase {
 		}, enterWide: true, enterNarrow: true},
 		{name: "review", model: func(t *testing.T) Model {
 			t.Helper()
-			configtest.Isolate(t)
 			m := sized(t, optModel(t, referenceDSL(t)).(Model), 150, 42)
 			return press(t, m, "o")
 		}, stays: true},
@@ -277,6 +277,7 @@ func selected(m Model) string {
 }
 
 func TestEverySectionPanel(t *testing.T) {
+	t.Parallel()
 	for _, c := range panelCases() {
 		t.Run(c.name, func(t *testing.T) {
 			m := c.model(t)

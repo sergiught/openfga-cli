@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -92,8 +94,22 @@ func key(s string) tea.KeyPressMsg {
 	}
 }
 
+// noServer refuses every request the way a closed port does.
+type noServer struct{}
+
+func (noServer) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+}
+
+// offlineClient is a client whose requests fail at once: none leaves the test
+// for whatever listens on the port, and none waits to be sent again.
+func offlineClient() *openfga.Client {
+	cl, _ := openfga.NewClient("http://localhost:8080", openfga.WithBaseTransport(noServer{}), openfga.WithoutRetry())
+	return cl
+}
+
 func newTestModel() tea.Model {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "store-1", "")
 	var m tea.Model = mdl
@@ -114,7 +130,7 @@ func newTestModel() tea.Model {
 }
 
 func TestStartsOnProfilesWithActiveProfileSelected(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	cfg := config.New()
 	cfg.Set("alpha", config.Profile{APIURL: "https://alpha.example"})
 	cfg.Set("zeta", config.Profile{APIURL: "https://zeta.example"})
@@ -137,7 +153,7 @@ func TestStartsOnProfilesWithActiveProfileSelected(t *testing.T) {
 }
 
 func TestStoresListSelectsCurrentStore(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-2", "")
 
@@ -480,10 +496,9 @@ func skipBackgroundMsg(msg tea.Msg) bool {
 
 // collectCmd runs a command (recursing into batches) and enqueues the resulting
 // messages, mimicking the Bubble Tea runtime so async command results actually
-// flow back into the model. It gives up on a timer (cursor blink, ambient
-// drift, a toast's end) after 40ms, since those block far longer and the pump
-// would discard them anyway; every other command gets replyWait, so a busy
-// machine can't lose the reply of a local server.
+// flow back into the model. It skips a timer (cursor blink, ambient drift, a
+// toast's end), which would only hold the test up; every other command gets
+// replyWait, so a busy machine can't lose the reply of a local server.
 func collectCmd(cmd tea.Cmd, queue *[]tea.Msg) { collectLate(cmd, queue, nil) }
 
 // replyWait is how long the pump waits for a command that is not a timer.
@@ -496,16 +511,20 @@ func isTimer(cmd tea.Cmd) bool {
 }
 
 // collectLate is collectCmd that, when late is non-nil, keeps each command it
-// gave up on there, so drive can still take its result.
+// gave up on there, timers included, so drive can still take its result.
 func collectLate(cmd tea.Cmd, queue *[]tea.Msg, late *[]chan tea.Msg) {
-	if cmd == nil {
+	if cmd == nil || late == nil && isTimer(cmd) {
 		return
 	}
 	done := make(chan tea.Msg, 1)
 	go func() { done <- cmd() }()
 	wait := replyWait
-	if late != nil || isTimer(cmd) {
+	if late != nil {
 		wait = 40 * time.Millisecond
+	}
+	if isTimer(cmd) {
+		*late = append(*late, done)
+		return
 	}
 	select {
 	case msg := <-done:
@@ -684,7 +703,7 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 // TestQueryEntersEditOnFirstField verifies that i starts editing the first
 // field, and that down / up then move between fields without changing the mode.
 func TestQueryEntersEditOnFirstField(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "store-1", "")
 	var m tea.Model = mdl
@@ -1506,7 +1525,7 @@ func TestLoadingAModelByIDTellsWhetherItIsOlder(t *testing.T) {
 // with the name from the loaded stores list (the config-store startup path,
 // where no selection cached the name yet).
 func TestTopBarStoreNameFromLoadedList(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "cfg-store", "")
 	var m tea.Model = mdl
@@ -1526,7 +1545,7 @@ func TestTopBarStoreNameFromLoadedList(t *testing.T) {
 func TestProfilesTabAddWithStoreAndModel(t *testing.T) {
 	cfg, _ := loadIsolatedConfig(t)
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	mdl := newModel(context.Background(), a, cl, "", "")
 	var m tea.Model = mdl
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -1572,7 +1591,7 @@ func TestProfilesTabAddClientCredentials(t *testing.T) {
 	keyring.MockInit() // Save now stores client_secret in the OS keyring
 	cfg, _ := loadIsolatedConfig(t)
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	mdl := newModel(context.Background(), a, cl, "", "")
 	var m tea.Model = mdl
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -1819,7 +1838,7 @@ func loadIsolatedConfig(t *testing.T) (*config.Config, func() config.Profile) {
 func TestAutoSelectPersistsStoreAndModel(t *testing.T) {
 	cfg, reload := loadIsolatedConfig(t)
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 
 	mdl := newModel(context.Background(), a, cl, "", "") // nothing selected yet
 	var m tea.Model = mdl
@@ -1965,7 +1984,7 @@ func TestRunSeededShowsEphemeralProfile(t *testing.T) {
 func TestProfilesTabAddAndSwitch(t *testing.T) {
 	cfg, _ := loadIsolatedConfig(t)
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 
 	mdl := newModel(context.Background(), a, cl, "", "")
 	var m tea.Model = mdl
@@ -2014,7 +2033,7 @@ func TestProfilesTabAddAndSwitch(t *testing.T) {
 // assertion's "/" filter value free of the styled PASS/FAIL badge (which
 // carries ANSI escapes) that compact folds into the visible title.
 func TestPopulateAssertionsCompactFilterIsClean(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "")
 	m.assertions = []openfga.Assertion{
@@ -2093,7 +2112,7 @@ func TestProfilesTabEditStoreAndModel(t *testing.T) {
 	cfg, _ := loadIsolatedConfig(t)
 	cfg.Set("prod", config.Profile{APIURL: "https://api.example", StoreID: "01OLD", ModelID: "01OLDM"})
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	mdl := newModel(context.Background(), a, cl, "", "")
 	mdl.profileEditName = "prod"
 	mdl.profileAuthMethod = config.AuthNone

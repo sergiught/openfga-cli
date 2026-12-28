@@ -6,13 +6,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
 func sizedModel(t *testing.T, w, h int) Model {
 	t.Helper()
-	configtest.Isolate(t)
 	nm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return nm.(Model)
 }

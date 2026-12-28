@@ -21,6 +21,7 @@ func unwrapped(s string) string { return strings.Join(strings.Fields(ansi.Strip(
 
 // ? says what the view in front is for, under its own heading after the keys.
 func TestHelpTellsTheIdeaOfTheViewAfterItsKeys(t *testing.T) {
+	t.Parallel()
 	states := walkStates(t)
 	for state, want := range map[string]string{
 		"Profiles":            "A profile is a saved connection",
@@ -55,11 +56,11 @@ func TestHelpTellsTheIdeaOfTheViewAfterItsKeys(t *testing.T) {
 
 // The idea is told in three sentences at most.
 func TestHelpIdeaIsShort(t *testing.T) {
-	for name, open := range walkStates(t) {
-		idea := open(t, 150, 42).helpIdea()
+	onEveryScreen(t, func(t *testing.T, name string, m Model) {
+		idea := m.helpIdea()
 		ends := len(sentenceEnd.FindAllString(idea, -1))
 		assert.Truef(t, ends >= 1 && ends <= 3, "%s: %d sentences: %s", name, ends, idea)
-	}
+	})
 }
 
 var sentenceEnd = regexp.MustCompile(`[.?!]( |$)`)

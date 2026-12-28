@@ -238,7 +238,7 @@ func TestGraphMoreCueWhenWiderThanPane(t *testing.T) {
 
 // The graph legend at 100 columns wraps whole instead of being clipped.
 func TestGraphLegendWrapsAtWidth100(t *testing.T) {
-	configtest.Isolate(t)
+	t.Parallel()
 	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: stressGraph(t)}) // a model with many marks
 	tm, _ = tm.Update(key("3"))

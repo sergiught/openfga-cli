@@ -37,7 +37,7 @@ func themedModel(t *testing.T) (Model, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var tm tea.Model = newModel(context.Background(), a, cl, "store-1", "")
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 140, Height: 50})

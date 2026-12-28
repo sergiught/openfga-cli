@@ -227,6 +227,7 @@ func TestWideQueryLongObjectStaysInThePane(t *testing.T) {
 }
 
 func TestQueryBodyFitsEverySize(t *testing.T) {
+	t.Parallel()
 	base := atSize(t, 140, 34)
 	rows := make([]string, 1000)
 	for i := range rows {

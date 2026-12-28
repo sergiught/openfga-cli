@@ -255,6 +255,7 @@ const (
 )
 
 func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {100, 30}} {
 		from := func() Model {
 			m := inMode(t, size[0], size[1], "check", buttonQueries["check"]...)

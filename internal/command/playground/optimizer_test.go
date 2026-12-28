@@ -62,7 +62,7 @@ func referenceDSL(t *testing.T) string {
 // benchMsgs runs cmd (flattening batches) and returns the optBenchMsgs it
 // produced, ignoring every other message (spinner ticks and the like).
 func benchMsgs(cmd tea.Cmd) []optBenchMsg {
-	if cmd == nil {
+	if cmd == nil || isTimer(cmd) {
 		return nil
 	}
 	switch msg := cmd().(type) {
@@ -131,7 +131,7 @@ func TestOptimizer_LowercaseBStillPagesUp(t *testing.T) {
 
 func TestOptimizer_EscReturnsToGraph(t *testing.T) {
 	m := optModel(t, referenceDSL(t))
-	m, _ = shiftB(t, m, false)
+	m, _ = m.Update(key("B")) // still running
 	if !m.(Model).opt.running {
 		t.Fatal("expected a running benchmark")
 	}
@@ -197,7 +197,7 @@ func TestOptimizer_NoWeightedGraphShowsBuilderMessage(t *testing.T) {
 
 func TestOptimizer_LeavingSectionCancels(t *testing.T) {
 	m := optModel(t, referenceDSL(t))
-	m, _ = shiftB(t, m, false)
+	m, _ = m.Update(key("B")) // still running
 	m, _ = m.Update(key("1"))
 	o := m.(Model).opt
 	if o.running || o.view != optNone || o.cancel != nil {
@@ -637,6 +637,7 @@ func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
 }
 
 func TestOptimizer_MismatchBlocksWrite(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	msgs[0].result.Mismatches = []bench.Mismatch{{Check: bench.Check{Name: "chk-one", User: "user:a", Relation: "viewer", Object: "doc:1"}}}
 	m, _ = m.Update(msgs[0])
@@ -885,6 +886,7 @@ func TestOptimizer_WriteSuccessKeepsEditor(t *testing.T) {
 }
 
 func TestOptimizer_WriteErrorAfterCloseToasts(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	m = closeDialogDuringWrite(m)
@@ -1331,7 +1333,7 @@ func TestOptimizer_SelectedRowIsTinted(t *testing.T) {
 }
 
 func TestModelTitleNamesTheOpenView(t *testing.T) {
-	m, _ := shiftB(t, optModel(t, referenceDSL(t)), false)
+	m, _ := optModel(t, referenceDSL(t)).Update(key("B")) // still running
 	if got := m.(Model).mainTitle(); got != "Model ▸ Benchmark" {
 		t.Errorf("benchmark title = %q", got)
 	}

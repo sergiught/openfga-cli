@@ -135,7 +135,7 @@ func TestAProfilesIDsStandAlone(t *testing.T) {
 	cfg := config.New()
 	cfg.Set("local", config.Profile{APIURL: "http://localhost:8080", StoreID: "01MAT8009ZS42NB40MX0HZW4Y1", ModelID: "01MAT800A1HS74D7ZGE37GFSYZ"})
 	require.NoError(t, cfg.Use("local"))
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	m := sized(t, newModel(context.Background(), a, cl, "", ""), 141, 38)
 	assert.Contains(t, seen(m), "01MAT800A1HS74D7ZGE37GFSYZ")
@@ -146,7 +146,7 @@ func TestAProfilesIDsStandAlone(t *testing.T) {
 func started(t *testing.T, store string) Model {
 	t.Helper()
 	configtest.Isolate(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	return sized(t, bareModel(context.Background(), a, cl, store, ""), 141, 38)
 }

@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -83,7 +82,7 @@ func driveFrames(m tea.Model, cmd tea.Cmd, max int, done func(Model) bool) tea.M
 }
 
 func newBareModel(storeID string) Model {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	return newModel(context.Background(), a, cl, storeID, "")
 }

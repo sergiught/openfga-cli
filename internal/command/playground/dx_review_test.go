@@ -19,7 +19,7 @@ import (
 )
 
 func quits(cmd tea.Cmd) bool {
-	if cmd == nil {
+	if cmd == nil || isTimer(cmd) {
 		return false
 	}
 	_, ok := cmd().(tea.QuitMsg)

@@ -42,6 +42,7 @@ func typeKeys(m tea.Model, s string) tea.Model {
 // keystroke on a 1000-line model. Typing, moving and editing there, with a
 // redraw after every key as the program does, must stay interactive.
 func TestEditorLargeModelKeystrokesStayFast(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../fga/testdata/stress_model.fga")
 	if err != nil {
 		t.Fatal(err)

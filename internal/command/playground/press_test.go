@@ -40,7 +40,6 @@ func feed(t *testing.T, m Model, msg tea.Msg) Model {
 // playground is the test playground in a w by h window.
 func playground(t *testing.T, w, h int) Model {
 	t.Helper()
-	configtest.Isolate(t)
 	return sized(t, newTestModel().(Model), w, h)
 }
 
@@ -273,7 +272,7 @@ func TestAPressedLogRowIsTheOneThatWasDrawn(t *testing.T) {
 		e.URL = "http://localhost:8080" + p
 		rec.Add(e)
 	}
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	nm := newModel(context.Background(), cliApp(), cl, "store-1", "")
 	nm.recorder = rec
 	m := sized(t, nm, 150, 42)
