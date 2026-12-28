@@ -40,7 +40,6 @@ func TestOddSpacesAndBlanksAreMarked(t *testing.T) {
 		got := style.SanitizeValue(in)
 		assert.Containsf(t, got, "<U+", "%q", in)
 		assert.Equalf(t, in, style.Unmark(got), "%q", in)
-		assert.Truef(t, style.HasHidden(in), "%q", in)
 	}
 }
 

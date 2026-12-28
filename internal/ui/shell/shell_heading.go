@@ -14,11 +14,15 @@ import (
 )
 
 // SetMain sets the main pane title and body.
-func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
+func (s *Shell) SetMain(title, body string) {
+	s.mainTitle, s.mainBody = style.SanitizeTerminal(title), body
+}
 
 // SetMainCrumb makes the first place in the title where text stands take a
 // press, as the region id; "" for none. It holds until the next call.
-func (s *Shell) SetMainCrumb(text, id string) { s.crumb, s.crumbID = text, id }
+func (s *Shell) SetMainCrumb(text, id string) {
+	s.crumb, s.crumbID = style.SanitizeTerminal(text), id
+}
 
 // SetMainSubtitle sets faint text after the main title, dropped whole when it
 // does not fit. The default, "", draws nothing.

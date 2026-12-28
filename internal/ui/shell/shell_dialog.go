@@ -52,7 +52,8 @@ func (s *Shell) dialogOrigin(w, h int) (int, int) {
 // body is not, since it carries server data. Callers fold their own chrome
 // with icons.ASCII where they build the body.
 func (s *Shell) SetDialog(title, body string, accent ...color.Color) {
-	s.dialogTitle, s.dialogBody, s.dialogAccent = icons.ASCII(title), body, style.Primary
+	s.dialogTitle = icons.ASCII(style.SanitizeTerminal(title))
+	s.dialogBody, s.dialogAccent = body, style.Primary
 	s.dialogFooter = ""
 	s.dialogButtons = nil
 	s.dialogWide = false

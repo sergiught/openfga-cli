@@ -2781,3 +2781,33 @@ func TestEveryRailRowIsAsWideAsTheRail(t *testing.T) {
 		}
 	}
 }
+
+// A name comes from the server or a file: it must not act on the terminal, nor
+// look like another one.
+func TestTheFrameCleansNames(t *testing.T) {
+	const name = "a\u200bb\x1b]0;x\ac"
+	frame := func(set func(s *Shell)) string {
+		s := New()
+		s.SetSize(160, 40)
+		set(s)
+		return s.View()
+	}
+	for what, view := range map[string]string{
+		"path":    frame(func(s *Shell) { s.SetTopBar(TopBar{Profile: name, Store: name, Model: name}) }),
+		"file":    frame(func(s *Shell) { s.SetTopBar(TopBar{File: name}) }),
+		"heading": frame(func(s *Shell) { s.SetMain(name, ""); s.SetMainCrumb(name, "x") }),
+		"dialog":  frame(func(s *Shell) { s.SetDialog(name, "body") }),
+		"wide":    frame(func(s *Shell) { s.SetWideDialog(name, "body") }),
+	} {
+		want := 1
+		if what == "path" {
+			want = 3
+		}
+		if got := strings.Count(ansi.Strip(view), "a<U+200B>bc"); got != want {
+			t.Errorf("%s: %d clean names, want %d", what, got, want)
+		}
+		if strings.Contains(view, "\x1b]0;") || strings.Contains(view, "\u200b") {
+			t.Errorf("%s: the name reaches the terminal as it is", what)
+		}
+	}
+}

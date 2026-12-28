@@ -76,7 +76,12 @@ func connStatus(t *TopBar, short bool) string {
 
 // SetTopBar sets the top bar's path and connection; it takes precedence over the
 // plain right text of SetTop.
-func (s *Shell) SetTopBar(t TopBar) { s.topBar = &t }
+func (s *Shell) SetTopBar(t TopBar) {
+	for _, name := range []*string{&t.File, &t.Profile, &t.Store, &t.Model} {
+		*name = style.SanitizeValue(*name)
+	}
+	s.topBar = &t
+}
 
 // crumb is one step of the path, its icon and its name in its own colour, or
 // plain faint text under mono.
