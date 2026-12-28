@@ -179,7 +179,7 @@ func TestSaveRejectsConcurrentConfigChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	second.Theme = "dracula"
-	if err := second.Save(); err == nil || !strings.Contains(err.Error(), "changed on disk") {
+	if err := second.Save(); err == nil || !strings.Contains(err.Error(), "another program changed theme") {
 		t.Fatalf("stale save should fail clearly, got %v", err)
 	}
 }
@@ -194,6 +194,8 @@ func TestConcurrentInitialSaveAllowsOnlyOneCreator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Both set the same value, so whoever comes second has a clash.
+	first.Theme, second.Theme = "nord", "dracula"
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for _, cfg := range []*Config{first, second} {

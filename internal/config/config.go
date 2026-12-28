@@ -5,6 +5,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -172,6 +173,8 @@ type Config struct {
 
 	fingerprint    [sha256.Size]byte
 	fingerprintSet bool
+	loaded         []byte // the document the fingerprint is of
+	merges         int    // see Merges
 }
 
 // CredentialCleanup is a durable, config-scoped request to remove obsolete
@@ -310,6 +313,7 @@ func LoadFrom(path string) (*Config, error) {
 	}
 	cfg.fingerprint = sha256.Sum256(data)
 	cfg.fingerprintSet = true
+	cfg.loaded = data
 
 	// Reset profiles so the file is authoritative, then decode.
 	cfg.Profiles = map[string]Profile{}
@@ -319,7 +323,7 @@ func LoadFrom(path string) (*Config, error) {
 		broken.existed = true
 		broken.fingerprint = cfg.fingerprint
 		broken.fingerprintSet = true
-		broken.loadErr = fmt.Errorf("parse config %s: %w", path, err)
+		broken.loadErr = fmt.Errorf("could not read the config%s (%s)", parsePlace(err), path)
 		return broken, nil
 	}
 	cfg.existed = true
@@ -550,26 +554,52 @@ func (c *Config) lockForSave() (func(), error) {
 	}
 	unlock, err := filelock.Lock(c.path + ".lock")
 	if err != nil {
+		// The lock's error names the path, and so does the system's under it.
+		var pe *os.PathError
+		if errors.As(err, &pe) {
+			return nil, pe
+		}
 		return nil, err
 	}
 	return unlock, nil
 }
 
 func (c *Config) saveLocked() error {
-	if c.existed && c.fingerprintSet {
-		current, err := readlimit.File(c.path, readlimit.Config, "config file")
+	read := c.existed && c.fingerprintSet
+	if !read {
+		info, err := os.Stat(c.path)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+			return c.writeLocked()
+		}
 		if err != nil {
 			return fmt.Errorf("check config before save: %w", err)
 		}
-		if sha256.Sum256(current) != c.fingerprint {
-			return fmt.Errorf("config %s changed on disk since it was loaded; reload it and retry", c.path)
-		}
-	} else if info, err := os.Stat(c.path); err == nil && info.Mode().IsRegular() {
-		return fmt.Errorf("config %s was created by another process since this command started; reload it and retry", c.path)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	}
+	// A file made since we found none has changed too: with nothing loaded,
+	// the merge starts from the made-up default, as we did.
+	current, err := readlimit.File(c.path, readlimit.Config, "config file")
+	if err != nil {
 		return fmt.Errorf("check config before save: %w", err)
 	}
+	if read && sha256.Sum256(current) == c.fingerprint {
+		return c.writeLocked()
+	}
+	// c takes on the other program's values only once they are written,
+	// so that a failed save leaves it as it was.
+	next, err := c.merged(current)
+	if err != nil {
+		return err
+	}
+	err = next.writeLocked()
+	if err == nil || saveWasCommitted(err) {
+		next.merges = c.merges + 1
+		*c = *next
+	}
+	return err
+}
 
+// writeLocked replaces the file with what c holds.
+func (c *Config) writeLocked() error {
 	// Move any real secret values into the OS keyring, leaving only the
 	// sentinel in the file. A value already equal to the sentinel came from
 	// disk and is left alone.
@@ -584,18 +614,21 @@ func (c *Config) saveLocked() error {
 				continue
 			}
 			if !secretsAvailable() {
-				return fail(fmt.Errorf("cannot store %s for profile %q securely: the OS keyring is unavailable. "+
-					"Use the matching process-scoped --auth-*-file flag instead, "+
-					"or use key_file for private_key_jwt", sf.name, name))
+				return fail(&SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Unavailable: true,
+					err: fmt.Errorf("could not store %s for profile %q securely: the OS keyring is unavailable. "+
+						"Use the matching process-scoped --auth-*-file flag instead, "+
+						"or use key_file for private_key_jwt", sf.name, name)})
 			}
 			old, getErr := scopedSecretGet(c.path, name, sf.name)
 			hadOld := getErr == nil
 			if getErr != nil && !errors.Is(getErr, keyring.ErrNotFound) {
-				return fail(fmt.Errorf("read existing %s for profile %q from keyring: %w", sf.name, name, getErr))
+				return fail(&SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Locked: keyringLocked(getErr),
+					err: fmt.Errorf("read existing %s for profile %q from keyring: %w", sf.name, name, getErr)})
 			}
 			original := *sf.ptr
 			if err := scopedSecretSet(c.path, name, sf.name, *sf.ptr); err != nil {
-				return fail(secretStoreError(sf.name, name, err))
+				return fail(&SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Locked: keyringLocked(err),
+					err: secretStoreError(sf.name, name, err)})
 			}
 			staged = append(staged, stagedSecret{
 				profile: name, field: sf.name, original: original, old: old, hadOld: hadOld,
@@ -617,8 +650,8 @@ func (c *Config) saveLocked() error {
 		_ = tmp.Close()
 		return fail(fmt.Errorf("secure config file: %w", err))
 	}
-	digest := sha256.New()
-	enc := toml.NewEncoder(io.MultiWriter(tmp, digest))
+	var written bytes.Buffer
+	enc := toml.NewEncoder(io.MultiWriter(tmp, &written))
 	enc.Indent = "  "
 	if err := enc.Encode(c); err != nil {
 		_ = tmp.Close()
@@ -634,7 +667,8 @@ func (c *Config) saveLocked() error {
 	if err := os.Rename(tmpName, c.path); err != nil {
 		return fail(fmt.Errorf("write config file: %w", err))
 	}
-	copy(c.fingerprint[:], digest.Sum(nil))
+	c.loaded = written.Bytes()
+	c.fingerprint = sha256.Sum256(c.loaded)
 	c.fingerprintSet = true
 	c.existed = true
 	if err := syncConfigDir(filepath.Dir(c.path)); err != nil {
@@ -653,7 +687,7 @@ func (c *Config) saveLocked() error {
 // in advance; any other failure keeps the plain wrap (and its cause).
 func secretStoreError(field, profile string, err error) error {
 	if keyringLocked(err) {
-		return fmt.Errorf("cannot store %s for profile %q: the OS login keyring is locked. "+
+		return fmt.Errorf("could not store %s for profile %q: the OS login keyring is locked. "+
 			"Unlock it (e.g. via your desktop keyring or Seahorse) and retry, or avoid "+
 			"persisting it with the process-scoped --auth-%s-file flag or the %s env var",
 			field, profile, authFileFlagName(field), authEnvVar(field))
@@ -942,7 +976,11 @@ func (c *Config) Resolve(o Overrides) (Resolved, error) {
 	name := c.ActiveName(o)
 	p, ok := c.Profiles[name]
 	if !ok {
-		return Resolved{}, c.noProfileErr(name)
+		err := c.noProfileErr(name)
+		if o.Profile == "" && name == c.Active && len(c.Profiles) > 0 {
+			err = fmt.Errorf("%w; pick one with `ofga profiles use <name>`", err)
+		}
+		return Resolved{}, err
 	}
 
 	r := Resolved{

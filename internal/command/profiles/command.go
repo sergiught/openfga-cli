@@ -3,14 +3,17 @@
 package profiles
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/clierr"
@@ -365,6 +368,7 @@ func (c *Command) setCmd() *cobra.Command {
 				return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("unknown key %q (see `ofga profiles set --help`)", args[0]))
 			}
 			c.cli.Config.Set(name, p)
+			moved := c.newServerNotice(name, previous, p)
 			if len(cleanupFields) > 0 {
 				saved, err := c.cli.SaveConfigWithSecretCleanup(name, false, cleanupFields...)
 				if err != nil {
@@ -379,6 +383,9 @@ func (c *Command) setCmd() *cobra.Command {
 			}
 			if notice != "" {
 				output.Infof(cmd.ErrOrStderr(), "%s", notice)
+			}
+			if moved != "" {
+				output.Warnf(cmd.ErrOrStderr(), "%s", moved)
 			}
 			if c.cli.JSON || c.cli.YAML {
 				return output.Emit(cmd.OutOrStdout(), c.cli.YAML, map[string]string{"profile": name, "set": key})
@@ -440,6 +447,52 @@ func oauthAutoSwitchNotice(a config.Auth, key string) string {
 		"auth_method auto-switched from %s to %s (%s is not used by %s); run `ofga profiles set auth_method <method>` to change it",
 		authName(a), config.AuthClientCredentials, key, authName(a),
 	)
+}
+
+// newServerNotice says what of a profile's sign-in and extra headers goes to a
+// server it was not set up for. Both are kept, as scripts rely on it. Values
+// are never named.
+func (c *Command) newServerNotice(name string, was, is config.Profile) string {
+	from, _ := server(was.APIURL)
+	to, host := server(is.APIURL)
+	// With no host to name, nothing can be sent there yet.
+	if from == to || host == "" {
+		return ""
+	}
+	// Always named: OPENFGA_PROFILE may pick another profile than the active one.
+	flag := " --profile " + cli.ShellWord(name)
+	var kept, remove []string
+	if a := is.Auth; a.Method != "" && a.Method != config.AuthNone {
+		what := "the sign-in (" + authName(a) + ")"
+		if a.Method == config.AuthAPIToken {
+			what = "the API token"
+		}
+		kept = append(kept, what)
+		remove = append(remove, "`ofga profiles unset auth"+flag+"`")
+	}
+	if len(is.Headers) > 0 {
+		kept = append(kept, "the extra headers ("+strings.Join(headerNames(is.Headers), ", ")+")")
+		remove = append(remove, "`ofga profiles unset headers"+flag+"`")
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("profile %s keeps %s, now sent to %s; remove with %s",
+		name, strings.Join(kept, " and "), style.SanitizeTerminal(host), strings.Join(remove, " and "))
+}
+
+// server is what tells one server from another, and the host to call it by:
+// "" for an address that can't be read, any part of which may be a password.
+func server(apiURL string) (id, host string) {
+	u, err := url.Parse(cmp.Or(apiURL, config.DefaultAPIURL))
+	if err != nil || apilog.UnreadableUserinfo(apiURL) {
+		return apiURL, ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port, u.Host
 }
 
 func (c *Command) unsetCmd() *cobra.Command {
@@ -514,12 +567,16 @@ func (c *Command) unsetCmd() *cobra.Command {
 				return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("unknown key %q (see `ofga profiles unset --help`)", args[0]))
 			}
 			c.cli.Config.Set(name, p)
+			moved := c.newServerNotice(name, previous, p)
 			saved, err := c.cli.SaveConfigWithSecretCleanup(name, false, secretFields...)
 			if err != nil {
 				if !saved {
 					c.cli.Config.Set(name, previous)
 				}
 				return err
+			}
+			if moved != "" {
+				output.Warnf(cmd.ErrOrStderr(), "%s", moved)
 			}
 			if c.cli.JSON || c.cli.YAML {
 				return output.Emit(cmd.OutOrStdout(), c.cli.YAML, map[string]string{"profile": name, "unset": key})
