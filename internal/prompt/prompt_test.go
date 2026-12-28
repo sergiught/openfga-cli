@@ -120,3 +120,22 @@ func TestReadSecret(t *testing.T) {
 		})
 	}
 }
+
+// Esc, or a sequence that is cut short, must not swallow the control key after it.
+func TestReadSecretControlKeysWorkAfterEsc(t *testing.T) {
+	for c := range byte(0x80) {
+		if c >= 0x20 && c != 0x7f {
+			continue
+		}
+		for _, typed := range []string{"", "ab cd"} {
+			rest := string(rune(c)) + "x\r"
+			want, wantErr := readSecret(strings.NewReader(typed + rest))
+			for _, esc := range []string{"\x1b", "\x1b[", "\x1bO", "\x1b[1;5"} {
+				got, err := readSecret(strings.NewReader(typed + esc + rest))
+				if got != want || !errors.Is(err, wantErr) {
+					t.Errorf("%q then key %#02x: got %q, %v; want %q, %v", typed+esc, c, got, err, want, wantErr)
+				}
+			}
+		}
+	}
+}
