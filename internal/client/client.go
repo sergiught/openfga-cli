@@ -497,6 +497,10 @@ func checkAddress(what, raw string) error {
 	if apilog.UnreadableUserinfo(raw) {
 		return unreadableURL(what, raw)
 	}
+	// The SDK's API errors have the address unquoted, where a space would end it.
+	if u, err := url.Parse(raw); err == nil && strings.Contains(u.RawQuery, " ") {
+		return fmt.Errorf("invalid %s: write a space in the query as %%20", what)
+	}
 	return nil
 }
 

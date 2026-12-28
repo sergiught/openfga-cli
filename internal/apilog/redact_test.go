@@ -199,3 +199,16 @@ func TestRedactTextMasksAnUnquotedQueryPastAQuote(t *testing.T) {
 		t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
 	}
 }
+
+// A user or an object is quoted with its type in front.
+func TestRedactTextMasksAQuotedAddressBehindAType(t *testing.T) {
+	for in, want := range map[string]string{
+		`user "user:https://h/?token=PRE SEC" must be in the form type:id`: `user "user:https://h/?******" must be in the form type:id`,
+		`got user="user:https://u:SEC@h/a b" relation="" object="doc:1"`:   `got user="user:https://xxxxx@h/a b" relation="" object="doc:1"`,
+		`object "group:https://idp/eng#member" is not there`:               `object "group:https://idp/eng#member" is not there`,
+	} {
+		if got := RedactText(in); got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

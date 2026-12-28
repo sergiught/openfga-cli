@@ -23,8 +23,9 @@ var (
 	nested = regexp.MustCompile(`(?is)^[^?#]*(?:(?::|%3a)[^?#]*(?:@|%40)|(?:/|%2f){2}.*(?:@|%40)|=|%(?:3f|23|3d|25))`)
 	// address is an address in a text: up to the closing quote where one is
 	// quoted as %q does, which is how errors quote it, else up to a space. A
-	// query, unlike what is in front of it, may hold a quote of its own.
-	address = regexp.MustCompile(`"[^\s"\\:]*://(?:\\.|[^"\\])*"|://[^\s"?]*(?:\?\S*)?`)
+	// query, unlike what is in front of it, may hold a quote of its own. A quoted
+	// one may come behind a type: "user:https://idp/anne".
+	address = regexp.MustCompile(`"[^\s"\\]*://(?:\\.|[^"\\])*"|://[^\s"?]*(?:\?\S*)?`)
 )
 
 // MaskURL is an address with only its harmless parts: the scheme, the server, the

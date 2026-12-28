@@ -122,3 +122,21 @@ func TestAddressWithoutSchemeIsQuotedWithoutItsSecret(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 }
+
+// The SDK's API errors have the address unquoted, where a space would end it.
+// A request for "/" takes the query of the API URL.
+func TestAnAddressHasNoRawSpaceInItsQuery(t *testing.T) {
+	const raw = "https://h/?token=PRE SEC"
+	if _, err := New(config.Resolved{APIURL: raw}); err == nil || err.Error() != "invalid API URL: write a space in the query as %20" {
+		t.Errorf("New(API URL) error = %v", err)
+	}
+	_, err := New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
+		Method: config.AuthClientCredentials, ClientID: "id", ClientSecret: "s", TokenURL: raw,
+	}})
+	if err == nil || err.Error() != "invalid token URL: write a space in the query as %20" {
+		t.Errorf("New(token URL) error = %v", err)
+	}
+	if _, err := New(config.Resolved{APIURL: "https://h/my path"}); err != nil {
+		t.Errorf("a space in the path is refused: %v", err)
+	}
+}
