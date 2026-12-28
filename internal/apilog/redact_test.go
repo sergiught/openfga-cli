@@ -214,3 +214,44 @@ func TestASecretEndsOnlyAtTheNextParameter(t *testing.T) {
 		}
 	}
 }
+
+// Whatever the shape, however often it is encoded, a nested secret is hidden.
+func TestASecretInANestedAddressIsHidden(t *testing.T) {
+	for _, nested := range []string{
+		"https://svc:SEC@idp/token", "https://SEC@idp/token", "https://SEC:@idp", "//svc:SEC@idp", "https://svc:a/SEC@idp",
+		"/cb?token=SEC", "https://a/?page=2&Client_Secret=SEC", "https://a/#access_token=SEC", "a=1;code=SEC", "token=SEC&a=1",
+		"100%?token=SEC",
+	} {
+		for _, start := range []string{
+			"https://h/in?next=", "https://h/in?page=2&next=", "https://h/in?", "https://h/cb#", "https://h/cb#next=",
+		} {
+			value := nested
+			for times := range 8 {
+				in := start + value
+				got := map[string]string{"MaskURL": MaskURL(in), "RedactText": RedactText("Get " + in + " or \"" + in + "\": EOF")}
+				if u, err := url.Parse(in); err == nil {
+					got["RedactURL"] = RedactURL(u)
+				}
+				for name, text := range got {
+					if strings.Contains(text, "SEC") {
+						t.Errorf("%s(%q), encoded %d times = %q", name, in, times, text)
+					}
+				}
+				value = url.QueryEscape(value)
+			}
+		}
+	}
+}
+
+func TestANestedAddressWithoutASecretIsKept(t *testing.T) {
+	for _, in := range []string{
+		"https://h/in?next=https%3A%2F%2Fa%2F%3Fpage%3D2",
+		"https://h/in?mail=me%40example.com&page=2",
+		"https://h/in?continuation_token=eyJwayI6Ik%3D%3D",
+		"https://h/in?name=100%25",
+	} {
+		if got := MaskURL(in); got != in {
+			t.Errorf("MaskURL(%q) = %q", in, got)
+		}
+	}
+}

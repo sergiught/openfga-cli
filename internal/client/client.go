@@ -126,7 +126,7 @@ func (t *rejectRedirectTransport) RoundTrip(req *http.Request) (*http.Response, 
 			_ = resp.Body.Close()
 		}
 		destination := "an address that cannot be read"
-		if u, err := req.URL.Parse(location); err == nil {
+		if u, err := req.URL.Parse(location); err == nil && !apilog.UnreadableUserinfo(u.String()) {
 			destination = apilog.RedactURL(u)
 		}
 		return nil, fmt.Errorf("refusing HTTP redirect from %s to %s: redirects are disabled to prevent credential forwarding; configure the final API or OAuth token URL",

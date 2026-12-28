@@ -1,6 +1,7 @@
 package apilog
 
 import (
+	"encoding/hex"
 	"net/url"
 	"regexp"
 	"slices"
@@ -29,6 +30,12 @@ var (
 		"client_secret", "access_token", "refresh_token", "id_token", "client_assertion", "assertion",
 		"private_key", "token", "api_key", "apikey", "key", "secret", "password", "signature", "sig", "code",
 	}
+
+	// nestedUser and nestedName find a secret in a value that is an address or a
+	// query of its own.
+	nestedUser  = regexp.MustCompile(`//[^\s"]*@`)
+	nestedName  = regexp.MustCompile(`(?i)[?&;#=](?:` + strings.Join(secretNames, "|") + `)=`)
+	encodedByte = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 )
 
 // UnreadableUserinfo reports an address that may hold a password where none can
@@ -81,9 +88,9 @@ func maskSegments(segment *regexp.Regexp, s string) string {
 // that follows before.
 func maskSegment(before, seg string) string {
 	for i := 0; i < len(seg); i++ {
-		// ";" and a second "?" separate parameters for some servers, and "#"
-		// opens a fragment, where a redirect puts its token.
-		if !strings.ContainsRune("?&;#", rune(seg[i])) {
+		// ";" and a second "?" separate parameters for some servers, "#" opens a
+		// fragment, where a redirect puts its token, and a value may be a query.
+		if !strings.ContainsRune("?&;#=", rune(seg[i])) {
 			continue
 		}
 		name, value, ok := strings.Cut(seg[i+1:], "=")
@@ -100,12 +107,39 @@ func maskSegment(before, seg string) string {
 			// The rest of the piece goes too: it may be part of the value.
 			return seg[:i+1+len(name)+1] + "******"
 		}
-		// An address that is itself a value, such as a "next" page, is encoded.
-		if decoded, err := url.QueryUnescape(value); err == nil && decoded != value && MaskURL(decoded) != decoded {
-			return seg[:i+1+len(name)+1] + "******"
+	}
+	if !nestedSecret(seg) {
+		return seg
+	}
+	if name, _, ok := strings.Cut(seg, "="); ok {
+		return name + "=******"
+	}
+	return seg[:1] + "******"
+}
+
+// nestedSecret reports whether seg holds an address with a user, or, once it is
+// decoded, a secret parameter. An address that is a value, such as a "next"
+// page, is encoded, and once more for each address around it.
+func nestedSecret(seg string) bool {
+	if nestedUser.MatchString(seg) {
+		return true
+	}
+	for range 5 {
+		decoded := encodedByte.ReplaceAllStringFunc(seg, func(m string) string {
+			b, _ := hex.DecodeString(m[1:])
+			return string(b)
+		})
+		if decoded == seg {
+			return false
+		}
+		seg = decoded
+		_, address, _ := strings.Cut(seg, "//")
+		if strings.Contains(address, "@") || nestedName.MatchString(seg) {
+			return true
 		}
 	}
-	return seg
+	// Nothing sensible is encoded this often.
+	return true
 }
 
 // inURL reports whether the word that ends text looks like part of an address.
