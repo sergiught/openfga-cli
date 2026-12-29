@@ -59,7 +59,7 @@ It talks to any OpenFGA-compatible server and reuses your connection **profiles*
 # 1. Start a local OpenFGA server in another terminal
 docker run --rm --name openfga -p 8080:8080 openfga/openfga run
 
-# 2. Point ofga at it (guided; uses http://localhost:8080 by default)
+# 2. Point ofga at it (guided, keyboard or mouse; http://localhost:8080 by default)
 ofga init
 
 # 3. Create a store and make it active
@@ -137,7 +137,7 @@ Every command has a generated reference page with a live demo recording:
 - [Optimizing authorization models](https://sergiught.github.io/openfga-cli/guide/model-optimizer/): `model optimize` finds provably equivalent rewrites and proves the effect with a before/after benchmark
 - [Syncing events into tuples](https://sergiught.github.io/openfga-cli/guide/mappings/): the `mappings` workspace, tests, applying events to a store
 - [Configuration](https://sergiught.github.io/openfga-cli/guide/configuration/): config file, profiles, env vars
-- [Authentication](https://sergiught.github.io/openfga-cli/guide/authentication/): auth methods, secret files, keyring
+- [Authentication](https://sergiught.github.io/openfga-cli/guide/authentication/): sign-in methods, secret files, keyring
 - [Scripting & automation](https://sergiught.github.io/openfga-cli/guide/scripting/): output formats, exit codes, pagination, `ofga commands` catalog; with `--json` a failure also prints a one-line JSON error with a stable `code` on stderr
 - [Output schemas](https://sergiught.github.io/openfga-cli/guide/output-schemas/): JSON Schemas for what every command prints under `--json`, linked from `ofga commands`
 - [Using ofga with AI agents](https://sergiught.github.io/openfga-cli/guide/ai-agents/): agent mode, error codes, `-o jsonl`, and the installable agent skill (`ofga agent skill install`)
