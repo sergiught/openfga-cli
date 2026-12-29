@@ -618,9 +618,14 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	c.outcome = icons.I().Cross
 	if f, ok := serverFailure(msg.err); ok {
 		c.setLost(f, p.plan, msg.applied)
-		return nil
+	} else {
+		c.setReport(w.applyReport(p.plan, msg.applied, msg.err))
 	}
-	c.setReport(w.applyReport(p.plan, msg.applied, msg.err))
+	// What is left of it can fit in one request, and look untouched when a
+	// later try of that fails.
+	if ep := p.plan.Events[msg.applied]; msg.wrote && !ep.Atomic {
+		c.unsure = ep.Index
+	}
 	return nil
 }
 

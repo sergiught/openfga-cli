@@ -102,8 +102,8 @@ type applyView struct {
 	resumeHow []string // the CLI command that resumes, then what it needs, sanitized
 	next      string   // what r does after a lost server; "" for "r resume from event N"
 	cause     string   // why the server was lost, sanitized, drawn faint
-	// unsure is the event whose request may have been applied, though it was
-	// not heard of; 0 for none. A later try that fails does not settle it.
+	// unsure is the event that may have been applied, whole or in part, though
+	// it was not heard of; 0 for none. A later try that fails does not settle it.
 	unsure int
 	// sent is the plan the report says was written; nil after a failure.
 	sent    *mapping.Plan

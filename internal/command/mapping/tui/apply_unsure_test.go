@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -12,7 +13,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/openfga/mapper/language"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
@@ -191,6 +194,56 @@ func TestANewPlanDoesNotSayNoEventsAppliedOverADoubt(t *testing.T) {
 			if !strings.Contains(body, flat(failed)) || strings.Contains(body, flat("No events applied.")) ||
 				strings.Contains(body, flat("no events applied;")) {
 				t.Fatalf("the report:\n%s", h.view())
+			}
+		})
+	}
+}
+
+type writerFunc func() error
+
+func (f writerFunc) Write(context.Context, []language.Tuple, []language.Tuple) error { return f() }
+
+// What is left of an event sent in several requests can fit in one. A try of
+// it that is never sent does not undo what an earlier request wrote.
+func TestARestOfAnEventDoesNotSayNoEventsApplied(t *testing.T) {
+	useIcons(t, icons.ModeUnicode)
+	for name, tc := range map[string]struct {
+		first, second error
+		doubt         bool
+	}{
+		"then never sent":    {nil, errRefused, true},
+		"then refused":       {nil, errRefusedIt, true},
+		"then stopped":       {nil, nil, true},
+		"refused from start": {errRefusedIt, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{}
+			h := teamWs(t, store, added(1))
+			var stop context.CancelFunc
+			n := 0
+			h.w.opts.Apply.Writer = writerFunc(func() error {
+				if n++; n == 1 {
+					if tc.second == nil {
+						stop()
+					}
+					return tc.first
+				}
+				return tc.second
+			})
+			h.resize(141, 38)
+			ep := &h.planned().Events[0]
+			gone := ep.Changes[0]
+			gone.Action = language.ActionDelete
+			ep.Atomic, ep.Changes = false, append(ep.Changes, gone)
+			h.confirmApply()
+			stop = h.w.applyCancel
+			h.settleApply()
+			require.Contains(t, h.applyBody(), flat("may be partly"))
+			for range 2 {
+				failNext(h, store, errRefused)
+				body := h.applyBody()
+				require.Equal(t, tc.doubt, strings.Contains(body, flat(mayBeApplied(1))), body)
+				require.Equal(t, !tc.doubt, strings.Contains(body, flat("No events applied.")), body)
 			}
 		})
 	}
