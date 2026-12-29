@@ -256,8 +256,8 @@ func TestRenderDiagramWithWrapsTallCards(t *testing.T) {
 	}
 }
 
-// renderLimit is how long one render may take: far more than it needs, as a
-// busy machine is late.
+// renderLimit is how long one render may take. It is far more than a render
+// needs, because rendering can take longer on a busy machine.
 func renderLimit() time.Duration {
 	if underRace {
 		return 50 * time.Second // the detector makes everything several times slower
