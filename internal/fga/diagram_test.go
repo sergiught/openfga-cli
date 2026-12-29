@@ -256,18 +256,27 @@ func TestRenderDiagramWithWrapsTallCards(t *testing.T) {
 	}
 }
 
+// renderLimit is how long one render may take: far more than it needs, as a
+// busy machine is late.
+func renderLimit() time.Duration {
+	if underRace {
+		return 50 * time.Second // the detector makes everything several times slower
+	}
+	return 5 * time.Second
+}
+
 // Guards against pathological blowups only; BenchmarkRenderDiagramWithLargeModel
 // is where real numbers live.
 func TestRenderDiagramWithLargeModelIsFast(t *testing.T) {
 	g := ParseModel(largeModel(t))
 	start := time.Now()
 	g.RenderDiagramWith(DiagramOptions{ViewportHeight: 40})
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > renderLimit() {
 		t.Errorf("compact render took %v", d)
 	}
 	start = time.Now()
 	g.RenderDiagram()
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > renderLimit() {
 		t.Errorf("expanded render took %v", d)
 	}
 }
@@ -278,7 +287,7 @@ func TestRenderDiagramWithStressModelIsFast(t *testing.T) {
 	g := ParseModel(stressModel(t))
 	start := time.Now()
 	g.RenderDiagramWith(DiagramOptions{ViewportHeight: 40})
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > renderLimit() {
 		t.Errorf("compact render took %v", d)
 	}
 }
