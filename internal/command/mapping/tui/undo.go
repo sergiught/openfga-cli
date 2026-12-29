@@ -19,9 +19,13 @@ type deletion struct {
 	kind, name string
 	at         Focus // the rule or iterator a tuple, filter or variable was in
 	index      int
+	test       int    // the test an expected tuple is of
 	edited     bool   // the item was changed in place, not removed
 	put        func() // puts a copy of the item back at index
 }
+
+// expectedTuple is the kind of an edited expected tuple.
+const expectedTuple = "expected tuple"
 
 // undoHint is the footer's offer while there is something to undo.
 const undoHint = "u undo"
@@ -87,11 +91,15 @@ func (c *varList) restored(d *deletion) (*uilist.List, string) {
 	return c.list, fmt.Sprintf("var-%d", d.index)
 }
 
-// holdsDeleted is whether d was deleted from what c shows. The iterator is not
-// a row of a list: it goes from the iterator's own screen.
+// holdsDeleted is whether d was deleted from, or changed in, what c shows. An
+// iterator and an expected tuple are not rows of a list: they have the
+// iterator's own screen and the test's.
 func holdsDeleted(c component, d *deletion) bool {
-	if h, ok := c.(*iterHub); ok {
+	switch h := c.(type) {
+	case *iterHub:
 		return d.kind == "iterator" && d.at == h.at
+	case *testEditor:
+		return d.kind == expectedTuple && d.test == h.idx
 	}
 	r, ok := c.(restorer)
 	if !ok {
@@ -118,7 +126,7 @@ func isForm(c component) bool {
 // undoable reports whether u undoes a delete now. A field or a filter keeps u
 // for itself, and nothing changes behind a dialog, an overlay or the "too
 // small" screen. Undo closes what is over the list, so it waits while that
-// holds a form: its values would be lost.
+// holds a form: its values would be lost, or bring back what was undone.
 func (w *workspace) undoable() bool {
 	if w.sess.undo == nil || w.sess.ReadOnly || w.overlay != nil || w.tooSmall() ||
 		w.typing() || w.stacks[w.active].Dialog() {

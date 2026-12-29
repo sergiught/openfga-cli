@@ -646,6 +646,9 @@ func (c *expectForm) commit() {
 		old, had := c.was.Context[e.Key]
 		t.Context[e.Key] = contextValue(old, had, e.Template)
 	}
+	if len(t.Context) == 0 && len(c.was.Context) == 0 {
+		t.Context = c.was.Context // {} and no context are the same line
+	}
 	tc := &c.s.Doc.Tests[c.idx]
 	if c.edit < 0 || c.edit >= len(tc.ExpectTuples) {
 		tc.ExpectTuples = append(tc.ExpectTuples, t)
@@ -657,7 +660,7 @@ func (c *expectForm) commit() {
 	}
 	tc.ExpectTuples[c.edit] = t
 	j, was := c.edit, c.was
-	d := &deletion{kind: "expected tuple", index: j, edited: true, put: func() { tc.ExpectTuples[j] = was }}
+	d := &deletion{kind: expectedTuple, test: c.idx, index: j, edited: true, put: func() { tc.ExpectTuples[j] = was }}
 	c.s.post(deletedMsg{d})
 	c.s.post(toastMsg{text: d.deletedToast()})
 }
