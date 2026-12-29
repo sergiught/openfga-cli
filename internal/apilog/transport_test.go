@@ -344,16 +344,23 @@ func (e earlyAnswer) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Meaningful under -race.
 func TestTransport_BodyStillBeingReadWhenTheAnswerIsIn(t *testing.T) {
-	base := earlyAnswer{read: make(chan struct{})}
-	rt := Transport(base, NewRecorder(4), "http://api.test", nil)
-	req, err := http.NewRequest(http.MethodPost, "http://api.test/stores", strings.NewReader(strings.Repeat("x", 4096)))
-	if err != nil {
-		t.Fatal(err)
+	for name, copies := range map[string]bool{"a body that can be copied": true, "a body that can be read once": false} {
+		t.Run(name, func(t *testing.T) {
+			base := earlyAnswer{read: make(chan struct{})}
+			rt := Transport(base, NewRecorder(4), "http://api.test", nil)
+			req, err := http.NewRequest(http.MethodPost, "http://api.test/stores", strings.NewReader(strings.Repeat("x", 4096)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !copies {
+				req.GetBody = nil
+			}
+			resp, err := rt.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			<-base.read
+		})
 	}
-	resp, err := rt.RoundTrip(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	<-base.read
 }

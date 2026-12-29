@@ -125,7 +125,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	// waiting, or never gets through, still shows what it asked.
 	var reqCapture *bodyCapture
 	if c := copyBody(req); c != nil {
-		e.ReqBody, e.ReqCut = c.body(), c.total > maxBodyBytes
+		e.ReqBody, e.ReqCut = c.body()
 	} else if req.Body != nil {
 		reqCapture = newBodyCapture()
 		req.Body = &capturingReadCloser{ReadCloser: req.Body, capture: reqCapture}
@@ -139,7 +139,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := rt.base.RoundTrip(req)
 	e.Elapsed = time.Since(start)
 	if reqCapture != nil {
-		e.ReqBody, e.ReqCut = reqCapture.body(), reqCapture.total > maxBodyBytes
+		e.ReqBody, e.ReqCut = reqCapture.body()
 	}
 
 	if err != nil {
@@ -167,7 +167,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 			ReadCloser: resp.Body,
 			capture:    capture,
 			finish: func() {
-				e.RespBody = capture.body()
+				e.RespBody, _ = capture.body()
 				rt.rec.Add(e)
 			},
 		}
@@ -216,14 +216,16 @@ func (c *bodyCapture) add(p []byte) {
 	}
 }
 
-func (c *bodyCapture) body() []byte {
+// body is what was read so far, and whether it was cut short.
+func (c *bodyCapture) body() (out []byte, cut bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := redactBody(append([]byte(nil), c.data...))
-	if c.total > maxBodyBytes {
+	out = redactBody(append([]byte(nil), c.data...))
+	cut = c.total > maxBodyBytes
+	if cut {
 		out = append(out, []byte(fmt.Sprintf("\n… [truncated, %d bytes total]", c.total))...)
 	}
-	return out
+	return out, cut
 }
 
 type capturingReadCloser struct {
