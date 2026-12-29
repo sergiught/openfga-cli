@@ -562,6 +562,7 @@ func TestLintLiteralWithoutType(t *testing.T) {
 		{tuples, "object", ":{{ x }}", `object ":{{ x }}" is not type:id`},
 		{tuples, "user", "anne", `user "anne" is not type:id`},
 		{tuples, "user", "user:", `user "user:" is not type:id`},
+		{tuples, "user", "{{ t }}:", `user "{{ t }}:" is not type:id`},
 		{tuples, "user", "group:eng#", `user "group:eng#" is not type:id#relation`},
 		{tuples, "user", "group:#member", `user "group:#member" is not type:id#relation`},
 		{[]string{filt}, "object", "nope", `the filter object "nope" needs a type: use "nope:" for every nope, or "nope:<id>"`},

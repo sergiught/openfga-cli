@@ -157,3 +157,31 @@ func TestAFailedStoreModelDoesNotReplaceTheFileInUse(t *testing.T) {
 	require.Equal(t, []string{applyStoreID}, loads)
 	require.Equal(t, path, h.w.model.path)
 }
+
+// While r resumes, a lost run names no command. It has to once another store is
+// chosen, since r goes then.
+func TestALostRunSaysHowToResumeWhenItsStoreIsLeft(t *testing.T) {
+	for _, lost := range []error{errTimedOut, errCut, errRefused} {
+		store := &fakeStore{}
+		h := teamWs(t, store, added(3))
+		stores := storeChoices(&fakeStore{}, nil, twoStores...)
+		h.w.opts.Stores, h.w.opts.UseStore = stores.Stores, stores.UseStore
+		h.w.opts.Apply.Writer = &failingWriter{store: store, at: 2, err: lost}
+		h.resize(130, 40)
+		h.planned()
+		h.confirmApply()
+		h.settleApply()
+		require.Equal(t, 2, h.w.apply.resumeAt)
+		require.Empty(t, h.w.apply.resumeHow, "r does it here")
+		how := h.w.resumeCommand(2)
+		require.Contains(t, how[0], "--from-event 2")
+		for _, key := range []string{"down", "up"} {
+			choose(h)
+			h.press(key, "enter")
+			h.run()
+			require.Len(t, h.w.apply.earlier, 1)
+			require.Equal(t, how, h.w.apply.earlier[0].how)
+			require.Contains(t, strings.ReplaceAll(h.applyBody(), `\`, ""), flat(strings.ReplaceAll(how[0], `\`, "")))
+		}
+	}
+}

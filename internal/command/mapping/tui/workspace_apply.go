@@ -169,6 +169,10 @@ func (w *workspace) useStore(c storeChoice) tea.Cmd {
 		if w.storeName != "" {
 			name = style.SanitizeTerminal(w.storeName + " (" + old.StoreID + ")")
 		}
+		// After a lost server only r was offered, which goes with the store.
+		if c := w.apply; c.resumeAt > 0 && len(c.resumeHow) == 0 {
+			c.resumeHow = w.resumeCommand(c.resumeAt)
+		}
 		w.apply.leaveStore(old.StoreID, name)
 	}
 	dropped := w.selectionChanged("the store changed")
@@ -672,15 +676,20 @@ func (w *workspace) applyReport(p *mapping.Plan, applied int, err error) (report
 	if w.apply.unsure == failed {
 		report = append(report, mayBeApplied(failed))
 	}
-	file := w.apply.eventsFile()
-	how = []string{a.Resume(w.path, file, failed)}
+	return sanitizedLines(report...), failed, w.resumeCommand(failed)
+}
+
+// resumeCommand is the CLI command that resumes from event, then what it needs.
+func (w *workspace) resumeCommand(event int) []string {
+	a, file := w.opts.Apply, w.apply.eventsFile()
+	how := []string{a.Resume(w.path, file, event)}
 	if strings.Contains(how[0], "--model-id "+ModelIDPlaceholder) {
 		how = append(how, "put the store's latest model ID for "+ModelIDPlaceholder+", which this lists:", a.ListModels)
 	}
 	if file == "" {
 		how = append(how, "put the selected events in a file first")
 	}
-	return sanitizedLines(report...), failed, sanitizedLines(how...)
+	return sanitizedLines(how...)
 }
 
 // storeLabel is the store as the success toast names it: its name, or its ID

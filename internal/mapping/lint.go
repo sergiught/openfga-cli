@@ -194,7 +194,8 @@ func lintShapes(i int, r Rule) []Problem {
 
 // objectShape is what is wrong with a tuple's object as written, or "". It is
 // CheckTuple for text that may still hold templates, and says nothing where a
-// template could make the text right.
+// template could make the text right. One before the colon can't fill in an empty
+// id: the server takes a single colon, so "{{ x }}:" never becomes "doc:1:".
 func objectShape(object string) string {
 	if object == "" {
 		return ""
