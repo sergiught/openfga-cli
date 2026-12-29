@@ -224,6 +224,8 @@ type workspace struct {
 	previewShut bool      // closed with × beside the list
 	previewUp   bool      // opened over the list of a narrow window
 	panelOff    int       // rows the panel is scrolled, when it is over full
+	panelRows   int       // rows of it in view
+	panelMax    int       // the furthest panelOff goes
 }
 
 // paneMsg carries a message produced by a pane's command back to that pane, so

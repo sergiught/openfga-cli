@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 func (w *workspace) previewShown() bool {
@@ -98,7 +99,8 @@ func (w *workspace) fillPanel(p *shell.Panel) {
 		head = "Preview"
 	}
 	p.Title, p.Body = head, sw+"\n"+strings.TrimRight(body, "\n")
-	w.panelOff = min(w.panelOff, w.sh.PanelMaxScroll(p))
+	w.panelRows, w.panelMax = w.sh.PanelRows(p), w.sh.PanelMaxScroll(p)
+	w.panelOff = min(w.panelOff, w.panelMax)
 	p.Scroll = w.panelOff
 }
 
@@ -128,9 +130,12 @@ func (w *workspace) pagePanel(k tea.KeyPressMsg) {
 
 // dragTo moves what the dragged scrollbar belongs to, to row y of it.
 func (w *workspace) dragTo(st *Stack, y int) {
-	if w.drag == "scrollbar:preview" {
+	switch w.drag {
+	case "scrollbar:preview":
 		w.preview.dragTo(y)
-		return
+	case "scrollbar:panel":
+		w.panelOff = widget.ScrollAt(y, w.panelRows, w.panelRows+w.panelMax)
+	default:
+		scrollBar(st.top(), w.drag, y)
 	}
-	scrollBar(st.top(), w.drag, y)
 }

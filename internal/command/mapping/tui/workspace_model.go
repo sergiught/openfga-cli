@@ -22,8 +22,9 @@ type modelState struct {
 	path   string // the file in use, "" otherwise
 	gen    int    // numbers the choices, so a late fetch is told from the current one
 	cancel context.CancelFunc
-	// fromStore is set on a model read from the store, and follows while it is
-	// read again from another one, chosen in Apply.
+	// fromStore is set on a model read from the store. follows is set when the
+	// store's model is wanted but not there: it is read again from another store,
+	// chosen in Apply, or could not be read.
 	fromStore, follows bool
 }
 
@@ -171,6 +172,8 @@ func (w *workspace) storeModelArrived(msg storeModelMsg) tea.Cmd {
 			return w.modelFailed(fmt.Sprintf("could not read the model of store %s: %s. Checking without a model",
 				w.storeLabel(), err))
 		}
+		// With no other model in use, the next store chosen may have one.
+		w.model.follows = w.sess.Index == nil
 		return w.modelFailed("could not read the store model: " + err.Error())
 	}
 	ix := mapping.IndexModel(msg.model)
@@ -201,7 +204,7 @@ func (w *workspace) storeChanged(a *ApplyTarget) tea.Cmd {
 	switch {
 	case w.model.fromStore:
 		dropped = w.modelChanged(nil, noModel, "")
-	case w.model.cancel == nil:
+	case w.model.cancel == nil && !w.model.follows:
 		return nil
 	}
 	read := w.useModel(modelChoice{kind: modelStore})

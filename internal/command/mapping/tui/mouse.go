@@ -87,6 +87,10 @@ func pressComponent(c component, h hit.Hit) (ClickResult, tea.Cmd) {
 // wheelComponent scrolls what c shows by rows. area is the region under the
 // pointer.
 func wheelComponent(c component, area string, rows int) {
+	if t, ok := c.(*testEditor); ok && area == eventArea {
+		t.evOff = max(t.evOff+rows, 0) // the draw clamps it to what there is
+		return
+	}
 	if s, ok := c.(scroller); ok && !strings.HasPrefix(area, "list:") && !strings.HasPrefix(area, "scrollbar:") {
 		s.scroll(rows)
 		return
@@ -310,7 +314,7 @@ func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 	case dialog != nil || w.typing():
 	case w.sh.InSidebar(m.X, m.Y):
 		w.focus = shell.FocusSidebar
-	case area.ID == "editor" || strings.HasPrefix(area.ID, "list:"):
+	case area.ID == "editor" || area.ID == eventArea || strings.HasPrefix(area.ID, "list:"):
 		w.focus = shell.FocusPanel
 	}
 	return nil
@@ -383,7 +387,7 @@ func (w *workspace) wheel(m tea.MouseWheelMsg) tea.Cmd {
 		}
 	case area.ID == "panel" || area.ID == "scrollbar:preview" || area.ID == "scrollbar:panel":
 		w.scrollPanel(rows)
-	case area.ID == "editor" || strings.HasPrefix(area.ID, "list:") || strings.HasPrefix(area.ID, "scrollbar:"):
+	case area.ID == "editor" || area.ID == eventArea || strings.HasPrefix(area.ID, "list:") || strings.HasPrefix(area.ID, "scrollbar:"):
 		if !w.paneHidden() {
 			wheelComponent(w.stacks[w.active].top(), area.ID, rows)
 		}

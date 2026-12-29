@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
@@ -310,8 +311,15 @@ func (c *testEditor) View(width, height int) string {
 		// Coloured whole, so that a cut string still reads as one.
 		lines = append(lines, ansi.Truncate(viz.JSON(l), width, "…"))
 	}
-	return out + "\n" + strings.Join(lines, "\n")
+	shown := strings.Join(lines, "\n")
+	if c.evPage > 0 {
+		shown = hit.Area(eventArea, lipgloss.NewStyle().Width(width).Render(shown))
+	}
+	return out + "\n" + shown
 }
+
+// eventArea is where the wheel scrolls the event and not the rows over it.
+const eventArea = "event"
 
 // eventFloor is the rows the event is owed under a long list: a blank line, the
 // heading and four of its own.

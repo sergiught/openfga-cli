@@ -626,6 +626,10 @@ func wrote(p *mapping.Plan, applied int, err error) bool {
 			return true
 		}
 	}
+	// The answer may be what was lost, and not the write.
+	if f, ok := serverFailure(err); ok && !f.unsent {
+		return true
+	}
 	// One that goes out in several requests may be partly written.
 	return !p.Events[applied].Atomic
 }
@@ -689,12 +693,13 @@ func (w *workspace) storeLabel() string {
 }
 
 // sanitizedLines is lines split at their newlines, each made safe to draw and
-// with the secrets in any address an error quotes hidden.
+// with the secrets in any address an error quotes hidden. They are hidden
+// before the split, since one can run over a newline.
 func sanitizedLines(lines ...string) []string {
 	var out []string
 	for _, l := range lines {
-		for _, part := range strings.Split(l, "\n") {
-			out = append(out, style.SanitizeTerminal(apilog.RedactText(part)))
+		for _, part := range strings.Split(apilog.RedactText(l), "\n") {
+			out = append(out, style.SanitizeTerminal(part))
 		}
 	}
 	return out
