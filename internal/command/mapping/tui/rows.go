@@ -6,9 +6,9 @@ import (
 	"unicode/utf8"
 
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // hangIndent is how far a wrapped row sits past the indent of the row it
@@ -43,7 +43,8 @@ func wrapLine(s string, w int) []string {
 		indent, hang, width = "", "", w
 	}
 
-	rows := strings.Split(ansi.Wrap(strings.TrimLeft(s, " "), width, ""), "\n")
+	// lipgloss, not ansi: it closes a colour at the break and opens it again.
+	rows := strings.Split(lipgloss.Wrap(strings.TrimLeft(s, " "), width, "./"), "\n")
 	for i := range rows {
 		if i == 0 {
 			rows[i] = indent + rows[i]
@@ -130,7 +131,7 @@ func safeCut(lead, word string, w int) (cut int, inQuote bool) {
 }
 
 // commandWords splits a shell command at the spaces between its words: not
-// those escaped with \ or inside '…' (shellQuote's quoting).
+// those escaped with \ or inside '…' (cli.ShellWord's quoting).
 func commandWords(s string) []string {
 	var words []string
 	start, closer, escaped := 0, rune(0), false
@@ -170,40 +171,25 @@ func wrapText(s string, w int) string {
 	return strings.Join(out, "\n")
 }
 
-// jsonKey matches a field at the head of a line: indent, the quoted name, then
-// the colon and whatever follows. The quotes are what make this safe where the
-// YAML pattern needs a trailing space to be — a value carrying a colon of its
-// own cannot reach the front of a line unquoted.
-var jsonKey = regexp.MustCompile(`^(\s*)("(?:[^"\\]|\\.)*")(:.*)$`)
-
 // jsonRows is the payload half of the preview: the event the rule is evaluated
-// against, wrapped to the pane and coloured, as the rows it occupies.
+// against, coloured as the playground colours JSON and wrapped to the pane, as
+// the rows it occupies.
 //
 // The rows come back whole rather than cut to a count, because the section
 // shows a scrolled window onto them and both the window's position and the
 // count on its header are measured in these rows.
 //
-// Only field names are picked out. The values are the reason to read this at
-// all — they are what a user checks a path against before writing it into a
-// template — so they keep the plain foreground rather than competing with a
-// second colour for it.
-//
-// Every line is sanitized before it is measured. The values are the user's
-// own payload, and encoding/json escapes only the C0 controls: C1 controls,
-// DEL and bidi overrides come through it raw.
+// Every line is sanitized before it is coloured. The values are the user's own
+// payload, and encoding/json escapes only the C0 controls: C1 controls, DEL and
+// bidi overrides come through it raw.
 func jsonRows(s string, w int) []string {
 	if s == "" {
 		return nil
 	}
 	var out []string
 	for _, line := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
-		for i, row := range wrapLine(style.SanitizeTerminal(line), w) {
-			if m := jsonKey.FindStringSubmatch(row); i == 0 && m != nil {
-				out = append(out, m[1]+style.Key.Render(m[2])+m[3])
-				continue
-			}
-			out = append(out, row)
-		}
+		// Colour first: a row cut out of a string no longer reads as one.
+		out = append(out, wrapLine(viz.JSON(style.SanitizeTerminal(line)), w)...)
 	}
 	return out
 }

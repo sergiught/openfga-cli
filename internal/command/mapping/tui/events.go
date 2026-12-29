@@ -8,12 +8,14 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // pasteID and fileID are the two non-catalog rows. They are prefixed so they
@@ -118,6 +120,8 @@ type eventPick struct {
 
 func newEventPick(s *Session, at Focus, fork bool) *eventPick {
 	l := uilist.New()
+	l.SetName("events")
+	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter events")
 	// Compact: the catalog plus the two escapes do not fit on one page at
 	// title+description height, which would hide the escapes below the fold.
@@ -133,9 +137,15 @@ func newEventPick(s *Session, at Focus, fork bool) *eventPick {
 		uilist.Item{TitleText: "Load from file", DescText: "read an event payload from disk", Filter: "load file", ID: fileID, Index: 1},
 	)
 	for i, e := range cat {
+		// The note says what the recipe writes, which only a new rule gets: a
+		// pick for a rule or a test there already takes the event alone.
+		title := e.Type
+		if fork {
+			title = fmt.Sprintf("%s · %s", e.Type, recipeNote(e.Recipe))
+		}
 		items = append(items, uilist.Item{
 			// The note rides on the title: compact never draws the description.
-			TitleText: fmt.Sprintf("%s · %s", e.Type, recipeNote(e.Recipe)),
+			TitleText: title,
 			DescText:  fmt.Sprintf("%s · %s", e.Group, e.Summary),
 			Filter:    e.Type + " " + e.Group + " " + e.Summary,
 			ID:        e.Type,
@@ -169,12 +179,13 @@ func (c *eventPick) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return cmd
+		return c.list.Update(k)
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	case "enter":
@@ -207,15 +218,21 @@ func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	return c.list.Update(k)
 }
 
+func (c *eventPick) isMenu() {}
+
+func (c *eventPick) shownList() *uilist.List { return c.list }
+
 func (c *eventPick) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return c.list.View()
 }
 
-func (c *eventPick) Keys() []string { return []string{"/ filter", "↵ select", "esc back", "? help"} }
+func (c *eventPick) Keys() []string {
+	return listKeys(c.list, []string{"/ filter", "↵ select", "esc back", "? help"})
+}
 
 func (c *eventPick) heading() (string, string) {
-	return "Pick an event", "Choose a sample payload to build the rule against."
+	return "Pick an event", "Choose a sample payload to build the rule against"
 }
 
 func (c *eventPick) help() (string, string) {
@@ -227,6 +244,13 @@ func (c *eventPick) help() (string, string) {
 
 func (c *eventPick) filtering() bool { return c.list.SettingFilter() }
 
+func (c *eventPick) filterView(w int) string { return c.list.FilterView(w) }
+
+const (
+	maxEventPaste    = 256 << 10
+	quietCursorAbove = 16 << 10
+)
+
 // eventPaste takes one event payload pasted as JSON.
 type eventPaste struct {
 	s    *Session
@@ -236,6 +260,7 @@ type eventPaste struct {
 func newEventPaste(s *Session) *eventPaste {
 	a := textarea.New()
 	a.Placeholder = `{"type": "...", "data": {"object": {}}}`
+	field.StyleArea(&a)
 	return &eventPaste{s: s, area: a}
 }
 
@@ -256,7 +281,7 @@ func (c *eventPaste) Update(msg tea.Msg) (component, tea.Cmd) {
 				c.s.post(doneMsg{})
 				return c, nil
 			}
-			c.s.post(openMsg{c: newConfirm(c.s, "Discard paste", "Discard the pasted text?", "discard")})
+			c.s.post(openMsg{c: newConfirm(c.s, discardPaste, discardPasteDetail, "discard")})
 			return c, nil
 		case "ctrl+d":
 			// enter inserts a newline in a textarea, so accepting needs its own key.
@@ -270,24 +295,58 @@ func (c *eventPaste) Update(msg tea.Msg) (component, tea.Cmd) {
 			return c, nil
 		}
 	}
+	if p, ok := msg.(tea.PasteMsg); ok && len(p.Content) > maxEventPaste {
+		c.s.post(toastMsg{text: "paste is larger than 256 KB; load it from a file instead", err: true})
+		return c, nil
+	}
 	var cmd tea.Cmd
 	c.area, cmd = c.area.Update(msg)
+	c.setBlink()
 	return c, cmd
 }
+
+// setBlink holds the cursor still while the value is over 16 KiB: every blink
+// repaints the whole area.
+func (c *eventPaste) setBlink() {
+	blink := len(c.area.Value()) <= quietCursorAbove
+	st := c.area.Styles()
+	if st.Cursor.Blink != blink {
+		st.Cursor.Blink = blink
+		c.area.SetStyles(st)
+	}
+}
+
+func (c *eventPaste) typed() bool { return strings.TrimSpace(c.area.Value()) != "" }
 
 func (c *eventPaste) View(width, height int) string {
 	c.area.SetWidth(width)
 	c.area.SetHeight(height)
-	return c.area.View()
+	return markArea(c.area)
 }
+
+func (c *eventPaste) press(h hit.Hit) { pressArea(&c.area, h) }
 
 func (c *eventPaste) Keys() []string { return []string{"ctrl+d accept", "esc cancel"} }
 
 func (c *eventPaste) heading() (string, string) {
-	return "Paste an event", "Paste one event payload as JSON."
+	return "Paste an event", "Paste one event payload as JSON"
 }
 
 func (c *eventPaste) typing() bool { return true }
+
+// markArea is a paste box as a region, once it has text to put a caret in.
+func markArea(a textarea.Model) string {
+	if a.Value() == "" {
+		return a.View()
+	}
+	return hit.Mark("field:paste:0", a.View())
+}
+
+// pressArea puts a paste box's caret on the pressed cell.
+func pressArea(a *textarea.Model, h hit.Hit) {
+	gutter := lipgloss.Width(a.View()) - a.Width()
+	field.CaretToCell(a, a.ScrollYOffset(), a.ScrollYOffset()+h.Y, h.X-gutter)
+}
 
 // eventFile reads a sample event from a JSON file.
 type eventFile struct {
@@ -296,7 +355,14 @@ type eventFile struct {
 }
 
 func newEventFile(s *Session) *eventFile {
-	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json"))}
+	c := &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json").WithSubmitCheck(func(v string) error {
+		if strings.TrimSpace(v) == "" {
+			return errors.New("type the path of an event file")
+		}
+		return nil
+	}))}
+	c.form.SetName("f")
+	return c
 }
 
 func (c *eventFile) Init() tea.Cmd { return c.form.Init() }
@@ -310,8 +376,8 @@ func (c *eventFile) Update(msg tea.Msg) (component, tea.Cmd) {
 		case "enter":
 			path := strings.TrimSpace(c.form.Values()[0])
 			if path == "" {
-				c.s.post(toastMsg{text: "type the path of an event file", err: true})
-				return c, nil
+				// The form's own validation puts the message in the field's note row.
+				return c, c.form.Update(msg)
 			}
 			raw, err := readEventFile(path)
 			if err != nil {
@@ -330,6 +396,8 @@ func (c *eventFile) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, c.form.Update(msg)
 }
 
+func (c *eventFile) shownForm() *field.Form { return c.form }
+
 func (c *eventFile) View(width, height int) string {
 	c.form.SetWidth(width)
 	return c.form.View()
@@ -338,7 +406,7 @@ func (c *eventFile) View(width, height int) string {
 func (c *eventFile) Keys() []string { return []string{"↵ load", "esc back"} }
 
 func (c *eventFile) heading() (string, string) {
-	return "Load an event", "Read a sample event from a JSON file."
+	return "Load an event", "Read a sample event from a JSON file"
 }
 
 func (c *eventFile) typing() bool { return true }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -15,8 +16,10 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // Options configures `ofga mappings`.
@@ -34,14 +37,26 @@ type Options struct {
 	// LoadStoreModel reads the store's model: --model-id or the profile's
 	// model when set, else the latest. Nil when Store is "".
 	LoadStoreModel func(ctx context.Context) (*openfga.AuthorizationModel, error)
-	// Version is shown in the sidebar's brand line.
-	Version string
+	// Stores lists the stores the profile can read, and UseStore is Apply with
+	// another of them, or why it can't be used. Both are nil where no store
+	// can be chosen.
+	Stores   func(context.Context) ([]Store, error)
+	UseStore func(id string) (*ApplyTarget, string)
+	// ModelByFlag is whether --model-id names the store model to check against.
+	ModelByFlag bool
+	// Version and Server are the CLI's version and its embedded OpenFGA
+	// server's, shown at the bottom of the sidebar and in the help.
+	Version, Server string
 	// Apply is the store the Apply pane writes to; nil when no store is set,
 	// or when one is set but cannot be used.
 	Apply *ApplyTarget
 	// ApplyErr is why the store that is set cannot be used, such as a
 	// malformed store ID; "" when Apply is set or no store is.
 	ApplyErr string
+	// Sidebar is the saved sidebar setting, "open", "closed" or "" for by
+	// width; SaveSidebar saves a new one. Nil saves nothing.
+	Sidebar     string
+	SaveSidebar func(mode string) error
 }
 
 // ApplyTarget is the active profile's store.
@@ -52,6 +67,12 @@ type ApplyTarget struct {
 	Name   func(ctx context.Context) string
 	Reader mapping.TupleReader
 	Writer mapping.TupleWriter
+	// NewRun, when set, is the Writer of one run: Resume then speaks of the
+	// run started last.
+	NewRun func() mapping.TupleWriter
+	// LoadModel reads this store's model, for Options.LoadStoreModel once the
+	// store is the one chosen.
+	LoadModel func(ctx context.Context) (*openfga.AuthorizationModel, error)
 	// Hints explains an apply failure the way the CLI does (clierr.Friendly,
 	// the condition-conflict hint). It may return nothing.
 	Hints func(err error) []string
@@ -60,6 +81,9 @@ type ApplyTarget struct {
 	// command then says "EVENTS_FILE". path is the workspace's file, which
 	// Options.Path does not know when the start screen opened it.
 	Resume func(path, eventsPath string, from int) string
+	// ListModels is the CLI command that lists this store's models, for where
+	// Resume has ModelIDPlaceholder.
+	ListModels string
 }
 
 // opened is a file the start screen resolved: loaded, fresh, or broken.
@@ -120,6 +144,8 @@ type workspace struct {
 	ctx  context.Context
 	opts Options
 	path string
+	// wd and home shorten path on the top bar.
+	wd, home string
 
 	// file is what was loaded or last saved; nil while the file does not exist
 	// yet (fresh) or did not load (loadErr).
@@ -144,6 +170,7 @@ type workspace struct {
 	// apply is the root of stacks[paneApply]. It outlives a rebuild: the events
 	// pasted and loaded are the session's, not the file's.
 	apply      *applyView
+	storesGen  int    // numbers the lists of stores asked for
 	storeName  string // the Apply store's name, once looked up
 	storeAsked bool   // the name lookup has started
 
@@ -182,8 +209,26 @@ type workspace struct {
 	toasts toast.Model
 	spin   spinner.Model
 	busy   int // background jobs in flight; the spinner shows while > 0
-	width  int
-	height int
+
+	// The mouse, and the sidebar it can open and close.
+	guard   hit.Repeat
+	drag    string      // the scrollbar held, "" for none
+	hover   string      // the region under the pointer
+	kept    bool        // a press outside the dialog was held back over typed text
+	sidebar string      // the saved setting, see Options.Sidebar
+	under   shell.Focus // the focus before the sidebar opened over it
+	over    bool        // the sidebar is open over a narrow screen's content
+	width   int
+	height  int
+
+	pal         *palette  // open, nil when not
+	asking      component // the dialog button belongs to
+	button      int       // its button with the focus
+	previewShut bool      // closed with × beside the list
+	previewUp   bool      // opened over the list of a narrow window
+	panelOff    int       // rows the panel is scrolled, when it is over full
+	panelRows   int       // rows of it in view
+	panelMax    int       // the furthest panelOff goes
 }
 
 // paneMsg carries a message produced by a pane's command back to that pane, so
@@ -206,13 +251,17 @@ type debounceMsg struct{ gen int }
 func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 	w := &workspace{
 		ctx: ctx, opts: opts, path: o.path, file: o.file, auth0: o.auth0,
-		now:    time.Now,
-		focus:  shell.FocusPanel,
-		sh:     shell.New(),
-		toasts: toast.New(),
-		spin: spinner.New(spinner.WithSpinner(spinner.Dot),
+		now:     time.Now,
+		sidebar: opts.Sidebar,
+		focus:   shell.FocusPanel,
+		sh:      shell.New(),
+		toasts:  toast.New(),
+		spin: spinner.New(spinner.WithSpinner(icons.Spinner()),
 			spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary))),
 	}
+	// For the top bar's short path. Either one unknown leaves the path as it is.
+	w.wd, _ = os.Getwd()
+	w.home, _ = os.UserHomeDir()
 	switch {
 	case o.file != nil:
 		w.doc = *o.file.Doc
@@ -226,6 +275,7 @@ func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 	w.model.label = noModel
 	w.sess = NewSession(ctx, &w.doc, nil)
 	w.sess.ReadOnly = o.file != nil && !o.file.Editable
+	w.sess.Quiet = w.fresh && !o.auth0 && len(w.doc.Rules) == 1 && reflect.DeepEqual(w.doc.Rules[0], mapping.Rule{})
 	w.build()
 	if o.loadErr != nil {
 		w.enterLoadError(o.loadErr)
@@ -244,7 +294,7 @@ func (w *workspace) build() {
 	w.stacks[paneTests] = OpenTests(w.sess, Focus{})
 	if w.apply == nil {
 		w.apply = newApplyView(w.sess, filepath.Dir(w.path))
-		w.apply.setHeader(w.applyHeader())
+		w.headApply()
 	}
 	w.stacks[paneApply] = newStack(w.sess, w.apply)
 	w.preview = NewPreview(w.sess, style.SanitizeTerminal(w.path))
@@ -256,7 +306,7 @@ func (w *workspace) Init() tea.Cmd {
 		w.modelDue = true
 		return w.initStacks()
 	}
-	return tea.Batch(w.initStacks(), w.openModelDialog(), w.startTestsRun())
+	return tea.Batch(w.initStacks(), w.chooseModel(), w.startTestsRun())
 }
 
 func (w *workspace) initStacks() tea.Cmd {
@@ -278,9 +328,24 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		w.width, w.height = msg.Width, msg.Height
 		w.sh.SetSize(msg.Width, msg.Height)
+		w.toasts.SetWidth(msg.Width)
+		if msg.Width >= shell.OpenFrom && w.over {
+			w.closeOver()
+		}
+		w.showSidebar()
 		return nil
 	case tea.KeyPressMsg:
 		return w.key(msg)
+	case tea.MouseClickMsg:
+		return w.press(msg)
+	case tea.MouseWheelMsg:
+		return w.wheel(msg)
+	case tea.MouseMotionMsg:
+		w.motion(msg)
+		return nil
+	case tea.MouseReleaseMsg:
+		w.drag = ""
+		return nil
 	case paneMsg:
 		if msg.epoch != w.epochOf(msg.p) {
 			// Meant for a stack that was rebuilt or an overlay that was
@@ -294,6 +359,8 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 		return w.storeModelArrived(msg)
 	case storeNameMsg:
 		return w.storeNamed(msg)
+	case storesMsg:
+		return w.storesArrived(msg)
 	case planProgressMsg:
 		return w.planProgress(msg)
 	case planDoneMsg:
@@ -319,7 +386,10 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		// A paste is typing: it goes where the keys go, and nowhere from the
 		// sidebar, or from behind the help.
-		if w.help || w.overlay == nil && w.focus != shell.FocusPanel {
+		switch _, st := w.dialog(); {
+		case w.pal != nil:
+			return w.pal.update(msg)
+		case w.help || st == nil && (w.focus != shell.FocusPanel || w.covered()):
 			return nil
 		}
 	}
@@ -343,6 +413,11 @@ func (w *workspace) route(p pane, msg tea.Msg) tea.Cmd {
 		return nil // the overlay it was for has closed
 	}
 	cmd, out := st.Update(msg)
+	return w.finish(p, cmd, out)
+}
+
+// finish acts on what p's stack settled and returned.
+func (w *workspace) finish(p pane, cmd tea.Cmd, out Outcome) tea.Cmd {
 	// Tagged first: settling may replace the overlay, and cmd belongs to the
 	// one that issued it.
 	issued := w.tag(p, cmd)
@@ -356,9 +431,16 @@ func (w *workspace) route(p pane, msg tea.Msg) tea.Cmd {
 func (w *workspace) settle(p pane, out Outcome) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, t := range out.Toasts {
+		if d := w.sess.undo; d != nil && t.Text == d.deletedToast() {
+			cmds = append(cmds, w.toasts.PushKeyed(undoKey, toast.Success, t.Text))
+			continue
+		}
 		cmds = append(cmds, w.toast(t.Text, t.Err))
 	}
 	if out.Changed {
+		if w.sess.undo == nil {
+			w.toasts.Drop(undoKey)
+		}
 		cmds = append(cmds, w.changed())
 	}
 	for _, r := range out.Requests {
@@ -396,7 +478,11 @@ func (w *workspace) rootClosed(p pane, result any) tea.Cmd {
 		}
 		// The pane is on screen again, and the overlay may have changed what it
 		// shows: a reload, a save, a model.
-		return tea.Batch(cmd, w.switchTo(w.active))
+		// A dialog over the preview leaves it where it was.
+		up := w.previewUp
+		back := w.switchTo(w.active)
+		w.previewUp = up
+		return tea.Batch(cmd, back)
 	}
 	switch r := result.(type) {
 	case RulesRequest:
@@ -434,8 +520,8 @@ func (w *workspace) jump(j Jump) tea.Cmd {
 	if w.loadErr != nil {
 		return nil // the findings are the file's, and nothing is loaded to show
 	}
-	if title, question, yes := heldInput(w.stacks[paneRules]); title != "" {
-		return w.openOverlay(newStack(w.sess, newConfirm(w.sess, title, question, yes)), func(result any) tea.Cmd {
+	if title, detail, yes := heldInput(w.stacks[paneRules]); title != "" {
+		return w.openOverlay(newStack(w.sess, newConfirm(w.sess, title, detail, yes)), func(result any) tea.Cmd {
 			if result != true {
 				return nil
 			}
@@ -446,21 +532,35 @@ func (w *workspace) jump(j Jump) tea.Cmd {
 }
 
 // heldInput is the question to ask before dropping stacks that hold input no
-// save keeps: a rule being added, or text in a paste box. An empty title is
-// nothing to ask about.
-func heldInput(stacks ...*Stack) (title, question, yes string) {
+// save keeps: a rule being added, text in a paste box, or an expected tuple
+// half typed. An empty title is nothing to ask about.
+func heldInput(stacks ...*Stack) (title, detail, yes string) {
 	for _, st := range stacks {
 		if st != nil && st.holdsNewRule() {
-			return "Leave new rule", "Drop the rule you were adding?", "drop"
+			return "Drop the new rule?", "The rule you were adding is not finished yet.", "drop"
 		}
 	}
 	for _, st := range stacks {
 		if st != nil && st.holdsPaste() {
-			return "Discard paste", "Discard the pasted text?", "discard"
+			return discardPaste, discardPasteDetail, "discard"
+		}
+	}
+	for _, st := range stacks {
+		if st == nil {
+			continue
+		}
+		for _, c := range st.items {
+			if f, ok := c.(*expectForm); ok && f.typed() {
+				title, detail = f.discardQuestion()
+				return title, detail, "discard"
+			}
 		}
 	}
 	return "", "", ""
 }
+
+// The question before pasted text is dropped.
+const discardPaste, discardPasteDetail = "Discard the pasted text?", "Nothing has read it yet."
 
 // goTo is jump past its questions.
 func (w *workspace) goTo(j Jump) tea.Cmd {
@@ -478,7 +578,14 @@ func (w *workspace) goTo(j Jump) tea.Cmd {
 	var next component
 	switch j.Section {
 	case "trigger":
-		next = newTriggerForm(w.sess, at)
+		form := newTriggerForm(w.sess, at)
+		switch j.Field {
+		case "name":
+			form.form.FocusIndex(0)
+		case "when":
+			form.form.FocusIndex(1)
+		}
+		next = form
 	case "action":
 		next = newActionPick(w.sess, at)
 	case "variables":
@@ -507,6 +614,11 @@ func (w *workspace) show(p pane) tea.Cmd {
 // switchTo is show without taking focus from the sidebar.
 func (w *workspace) switchTo(p pane) tea.Cmd {
 	w.active = p
+	w.previewUp = false
+	if p == paneCheck && w.sess.Quiet {
+		w.sess.Quiet = false
+		w.runCheck()
+	}
 	var shown tea.Cmd
 	if p == paneApply {
 		shown = w.applyShown()
@@ -522,14 +634,63 @@ func (w *workspace) switchTo(p pane) tea.Cmd {
 // any overlay already open, whose onClose never runs.
 func (w *workspace) openOverlay(st *Stack, onClose func(result any) tea.Cmd) tea.Cmd {
 	w.overlay, w.onOverlay = st, onClose
+	w.kept = false
+	w.setHover("")
 	w.overlayEpoch++
 	return w.tag(overlayPane, st.Init())
 }
 
-func (w *workspace) closeOverlay() { w.overlay, w.onOverlay = nil, nil }
+func (w *workspace) closeOverlay() { w.overlay, w.onOverlay, w.kept = nil, nil, false }
+
+// showSidebar tells the shell how the sidebar stands.
+func (w *workspace) showSidebar() {
+	mode := shell.SidebarAuto
+	switch {
+	case w.over:
+		mode = shell.SidebarOver
+	case w.sidebar == "closed":
+		mode = shell.SidebarClosed
+	}
+	w.sh.SetSidebarMode(mode)
+}
+
+// closeOver puts away the sidebar lying over the content with no section
+// chosen: the keys go back to where they were.
+func (w *workspace) closeOver() {
+	w.over, w.focus = false, w.under
+	w.showSidebar()
+}
+
+// toggleSidebar is ctrl+b, » and «. With room for both it switches between the
+// sidebar and the rail and saves that; on a narrower screen it opens the
+// sidebar over the content, for one choice.
+func (w *workspace) toggleSidebar() tea.Cmd {
+	if w.width < shell.OpenFrom {
+		if w.over {
+			w.closeOver()
+			return nil
+		}
+		w.over, w.under, w.focus = true, w.focus, shell.FocusSidebar
+		w.showSidebar()
+		return nil
+	}
+	defer w.showSidebar()
+	if w.sidebar == "closed" {
+		w.sidebar = "open"
+	} else {
+		w.sidebar = "closed"
+	}
+	if w.opts.SaveSidebar != nil {
+		if err := w.opts.SaveSidebar(w.sidebar); err != nil {
+			return w.toast("could not save the sidebar setting: "+err.Error(), true)
+		}
+	}
+	return nil
+}
 
 // changed is what every edit leads to: dirty, preview refresh, debounce.
 func (w *workspace) changed() tea.Cmd {
+	w.sess.Quiet = false
 	w.dirty = true
 	w.preview.Refresh(w.focusRule())
 	w.gen++
@@ -608,6 +769,11 @@ func (w *workspace) toast(text string, err bool) tea.Cmd {
 	return w.toasts.Push(level, style.SanitizeTerminal(text))
 }
 
+// done says that something the reader asked for has happened.
+func (w *workspace) done(text string) tea.Cmd {
+	return w.toasts.Push(toast.Success, style.SanitizeTerminal(text))
+}
+
 // rebuild recreates every pane stack and the preview from w.doc, for a
 // reload or a model change that invalidates what they hold.
 func (w *workspace) rebuild() tea.Cmd {
@@ -654,16 +820,30 @@ func (w *workspace) checkRendered(r rendered) {
 	switch {
 	case w.loadErr != nil:
 		w.findings = w.loadErr
+	case w.sess.Quiet:
+		w.findings = nil
 	case r.err != nil:
 		w.findings = []mapping.Finding{{Rule: -1, Message: r.err.Error()}}
 	default:
 		w.findings = mapping.Check(r.file, w.sess.Index)
 	}
+	w.sess.Findings = w.findings
+	for _, c := range w.stacks[paneRules].items {
+		switch c := c.(type) {
+		case *rulesHub:
+			c.sync()
+		case *ruleSpoke:
+			c.sync()
+		}
+	}
 	var missing []string
+	var uses []mapping.RelationUse
+	var unknown int
 	if w.loadErr == nil && w.sess.Index != nil {
 		missing = mapping.MissingTypes(&w.doc, w.sess.Index)
+		uses, unknown = mapping.RelationUses(&w.doc, w.sess.Index)
 	}
-	w.check.set(w.findings, w.modelName(), w.model.path, missing)
+	w.check.set(w.findings, w.modelName(), w.model.path, missing, uses, unknown)
 }
 
 // epochOf is the current generation of pane p's stack, or of the overlay.

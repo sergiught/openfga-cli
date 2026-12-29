@@ -8,13 +8,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // TestResults is how the tests a save writes fare against the document as it
@@ -75,7 +74,7 @@ func (r TestResults) mark(name string) string {
 }
 
 // notRun is the heading of a test screen whose mapping does not compile.
-const notRun = "The mapping must compile before tests run."
+const notRun = "The mapping must compile before tests run"
 
 // maxVerdictLines is how many reasons a verdict lists before it says how many
 // more there are.
@@ -90,13 +89,13 @@ func (r TestResults) verdict(name string) string {
 	o, ok := r.Outcomes[name]
 	switch {
 	case !ok:
-		return "Not run."
+		return "Not run"
 	case o.Passed:
-		return "Passes."
+		return "Passes"
 	}
 	reasons := failReasons(o)
 	for i, line := range reasons {
-		reasons[i] = style.SanitizeTerminal(line)
+		reasons[i] = paintReason(style.SanitizeTerminal(line), o)
 	}
 	reasons[0] = "Fails: " + reasons[0]
 	// An uncapped verdict squeezes the editor's rows out of the pane.
@@ -127,6 +126,24 @@ func FailReason(o mapping.TestOutcome) string {
 		return "not covered by a filter: " + mapping.TupleText(o.Uncovered[0], nil)
 	}
 	return "fails"
+}
+
+// paintReason colours the tuple a sanitized reason line names, if it is one of
+// o's. The rest of the line is greyed again, as each painted part ends in a
+// reset. The longest tuple wins: doc:1 is also inside doc:12.
+func paintReason(line string, o mapping.TestOutcome) string {
+	var named language.Tuple
+	best := 0
+	for _, t := range slices.Concat(o.Missing, o.Unexpected, o.Uncovered) {
+		s := style.SanitizeTerminal(t.User + " " + t.Relation + " " + t.Object)
+		if len(s) > best && strings.Contains(line, s) {
+			named, best = t, len(s)
+		}
+	}
+	if best == 0 {
+		return line
+	}
+	return paintTuple(line, named, style.Muted)
 }
 
 // failReasons is every reason a test failed, the way the CLI prints them:
@@ -208,6 +225,8 @@ func OpenTests(s *Session, at Focus) *Stack { return newStack(s, newTestList(s, 
 
 func newTestList(s *Session, at Focus) *testList {
 	c := &testList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
+	c.list.SetName("tests")
 	c.sync()
 	return c
 }
@@ -222,15 +241,24 @@ func (c *testList) sync() {
 		// Names, events and reasons all come from the user's own payloads.
 		title := style.SanitizeTerminal(Glyph(c.res.mark(tc.Name), tc.Name+c.took(tc.Name)))
 		desc := style.SanitizeTerminal(c.describe(i, tc))
+		shown := desc
+		if o, ok := c.res.Outcomes[tc.Name]; ok && c.own(i) && !o.Passed {
+			shown = paintReason(desc, o)
+		}
 		items = append(items, uilist.Item{
+			Cells: []string{paintMark(c.res.mark(tc.Name)), style.SanitizeTerminal(tc.Name), shown,
+				strings.Trim(c.took(tc.Name), " ()")},
 			TitleText: title,
-			DescText:  desc,
+			DescText:  shown,
 			Filter:    title + " " + desc,
 			ID:        testID(i, c.own(i)),
 			Index:     i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{
+		{Tint: style.Green}, {Title: "Test"}, {Title: "Expects", Weight: 1, Tint: style.Muted},
+		{Title: "Took", Drop: 1, Tint: style.Faintc},
+	}, items, 36)
 }
 
 func testID(i int, own bool) string {
@@ -312,9 +340,7 @@ func (c *testList) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *testList) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2: enter and d act on the rows the user sees
-		return cmd
+		return c.list.Update(k)
 	}
 	switch k.String() {
 	case "a":
@@ -344,6 +370,9 @@ func (c *testList) key(k tea.KeyPressMsg) tea.Cmd {
 			c.jumpToRule(it.Index)
 		}
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 	default:
 		return c.list.Update(k)
@@ -399,12 +428,19 @@ func (c *testList) remove(i int) {
 		"this test follows %s's sample, and goes when that sample does", c.ruleName(c.saved[i].Name)))})
 }
 
+func (c *testList) count() string { return rowCount(c.list) }
+
+func (c *testList) shownList() *uilist.List { return c.list }
+
 func (c *testList) View(width, height int) string {
-	c.list.SetSize(width, height)
-	return listOrEmpty(c.list, c.s.ReadOnly, "No tests yet.", "a", "add one")
+	sizeTable(c.list, width, height)
+	return listOrEmpty(c.list, width, height, c.s.ReadOnly, "No tests yet.",
+		"A test is one event and the tuples it must produce.", "a", "add one")
 }
 
-func (c *testList) Keys() []string {
+func (c *testList) Keys() []string { return listKeys(c.list, c.baseKeys()) }
+
+func (c *testList) baseKeys() []string {
 	if c.s.ReadOnly {
 		if len(c.saved) == 0 {
 			return []string{"esc back", "? help"}
@@ -414,7 +450,7 @@ func (c *testList) Keys() []string {
 	if len(c.saved) == 0 {
 		return []string{"a add", "esc back", "? help"}
 	}
-	return append(append([]string{"a add", "↵ open", "d delete"}, c.runKeys()...), "/ filter", "esc back", "? help")
+	return append(append([]string{"↵ open", "a add", "d delete"}, c.runKeys()...), "/ filter", "esc back", "? help")
 }
 
 // runKeys are the keys that act on the rows without editing them.
@@ -426,7 +462,7 @@ func (c *testList) heading() (string, string) {
 	title, sub := c.headingText()
 	if names := c.unsampled(); len(names) > 0 {
 		sub += "\n\nNo sample yet: " + style.SanitizeTerminal(strings.Join(names, ", ")) +
-			". Open the rule's trigger and press ctrl+e to pick one."
+			" · press ctrl+e in the rule's trigger to pick one"
 	}
 	return title, sub
 }
@@ -452,11 +488,11 @@ func (c *testList) headingText() (string, string) {
 	case !c.res.Compiled && slices.ContainsFunc(c.s.Doc.Rules, hasSample):
 		// A sample makes its test only once it evaluates, so the generated
 		// tests are gone from the list; say they are coming back.
-		return "Tests", notRun + " Generated tests return once it compiles."
+		return "Tests", "The mapping must compile before tests run or generated tests return"
 	case !c.res.Compiled:
 		return "Tests", notRun
 	case len(c.saved) == 0:
-		return "Tests", "Each test runs one event through the whole mapping."
+		return "Tests", "Each test runs one event through the whole mapping"
 	}
 	passed := 0
 	for _, o := range c.res.Outcomes {
@@ -464,7 +500,24 @@ func (c *testList) headingText() (string, string) {
 			passed++
 		}
 	}
-	return "Tests", fmt.Sprintf("%d of %d pass against the mapping as it is now.", passed, len(c.saved))
+	if passed == len(c.saved) {
+		return "Tests", "all pass against the mapping as it is now"
+	}
+	return "Tests", fmt.Sprintf("%d of %d pass against the mapping as it is now", passed, len(c.saved))
+}
+
+// brief is the sum of the runs in a few words.
+func (c *testList) brief() string {
+	if !c.res.Compiled || len(c.saved) == 0 {
+		return ""
+	}
+	passed := 0
+	for _, o := range c.res.Outcomes {
+		if o.Passed {
+			passed++
+		}
+	}
+	return fmt.Sprintf("%d of %d pass", passed, len(c.saved))
 }
 
 // hasSample reports whether r has a sample to generate a test from.
@@ -483,47 +536,16 @@ func (c *testList) help() (string, string) {
 func (c *testList) focus() Focus    { return c.at }
 func (c *testList) filtering() bool { return c.list.SettingFilter() }
 
-// confirmTestDelete asks before one of the user's own tests is deleted. There
-// is no undo.
-type confirmTestDelete struct {
-	s    *Session
-	test int
-}
+func (c *testList) filterView(w int) string { return c.list.FilterView(w) }
 
-func newConfirmTestDelete(s *Session, i int) *confirmTestDelete {
-	return &confirmTestDelete{s: s, test: i}
-}
+func (c *testList) filterApplied() bool { return c.list.FilterApplied() }
 
-func (c *confirmTestDelete) Update(msg tea.Msg) (component, tea.Cmd) {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return c, nil
-	}
-	switch k.String() {
-	case "y":
-		if c.test >= 0 && c.test < len(c.s.Doc.Tests) {
-			c.s.Doc.Tests = slices.Delete(c.s.Doc.Tests, c.test, c.test+1)
-			c.s.post(docChangedMsg{})
-		}
-		c.s.post(doneMsg{})
-	case "n", "esc", "enter":
-		// enter cancels, for the reason confirmDelete gives. Only y deletes.
-		c.s.post(doneMsg{})
-	}
-	return c, nil
-}
-
-func (c *confirmTestDelete) View(width, height int) string {
+// newConfirmTestDelete asks before one of the user's own tests is deleted.
+func newConfirmTestDelete(s *Session, i int) *confirmDelete {
 	name := ""
-	if c.test >= 0 && c.test < len(c.s.Doc.Tests) {
-		name = c.s.Doc.Tests[c.test].Name
+	if i >= 0 && i < len(s.Doc.Tests) {
+		name = s.Doc.Tests[i].Name
 	}
-	return windowAround(strings.Split(lipgloss.NewStyle().Width(width).Render(
-		style.SanitizeTerminal(fmt.Sprintf("Delete test %q?", name))), "\n"), 0, height)
+	return &confirmDelete{s: s, kind: "test", name: name, index: i, subject: name,
+		drop: func() func() { return dropAt(&s.Doc.Tests, i) }}
 }
-
-func (c *confirmTestDelete) Keys() []string { return []string{"y delete", "n / esc / enter cancel"} }
-
-func (c *confirmTestDelete) heading() (string, string) { return "Delete test", "" }
-
-func (c *confirmTestDelete) isDialog() {}

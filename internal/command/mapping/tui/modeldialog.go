@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
 
 type modelKind int
@@ -40,6 +40,7 @@ type modelDialog struct {
 	dir    string
 	beside string // the model file found beside the mapping, or ""
 	picks  *picker.Picker
+	shown  pickerView
 }
 
 // besideModels are the names looked for next to the mapping, in order.
@@ -65,7 +66,7 @@ func newModelDialog(s *Session, dir, store string) *modelDialog {
 	}
 	if c.beside != "" {
 		add(picker.Item{Title: style.SanitizeTerminal(filepath.Base(c.beside)),
-			Desc: "The model file beside the mapping", Value: rowBeside}, true)
+			Desc: "beside the mapping", Value: rowBeside}, true)
 	}
 	if store != "" {
 		add(picker.Item{Title: style.SanitizeTerminal(fmt.Sprintf("The store model (%s)", store)),
@@ -75,6 +76,8 @@ func newModelDialog(s *Session, dir, store string) *modelDialog {
 	add(picker.Item{Title: "No model — check the mapping alone", Value: rowNoModel}, cursor < 0)
 
 	c.picks = picker.New(items)
+	c.picks.Columns = true
+	c.picks.SetName("pick")
 	c.picks.SetCursor(cursor)
 	return c
 }
@@ -92,15 +95,14 @@ func (c *modelDialog) Update(msg tea.Msg) (component, tea.Cmd) {
 	if !ok {
 		return c, nil
 	}
+	if c.picks.Key(k.String()) {
+		return c, nil
+	}
 	switch k.String() {
 	case "esc":
 		// Always nothing: the workspace reads that as keeping the model in use,
 		// so esc can never discard one.
 		c.s.post(doneMsg{})
-	case "up", "k":
-		c.picks.Move(-1)
-	case "down", "j":
-		c.picks.Move(1)
 	case "enter":
 		switch c.picks.Selected().Value {
 		case rowBeside:
@@ -116,10 +118,19 @@ func (c *modelDialog) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
-func (c *modelDialog) View(width, height int) string { return pickerWindow(c.picks, width, height) }
+func (c *modelDialog) isMenu() {}
+
+func (c *modelDialog) shownPicker() (*picker.Picker, *pickerView) { return c.picks, &c.shown }
+
+func (c *modelDialog) View(width, height int) string { return c.shown.Draw(c.picks, width, height) }
 
 func (c *modelDialog) Keys() []string {
-	return []string{"↑↓ choose", "↵ select", "esc keep current"}
+	// There is nothing to keep until a model is in use.
+	leave := "esc keep current"
+	if c.s.Index == nil {
+		leave = "esc skip"
+	}
+	return []string{"↑↓ choose", "↵ select", leave}
 }
 
 func (c *modelDialog) heading() (string, string) {

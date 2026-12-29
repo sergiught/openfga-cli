@@ -69,12 +69,26 @@ func recipeLines(t *testing.T, typ string) []string {
 
 // section returns the lines after the heading that starts with head, up to the
 // next blank line.
+// startsATuple is whether row opens a tuple: its first row is one of the
+// labels a tuple is made of.
+func startsATuple(row string) bool {
+	for _, l := range []string{"action", "when", "user", "relation", "object"} {
+		if strings.HasPrefix(row, l+" ") {
+			return true
+		}
+	}
+	return false
+}
+
 func section(lines []string, head string) []string {
 	for i, l := range lines {
 		if strings.HasPrefix(l, head) {
 			var out []string
-			for _, s := range lines[i+1:] {
-				if s == "" {
+			rest := lines[i+1:]
+			for j, s := range rest {
+				// A blank row ends the group, unless the next tuple of the
+				// same group follows it.
+				if s == "" && (j+1 >= len(rest) || !startsATuple(rest[j+1])) {
 					break
 				}
 				out = append(out, s)
@@ -251,9 +265,10 @@ func TestAPatchFilterIsNotDescribedAsADelete(t *testing.T) {
 // model requirements. Cutting it was the only answer, and it told the user to
 // resize a terminal that was already 40 rows tall.
 func TestALongRecipeScrolls(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &mapping.Document{}, nil, openRecipe("user.updated", t))
-	below := regexp.MustCompile(`⋯ \d+ more`)
-	above := regexp.MustCompile(`⋯ \d+ above`)
+	below := regexp.MustCompile(`↓ \d+ more`)
+	above := regexp.MustCompile(`↑ \d+ more`)
 
 	top := plain(h.view(72, 12))
 	if !below.MatchString(top) {
@@ -284,6 +299,38 @@ func TestALongRecipeScrolls(t *testing.T) {
 	}
 	if again := plain(h.view(72, 12)); again != top {
 		t.Fatalf("scrolling back up did not return to the top:\n%s", again)
+	}
+}
+
+func TestALongRecipePagesAndJumps(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &mapping.Document{}, nil, openRecipe("user.updated", t))
+	whole := strings.Split(plain(h.view(72, 200)), "\n")
+	view := func() string { return plain(h.view(72, 12)) }
+	top := view()
+	pages := top
+	for range len(whole) {
+		h.press("pgdown")
+		pages += "\n" + view()
+	}
+	// A page skips no line.
+	for _, line := range whole {
+		if !strings.Contains(pages, line) {
+			t.Errorf("no page shows %q", line)
+		}
+	}
+	end := view()
+	h.press("g")
+	if view() != top {
+		t.Fatalf("g did not reach the top:\n%s", view())
+	}
+	h.press("G")
+	if view() != end || strings.Contains(end, "↓") {
+		t.Fatalf("G did not reach the end:\n%s", view())
+	}
+	h.press("pgup")
+	if view() == end {
+		t.Fatal("pgup did nothing")
 	}
 }
 
@@ -532,8 +579,8 @@ func TestAnExplainOnlyRecipeKeepsItsText(t *testing.T) {
 }
 
 // The recipe is a wide table of values and paths; a half-width card would wrap
-// it. The shell keeps its sidebar (30 columns), so 140 columns leave 108 and the
-// body takes at least 100 of them.
+// it. The host gives it 137 of 140 columns, and the body takes at least 100 of
+// them.
 func TestTheRecipeUsesTheWidth(t *testing.T) {
 	h := newWsHarness(t, opened{path: filepath.Join(t.TempDir(), "mapping.yaml"), doc: &mapping.Document{}}, Options{})
 	h.resize(140, 40)

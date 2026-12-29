@@ -8,8 +8,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // pathPick is what the path picker closes with: the expression chosen. The
@@ -25,6 +25,17 @@ type pathPicker struct {
 	list *uilist.List
 }
 
+// openPathPicker opens the path picker, or says why there is nothing to pick.
+func openPathPicker(s *Session, at Focus) bool {
+	p, why := newPathPicker(s, at)
+	if p == nil {
+		s.post(toastMsg{text: why, err: true})
+		return false
+	}
+	s.post(openMsg{c: p})
+	return true
+}
+
 // newPathPicker builds the picker, or says why there is nothing to pick.
 func newPathPicker(s *Session, at Focus) (*pathPicker, string) {
 	items := pathItems(s, at)
@@ -32,6 +43,8 @@ func newPathPicker(s *Session, at Focus) (*pathPicker, string) {
 		return nil, noPathsMessage(s, at)
 	}
 	l := uilist.New()
+	l.SetName("paths")
+	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter paths")
 	l.SetItems(items)
 	return &pathPicker{s: s, at: at, list: l}, ""
@@ -93,15 +106,13 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 		return c, c.list.Update(msg)
 	}
 	if c.list.SettingFilter() {
-		// The runtime's FilterMatchesMsg arrives through Update too, but a host
-		// driving keys alone never runs it; resync so enter sees the matches the
-		// user is looking at.
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return c, cmd
+		return c, c.list.Update(k)
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return c, nil
+		}
 		c.s.post(doneMsg{})
 		return c, nil
 	case "enter":
@@ -115,19 +126,27 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, c.list.Update(k)
 }
 
+func (c *pathPicker) isMenu() {}
+
+func (c *pathPicker) shownList() *uilist.List { return c.list }
+
 func (c *pathPicker) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return c.list.View()
 }
 
-func (c *pathPicker) Keys() []string { return []string{"/ filter", "↵ insert", "esc cancel"} }
+func (c *pathPicker) Keys() []string {
+	return listKeys(c.list, []string{"/ filter", "↵ insert", "esc cancel"})
+}
 
 func (c *pathPicker) heading() (string, string) {
-	return "Insert a path", "Pick a value from the sample event."
+	return "Insert a path", "Pick a value from the sample event"
 }
 
 func (c *pathPicker) focus() Focus    { return c.at }
 func (c *pathPicker) filtering() bool { return c.list.SettingFilter() }
+
+func (c *pathPicker) filterView(w int) string { return c.list.FilterView(w) }
 
 // insertPath splices expr into field idx of f at its caret: wrapped in `{{ }}`
 // when the field holds a template and the caret is not already inside one,

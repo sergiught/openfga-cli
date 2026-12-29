@@ -42,8 +42,8 @@ func flat(m *wizardModel) string {
 
 func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 	t.Parallel()
-	closed := httptest.NewServer(nil)
-	closed.Close()
+	// Not the port of a closed server: a test running beside this one can get it.
+	const closed = "http://127.0.0.1:1"
 	ok := answering(t, 200, `{"stores":[]}`)
 	oauth := func(tokenURL string) config.Auth {
 		return config.Auth{Method: config.AuthClientCredentials, ClientID: "cid", ClientSecret: "s", TokenURL: tokenURL}
@@ -53,8 +53,8 @@ func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 		auth  config.Auth
 		wants []string
 	}{
-		"refused":                {closed.URL, config.Auth{}, []string{"✗ Connection refused", "Nothing accepted the connection"}},
-		"token endpoint refused": {ok, oauth(closed.URL + "/token"), []string{"✗ Connection refused", "at the token endpoint"}},
+		"refused":                {closed, config.Auth{}, []string{"✗ Connection refused", "Nothing accepted the connection"}},
+		"token endpoint refused": {ok, oauth(closed + "/token"), []string{"✗ Connection refused", "at the token endpoint"}},
 		"sign-in": {answering(t, 401, `{"code":"unauthenticated","message":"bad token"}`),
 			config.Auth{Method: config.AuthAPIToken, Token: "x"},
 			[]string{"✗ Sign-in refused", "The server did not accept your credentials."}},

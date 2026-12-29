@@ -237,3 +237,25 @@ func TestValidateRejectsAModularModel(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestValidateFailsOnAnObjectWithoutType(t *testing.T) {
+	configtest.Isolate(t)
+	dir := t.TempDir()
+	p := writeFile(t, dir, "mapping.yaml", `version: "1"
+rules:
+  - name: added
+    when: input.type == "added"
+    tuples:
+      - user: "user:{{ input.user }}"
+        relation: member
+        object: nope
+`)
+	m := writeFile(t, dir, "model.fga", "model\n  schema 1.1\n\ntype user\n\ntype organization\n  relations\n    define member: [user]\n")
+	want := p + `:8:17: rules["added"]: object "nope" is not type:id`
+	for _, args := range [][]string{{"validate", p}, {"validate", p, "--model-file", m}} {
+		out, err := run(t, cli.New(log.New(io.Discard), config.New(), "test"), args...)
+		if clierr.Code(err) != clierr.CodeError || strings.Count(out, "is not type:id") != 1 || !strings.Contains(out, want) {
+			t.Errorf("%v: code=%d out=%s", args[2:], clierr.Code(err), out)
+		}
+	}
+}

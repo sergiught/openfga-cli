@@ -9,9 +9,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
-// quit leaves, asking first about input no save keeps (a rule being added,
-// text in a paste box) on any pane, then Save / Discard / Cancel when there
-// are unsaved edits. An apply running is stopped instead, between requests:
+// quit leaves, asking first about input no save keeps (see heldInput) on any
+// pane, then Save / Discard / Cancel when there are unsaved edits. An apply running is stopped instead, between requests:
 // the next quit, once the stop is reported, leaves. A plan being made is
 // dropped when the workspace leaves, and kept when the quit is cancelled.
 func (w *workspace) quit() tea.Cmd {
@@ -21,8 +20,8 @@ func (w *workspace) quit() tea.Cmd {
 	// In load-error mode the panes are hidden: there is nothing on them to ask
 	// about, as in jump.
 	if w.loadErr == nil {
-		if title, question, yes := heldInput(w.stacks[:]...); title != "" {
-			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, title, question, yes)), func(result any) tea.Cmd {
+		if title, detail, yes := heldInput(w.stacks[:]...); title != "" {
+			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, title, detail, yes)), func(result any) tea.Cmd {
 				if result != true {
 					return nil
 				}
@@ -100,27 +99,27 @@ func (c *quitPrompt) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *quitPrompt) View(width, height int) string {
 	// The path's tail, so it never breaks across lines.
-	return wrapped(pathTail(style.SanitizeTerminal(c.path), width)+
-		" has unsaved edits. Save them before quitting?", width, height)
+	return wrapped(pathTail(style.SanitizeTerminal(c.path), width)+" has unsaved edits.", width, height)
 }
 
 func (c *quitPrompt) Keys() []string {
 	return []string{"s save", "d discard", "esc cancel"}
 }
 
-func (c *quitPrompt) heading() (string, string) { return "Unsaved edits", "" }
+func (c *quitPrompt) heading() (string, string) { return "Save before you quit?", "" }
 
 func (c *quitPrompt) isDialog() {}
 
-// confirm is a y/N dialog: only y confirms; n, esc and enter cancel. It
-// closes with true or false.
+// confirm is a y/N dialog, its title the question: only y confirms; n and esc cancel, and enter
+// presses the focused button, which starts on Cancel. It closes with true or
+// false.
 type confirm struct {
-	s                     *Session
-	title, question, verb string
+	s                   *Session
+	title, detail, verb string
 }
 
-func newConfirm(s *Session, title, question, verb string) *confirm {
-	return &confirm{s: s, title: title, question: question, verb: verb}
+func newConfirm(s *Session, title, detail, verb string) *confirm {
+	return &confirm{s: s, title: title, detail: detail, verb: verb}
 }
 
 func (c *confirm) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -132,16 +131,16 @@ func (c *confirm) Update(msg tea.Msg) (component, tea.Cmd) {
 	case "y":
 		c.s.post(doneMsg{result: true})
 	case "n", "esc", "enter":
-		// enter cancels: it is every other screen's "go on", and here going on
-		// out of habit would destroy something.
+		// enter cancels until the focus is moved: it is every screen's
+		// "go on", and here going on out of habit would destroy something.
 		c.s.post(doneMsg{result: false})
 	}
 	return c, nil
 }
 
-func (c *confirm) View(width, height int) string { return wrapped(c.question, width, height) }
+func (c *confirm) View(width, height int) string { return wrapped(c.detail, width, height) }
 
-func (c *confirm) Keys() []string { return []string{"y " + c.verb, "n / esc / enter cancel"} }
+func (c *confirm) Keys() []string { return []string{"y " + c.verb, "esc cancel"} }
 
 func (c *confirm) heading() (string, string) { return c.title, "" }
 

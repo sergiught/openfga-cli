@@ -1,6 +1,10 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+)
 
 // Stack is a host's handle on a pile of components: the top one has the
 // keyboard, and the ones under it are where closing goes back to.
@@ -66,6 +70,31 @@ func (st *Stack) Update(msg tea.Msg) (tea.Cmd, Outcome) {
 	return tea.Batch(cmd, settled), out
 }
 
+// Press is a press on a region the top component drew. It settles and returns
+// like Update.
+func (st *Stack) Press(h hit.Hit) (ClickResult, tea.Cmd, Outcome) {
+	res, cmd := pressComponent(st.top(), h)
+	cmd = st.bind(cmd) // before settling, which may change the top
+	var out Outcome
+	settled := st.settle(&out)
+	return res, tea.Batch(cmd, settled), out
+}
+
+// FilterTyping is whether the top component's filter box is taking input.
+func (st *Stack) FilterTyping() bool {
+	f, ok := st.top().(filterable)
+	return ok && f.filtering()
+}
+
+// Typed is whether closing the top component would lose what was typed in it.
+func (st *Stack) Typed() bool {
+	if t, ok := st.top().(interface{ typed() bool }); ok {
+		return t.typed()
+	}
+	f := formOf(st.top())
+	return f != nil && f.Dirty()
+}
+
 // Resume tells the top component it is on top again after the host showed
 // something over the whole stack, so it re-reads the document. It settles and
 // returns like Update.
@@ -127,7 +156,9 @@ func (st *Stack) settle(out *Outcome) tea.Cmd {
 		st.s.posted = st.s.posted[1:]
 		switch m := msg.(type) {
 		case docChangedMsg:
-			out.Changed = true
+			out.Changed, st.s.undo = true, nil
+		case deletedMsg:
+			out.Changed, st.s.undo = true, m.d
 		case toastMsg:
 			out.Toasts = append(out.Toasts, Toast{Text: m.text, Err: m.err})
 		case requestMsg:
@@ -145,6 +176,17 @@ func (st *Stack) settle(out *Outcome) tea.Cmd {
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// Root closes all but the root, unless the top holds text being typed, and
+// returns like Update.
+func (st *Stack) Root() (tea.Cmd, Outcome) {
+	if len(st.items) == 1 || st.Typing() {
+		return nil, Outcome{}
+	}
+	st.items = st.items[:1]
+	st.gen++
+	return st.Resume()
 }
 
 // push opens c on top of the stack from outside, as an openMsg posted from
@@ -205,6 +247,25 @@ func (st *Stack) Help() (title, body string, ok bool) {
 func (st *Stack) Filtering() bool {
 	f, ok := st.top().(filterable)
 	return ok && f.filtering()
+}
+
+// FilterApplied reports whether the top component is a list with a filter kept,
+// where esc clears the filter before it goes back.
+func (st *Stack) FilterApplied() bool {
+	f, ok := st.top().(filterApplied)
+	return ok && f.filterApplied()
+}
+
+// Filter draws the top list's filter in at most w cells, "" while none is
+// typed; nil when the top component has no list to filter.
+func (st *Stack) Filter() func(w int) string {
+	if l := listOf(st.top()); l != nil && len(l.Model.Items()) == 0 {
+		return nil // / does nothing on an empty list
+	}
+	if l, ok := st.top().(filterViewer); ok {
+		return l.filterView
+	}
+	return nil
 }
 
 // Typing reports whether the top component takes text: a form, a paste box, a

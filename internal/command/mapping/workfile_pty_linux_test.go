@@ -21,6 +21,7 @@ func TestInteractiveKeepPrompt(t *testing.T) {
 	}{
 		{"keep after a dry run", "y\n", []string{"--dry-run"}, true},
 		{"empty answer deletes", "\n", []string{"--dry-run"}, false},
+		{"ctrl+d deletes", "\x04", []string{"--dry-run"}, false},
 		{"declined write then keep", "n\ny\n", nil, true},
 		{"declined write then delete", "n\n\n", nil, false},
 	} {

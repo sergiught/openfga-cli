@@ -115,9 +115,18 @@ func TestARuleNamedAfterItsEventSaysItOnce(t *testing.T) {
 		Sample: &mapping.Sample{Label: "organization.member.added", Event: map[string]any{"type": "x"}},
 	}}}
 	h := newHarness(t, doc, nil, func(s *Session) component { return newRulesHub(s) })
-	v := plain(h.view(100, 20))
+	// Too narrow for a table, each row says it under its name.
+	v := plain(h.view(50, 20))
 	if n := strings.Count(v, "organization.member.added"); n != 2 {
 		t.Fatalf("the event appears %d times, want 2 (once as a name, once as welcome's event):\n%s", n, v)
+	}
+
+	// A table of rules all named after their events has no column to repeat them.
+	doc = &mapping.Document{Rules: doc.Rules[:1]}
+	h = newHarness(t, doc, nil, func(s *Session) component { return newRulesHub(s) })
+	v = plain(h.view(100, 20))
+	if n := strings.Count(v, "organization.member.added"); n != 1 || !strings.Contains(v, "Tuples") {
+		t.Fatalf("the event appears %d times in the table, want 1:\n%s", n, v)
 	}
 }
 
@@ -137,13 +146,16 @@ func TestEveryDialogNamesItsCancel(t *testing.T) {
 	}
 	s := NewSession(context.Background(), freshRule(), nil)
 	rows := []row{
-		{"modelDialog", "esc keep current", newModelDialog(s, "", "")},
+		{"modelDialog", "esc skip", newModelDialog(s, "", "")},
 		{"quitPrompt", "esc cancel", newQuitPrompt(s, "mapping.yaml")},
-		{"confirm", "n / esc / enter cancel", newConfirm(s, "t", "q", "go")},
-		{"confirmDelete", "n / esc / enter cancel", newConfirmDelete(s, 0)},
-		{"confirmTestDelete", "n / esc / enter cancel", newConfirmTestDelete(s, 0)},
+		{"confirm", "esc cancel", newConfirm(s, "t", "q", "go")},
+		{"confirmDelete", "esc cancel", newConfirmDelete(s, 0)},
 		{"saveConflict", "esc cancel", newSaveConflict(s, "mapping.yaml", false)},
 		{"recipeView", "esc back", newRecipeView(s, recipeFor(t, "organization.member.added"))},
+		{"storeWait", "esc cancel", &storeWait{s: s}},
+		{"noStores", "esc back", &noStores{s: s}},
+		{"storeList", "esc cancel", newStoreList(s, []Store{{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"}}, "")},
+		{"storeForm", "esc back", newStoreForm(s, "")},
 	}
 	for _, r := range rows {
 		if !slices.Contains(r.c.Keys(), r.want) {

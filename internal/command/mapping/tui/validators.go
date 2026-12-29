@@ -99,7 +99,7 @@ func vObjectRef(s string) error {
 		return err
 	}
 	if strings.Contains(id, "*") || strings.Contains(id, "#") {
-		return errors.New("must be a single object: no * or #")
+		return errors.New("must be one object: no * or #")
 	}
 	return nil
 }
@@ -130,7 +130,7 @@ func vFilterObject(s string) error {
 	if wholeTemplate(s) {
 		return nil
 	}
-	return errors.New("needs a type prefix like organization: before the id")
+	return errors.New("needs a type like organization:x")
 }
 
 // vIdent validates a name the mapping refers to elsewhere by hand — a variable,
@@ -145,14 +145,17 @@ func vIdent(s string) error {
 		if r == '_' || unicode.IsLetter(r) || (i > 0 && unicode.IsDigit(r)) {
 			continue
 		}
-		return errors.New("must be letters, digits and _, not starting with a digit")
+		if i == 0 && unicode.IsDigit(r) {
+			return errors.New("can't start with a digit")
+		}
+		return errors.New("letters, digits and _ only")
 	}
 	return nil
 }
 
-// vContextPairs validates the condition context's one-line form. Each pair is
-// cut on its first raw = exactly as splitContext cuts it, so the key checked is
-// the key committed; a key is a condition parameter, so it is an identifier.
+// vContextPairs validates the condition context's one-line form. It reads the
+// line with splitContext, so the key checked is the key committed; a key is a
+// condition parameter, so it is an identifier.
 func vContextPairs(s string) error { return contextPairs(s, "key=template") }
 
 // contextPairs is vContextPairs, naming the pair's shape in its error.
@@ -160,19 +163,23 @@ func contextPairs(s, shape string) error {
 	if strings.TrimSpace(s) == "" {
 		return nil
 	}
-	if err := vTemplate(s); err != nil {
+	entries, err := splitContext(s)
+	switch {
+	case errors.Is(err, errContextQuote):
 		return err
+	case err != nil:
+		// An unclosed {{ is what swallows the next pair: name it first.
+		if err := vTemplate(s); err != nil {
+			return err
+		}
+		return errors.New("need " + shape + ", " + shape)
 	}
-	for _, part := range splitOutsideTemplates(s, ',') {
-		if strings.TrimSpace(part) == "" {
-			continue
+	for _, e := range entries {
+		if err := vTemplate(e.Template); err != nil {
+			return err
 		}
-		k, v, ok := strings.Cut(part, "=")
-		if !ok || strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
-			return errors.New("must be " + shape + ", comma separated")
-		}
-		if err := vIdent(k); err != nil {
-			return errors.New("each key " + err.Error())
+		if err := vIdent(e.Key); err != nil {
+			return errors.New("key: " + err.Error())
 		}
 	}
 	return nil
@@ -184,7 +191,7 @@ func contextPairs(s, shape string) error {
 // errTemplateInExpectation is why an expected tuple takes no `{{`: mapper
 // compares it as it is, so a template there is literal text no evaluated
 // tuple carries, and the test could never pass.
-var errTemplateInExpectation = errors.New("an expectation is a literal value, not a template")
+var errTemplateInExpectation = errors.New("must be literal, not a template")
 
 // vLiteral fails a value holding a template, then defers to check.
 func vLiteral(check func(string) error) func(string) error {

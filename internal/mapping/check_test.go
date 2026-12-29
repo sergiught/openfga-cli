@@ -182,6 +182,11 @@ func TestCheckNamesTheRuleOfACompileError(t *testing.T) {
 		{"line when", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "") + ruleSrc("b", "input.x ==", ""), 1, "trigger"},
 		{"line variable", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "") + ruleSrc("b", "true", "    variables:\n      x: \"((\"\n"), 1, "variables"},
 		{"line iterator", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "    iterator:\n      source: \"((\"\n      as: it\n"), 0, "iterator"},
+		// A template error names the bare field, of a tuple or of a filter.
+		{"tuple template", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "") + "  - name: b\n    when: \"true\"\n    tuples:\n      - user: \"user:{{ input.x\"\n        relation: member\n        object: \"team:1\"\n", 1, "tuple"},
+		{"iterator tuple template", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "    iterator:\n      source: input.ids\n      as: it\n      tuples:\n        - user: \"user:1\"\n          relation: \"{{ it\"\n          object: \"team:1\"\n"), 0, "tuple"},
+		{"filter template", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "    tuple_filters:\n      - relation: member\n        object: \"team:{{ input.x\"\n"), 0, "filters"},
+		{"filter template after the tuples", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "") + "    tuple_filters:\n      - relation: member\n        object: \"team:{{ input.x\"\n", 0, "filters"},
 		// A tuple's own when is a tuple problem.
 		{"line tuple when", "version: \"1\"\nrules:\n" + ruleSrc("a", "true", "") + "  - name: b\n    when: \"true\"\n    tuples:\n      - user: \"user:1\"\n        when: \"((\"\n        relation: member\n        object: \"team:1\"\n", 1, "tuple"},
 	}

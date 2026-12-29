@@ -92,6 +92,21 @@ explicit API-token file selects API-token authentication for that process.
 
 `FGA_*` aliases are accepted for compatibility with the official CLI.
 
+### Sidebar
+
+The `sidebar` key sets how the sidebar of the
+[mapping workspace](../mappings/) starts. `"open"` keeps it open, and `"closed"`
+keeps it as a narrow rail:
+
+```toml
+sidebar = "closed"
+```
+
+Without the key, the window width decides: the sidebar is open from 126 columns.
+`ctrl+b` in a window that wide writes the key for you. A window narrower than 126
+columns always starts with the rail, and `ctrl+b` there opens the sidebar over the
+content without changing the key.
+
 ### Terminal glyphs
 
 `ofga` decorates the TUI with small icons. Nerd Font glyphs look sharpest but

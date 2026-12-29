@@ -171,6 +171,7 @@ type Config struct {
 	Theme                     string              `toml:"theme,omitempty"`
 	Icons                     string              `toml:"icons,omitempty"`
 	Appearance                string              `toml:"appearance,omitempty"`
+	Sidebar                   string              `toml:"sidebar,omitempty"`
 	PendingCredentialCleanups []CredentialCleanup `toml:"pending_credential_cleanup,omitempty" json:"-"`
 	Profiles                  map[string]Profile  `toml:"profiles"`
 
@@ -273,6 +274,16 @@ func (c *Config) IconsMode() string {
 		return v
 	}
 	return c.Icons
+}
+
+// SidebarMode returns whether the playground's sidebar was left "open" or
+// "closed". Anything else is "", which lets the window's width decide.
+func (c *Config) SidebarMode() string {
+	switch c.Sidebar {
+	case "open", "closed":
+		return c.Sidebar
+	}
+	return ""
 }
 
 // resolvePath computes the config file path: an explicit OPENFGA_CONFIG wins,

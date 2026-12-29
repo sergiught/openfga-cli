@@ -9,14 +9,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // ansiSeq matches the colour and style escapes lipgloss writes, so assertions
 // about wording read against the text alone.
 var ansiSeq = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
-func plain(view string) string { return ansiSeq.ReplaceAllString(view, "") }
+func plain(view string) string { return ansiSeq.ReplaceAllString(hit.Strip(view), "") }
 
 // key builds a key press the way the tests here do: named keys by code,
 // anything else as text, so key("ctrl+p").String() is "ctrl+p".
@@ -96,8 +97,10 @@ func (h *harness) typeText(s string) {
 	}
 }
 
-func (h *harness) top() component            { return h.st.top() }
-func (h *harness) view(w, height int) string { return h.st.View(w, height) }
+func (h *harness) top() component { return h.st.top() }
+
+// view is what is seen: the host takes the region marks out.
+func (h *harness) view(w, height int) string { return hit.Strip(h.st.View(w, height)) }
 
 func (h *harness) lastToast() Toast {
 	h.t.Helper()

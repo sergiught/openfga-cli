@@ -1,19 +1,29 @@
 package tui
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"image/color"
+	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/field"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // testRow is what an editor row stands for: a part of the test, or the
@@ -34,6 +44,11 @@ type testEditor struct {
 	items []picker.Item
 	refs  []testRow
 	res   TestResults
+	shown pickerView
+	next  *mapping.TestCase // the expectations a question is out about
+	// evOff is how many lines of the event are scrolled past.
+	evOff  int
+	evPage int // the lines of the event shown, when not all are
 }
 
 func newTestEditor(s *Session, at Focus, i int) *testEditor {
@@ -56,6 +71,8 @@ func (c *testEditor) sync() {
 	c.res = RunSavedTests(c.s.Ctx, c.s.Doc)
 	c.items, c.refs = c.rows()
 	c.hub = picker.New(c.items)
+	c.hub.Columns = true
+	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
 
@@ -66,13 +83,19 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 	}
 	var items []picker.Item
 	var refs []testRow
+	group := "" // the heading the rows added from here on stand under
 	add := func(it picker.Item, ref testRow) {
+		it.Group = group
 		// Every value here can come from the user's own event payload.
 		it.Title, it.Desc = style.SanitizeTerminal(it.Title), style.SanitizeTerminal(it.Desc)
+		if ref.kind == "tuple" {
+			it.Title = paintTuple(it.Title, tc.ExpectTuples[ref.i], nil)
+		}
 		items, refs = append(items, it), append(refs, ref)
 	}
 	add(picker.Item{Title: "Name", Desc: tc.Name}, testRow{kind: "name"})
 	add(picker.Item{Title: "Event", Desc: eventLabel(tc.Input)}, testRow{kind: "event"})
+	group = "EXPECTS"
 	for i, t := range tc.ExpectTuples {
 		add(picker.Item{Title: mapping.TupleText(t, nil)}, testRow{kind: "tuple", i: i})
 	}
@@ -84,12 +107,13 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 		// the event produces some: said here, it reads as though it always does.
 		add(picker.Item{Title: "Expects nothing", Desc: "the event must produce no tuples"}, testRow{})
 	}
+	group = "CHECKS" // how the test is run, not one more thing it expects
 	if n := c.uncheckedFilters(); n > 0 {
 		add(picker.Item{Title: "Filters: not checked — the event produces " + mapping.Plural(n, "filter")}, testRow{})
 	}
 	// mapper checks coverage against the filters the event produces, not the
 	// ones the test expects.
-	coverage := picker.Item{Title: "Filter coverage: off", Desc: "a write may fall outside every filter the event produces"}
+	coverage := picker.Item{Title: "Filter coverage: off", Desc: "Off: a write that no filter matches is not reported."}
 	if tc.AssertWritesCoveredByFilter {
 		coverage = picker.Item{Title: "Filter coverage: on", Desc: "every write the event produces must fall under a filter it produces"}
 	}
@@ -127,6 +151,10 @@ func (c *testEditor) Update(msg tea.Msg) (component, tea.Cmd) {
 		if p, ok := msg.result.(Picked); ok {
 			c.setInput(p.Event)
 		}
+		if c.next != nil && msg.result == true {
+			c.setExpectations(*c.next)
+		}
+		c.next = nil
 		c.sync()
 	case tea.KeyPressMsg:
 		c.key(msg)
@@ -143,19 +171,32 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 		return
 	}
 	row := c.row()
+	// While part of the event is out of view these page it, by what it shows,
+	// so that no line is skipped; otherwise they page the rows.
+	if c.evPage > 0 {
+		switch k.String() {
+		case "pgup":
+			c.evOff = max(c.evOff-c.evPage, 0)
+			return
+		case "pgdown":
+			c.evOff += c.evPage // the draw clamps it to what there is
+			return
+		}
+	}
+	if c.hub.Key(k.String()) {
+		return
+	}
 	switch k.String() {
-	case "up", "k":
-		c.hub.Move(-1)
-	case "down", "j":
-		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		switch row.kind {
 		case "name":
 			c.s.post(openMsg{c: newTestNameForm(c.s, c.at, c.idx)})
 		case "event":
 			c.s.post(openMsg{c: newEventPick(c.s, c.at, false)})
+		case "tuple":
+			c.s.post(openMsg{c: newExpectEdit(c.s, c.at, c.idx, row.i)})
 		case "coverage":
 			tc.AssertWritesCoveredByFilter = !tc.AssertWritesCoveredByFilter
 			c.s.post(docChangedMsg{})
@@ -172,7 +213,7 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 			// Removing the last filter loosens the test rather than failing it,
 			// unlike removing any other row, so it is said.
 			if len(tc.ExpectTupleFilters) == 0 {
-				c.s.post(toastMsg{text: "filters are no longer checked for this test: mapper checks them only when a test lists at least one"})
+				c.s.post(toastMsg{text: "filters are no longer checked for this test: they are checked only when a test lists at least one"})
 			}
 		default:
 			return
@@ -188,17 +229,30 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 			c.s.post(toastMsg{text: style.SanitizeTerminal("can't reset: " + err.Error()), err: true})
 			return
 		}
-		c.setExpectations(next)
+		c.askToReplace(next, "Reset this test?", "It will expect what the mapping produces now.", "reset")
 	case "n":
 		// A test expecting nothing is a negative test: this event must not
 		// produce anything.
-		c.setExpectations(mapping.TestCase{})
+		c.askToReplace(mapping.TestCase{}, "Expect nothing?", "What this test expects is removed: its event must produce nothing.", "remove")
 	}
+}
+
+// askToReplace is setExpectations, asked about first when it would drop
+// expectations: undo does not bring them back.
+func (c *testEditor) askToReplace(next mapping.TestCase, title, detail, verb string) {
+	tc := c.test()
+	if sameExpectations(*tc, next) || len(tc.ExpectTuples)+len(tc.ExpectTupleFilters) == 0 {
+		c.setExpectations(next)
+		return
+	}
+	c.next = &next
+	c.s.post(openMsg{c: newConfirm(c.s, title, detail, verb)})
 }
 
 // setInput replaces the test's event and leaves its expectations alone: the
 // verdict then says whether they still hold.
 func (c *testEditor) setInput(event map[string]any) {
+	c.evOff = 0
 	tc := c.test()
 	if tc == nil || reflect.DeepEqual(tc.Input, event) {
 		return
@@ -228,12 +282,64 @@ func sameExpectations(a, b mapping.TestCase) bool {
 		slices.Equal(a.ExpectTupleFilters, b.ExpectTupleFilters)
 }
 
+func (c *testEditor) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
+
 // View keeps the cursor's row on screen: a test can expect more tuples than
 // the pane has lines, and the picker draws every row.
 func (c *testEditor) View(width, height int) string {
 	// The picker clamps a row's description, not its title; an expected tuple
 	// is as long as the ids in it.
-	return lipgloss.NewStyle().MaxWidth(width).Render(pickerWindow(c.hub, width, height))
+	event := c.eventLines()
+	// The rows keep what they need, and the event, which says what they are
+	// about, has the rest; a long list leaves it at least a third.
+	// A short pane still shows a few lines of it.
+	rows := max(height-max(min(len(event)+2, height/3), min(len(event)+2, eventFloor, height/2)), 1)
+	out := lipgloss.NewStyle().MaxWidth(width).Render(c.shown.Draw(c.hub, width, rows))
+	room := height - lipgloss.Height(out) - 2 // a blank line and the heading
+	c.evPage = 0
+	if len(event) == 0 || room < 1 {
+		return out
+	}
+	c.evOff = min(c.evOff, max(len(event)-room, 0))
+	head := "THE EVENT"
+	if len(event) > room {
+		c.evPage = room
+		head += fmt.Sprintf(" · lines %d-%d of %d, pgup pgdn", c.evOff+1, c.evOff+room, len(event))
+	}
+	lines := []string{"", style.Faint.Render(ansi.Truncate(icons.ASCII(head), width, "…"))}
+	for _, l := range event[c.evOff:min(c.evOff+room, len(event))] {
+		// Coloured whole, so that a cut string still reads as one.
+		lines = append(lines, ansi.Truncate(viz.JSON(l), width, "…"))
+	}
+	shown := strings.Join(lines, "\n")
+	if c.evPage > 0 {
+		shown = hit.Area(eventArea, lipgloss.NewStyle().Width(width).Render(shown))
+	}
+	return out + "\n" + shown
+}
+
+// eventArea is where the wheel scrolls the event and not the rows over it.
+const eventArea = "event"
+
+// eventFloor is the rows the event is owed under a long list: a blank line, the
+// heading and four of its own.
+const eventFloor = 6
+
+// eventLines is the test's event as JSON, safe to draw.
+func (c *testEditor) eventLines() []string {
+	tc := c.test()
+	if tc == nil {
+		return nil
+	}
+	b, err := json.MarshalIndent(tc.Input, "", "  ")
+	if err != nil {
+		return nil
+	}
+	lines := strings.Split(string(b), "\n")
+	for i := range lines {
+		lines[i] = style.SanitizeTerminal(lines[i])
+	}
+	return lines
 }
 
 // Keys offers ↵ and d only where they act: ↵ edits the name, the event and
@@ -243,7 +349,9 @@ func (c *testEditor) Keys() []string {
 	switch c.row().kind {
 	case "name", "event", "coverage":
 		keys = append(keys, "↵ edit")
-	case "tuple", "filter":
+	case "tuple":
+		keys = append(keys, "↵ edit", "d remove")
+	case "filter":
 		keys = append(keys, "d remove")
 	}
 	return append(keys, "a add tuple", "r reset", "n expect nothing", "esc back", "? help")
@@ -254,13 +362,15 @@ func (c *testEditor) heading() (string, string) {
 	if tc == nil {
 		return "Test", ""
 	}
-	return "Test", c.res.verdict(tc.Name)
+	// Cut like a rule's name, so the verdict keeps its room.
+	title := ansi.Truncate(style.SanitizeTerminal(tc.Name), 32, "…")
+	return cmp.Or(title, "Test"), c.res.verdict(tc.Name)
 }
 
 func (c *testEditor) help() (string, string) {
 	return "Test", "The rows under the event are the tuples it must produce, all of them and " +
 		"nothing else. Its filters are checked the same way, but only when the test lists at " +
-		"least one. a adds an expected tuple and d removes the row under the cursor. r resets the " +
+		"least one. a adds an expected tuple, ↵ edits one and d removes the row under the cursor. r resets the " +
 		"expectations to what the mapping produces now; n expects nothing, which makes a " +
 		"negative test: an event that must produce no tuples.\n\n" +
 		"Filter coverage also fails the test when a write the event produces falls outside every " +
@@ -300,6 +410,7 @@ func newTestNameForm(s *Session, at Focus, i int) *testNameForm {
 	}
 	c := &testNameForm{s: s, at: at, idx: i,
 		form: field.NewForm(field.New("Test name", "deleted users map to nothing").WithValidate(validate))}
+	c.form.SetName("f")
 	c.form.Reset()
 	if i >= 0 && i < len(s.Doc.Tests) {
 		c.form.SetValues([]string{s.Doc.Tests[i].Name})
@@ -327,6 +438,8 @@ func (c *testNameForm) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, cmd
 }
 
+func (c *testNameForm) shownForm() *field.Form { return c.form }
+
 func (c *testNameForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	return c.form.View()
@@ -335,7 +448,7 @@ func (c *testNameForm) View(width, height int) string {
 func (c *testNameForm) Keys() []string { return []string{"↵ save", "esc cancel"} }
 
 func (c *testNameForm) heading() (string, string) {
-	return "Test name", "What `ofga mappings test` calls this test."
+	return "Test name", "What `ofga mappings test` calls this test"
 }
 
 func (c *testNameForm) typing() bool { return true }
@@ -347,51 +460,153 @@ func (c *testNameForm) focus() Focus { return c.at }
 type expectField int
 
 const (
-	expectObject expectField = iota
+	expectUser expectField = iota
 	expectRelation
-	expectUser
+	expectObject
 	expectAction
 	expectCondition
 	expectContext
 )
 
-// expectForm adds one expected tuple to a test. It adds on submit, not as the
+// expectForm adds one expected tuple to a test, or changes one. It does so on submit, not as the
 // user types: a tuple halfway through being typed is not one the test expects.
 type expectForm struct {
 	s    *Session
 	at   Focus
 	idx  int
 	form *field.Form
+	// edit is the expected tuple being changed, or -1 for a new one, and was
+	// is what it held when the form opened.
+	edit int
+	was  language.Tuple
+	// opened is what the form held when it opened: esc asks about what differs.
+	opened []string
+}
+
+// newExpectEdit is the form holding expected tuple j of test i.
+func newExpectEdit(s *Session, at Focus, i, j int) *expectForm {
+	c := newExpectForm(s, at, i)
+	if i < 0 || i >= len(s.Doc.Tests) || j < 0 || j >= len(s.Doc.Tests[i].ExpectTuples) {
+		return c
+	}
+	t := s.Doc.Tests[i].ExpectTuples[j]
+	c.edit, c.was = j, t
+	c.form.SetValues([]string{t.User, t.Relation, t.Object,
+		cmp.Or(string(t.Action), tupleActions[0]), t.Condition, expectedContext(t.Context)})
+	c.opened = c.form.Values()
+	c.syncVisibility()
+	return c
+}
+
+// expectedContext is an expected tuple's context on the form's one line.
+func expectedContext(m map[string]any) string {
+	var entries []mapping.ContextEntry
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		entries = append(entries, mapping.ContextEntry{Key: k, Template: contextText(m[k])})
+	}
+	return joinContext(entries)
 }
 
 func newExpectForm(s *Session, at Focus, i int) *expectForm {
-	c := &expectForm{s: s, at: at, idx: i, form: field.NewForm(
-		field.New("Object", "organization:acme").WithValidate(vRequiredTuplePart(vLiteral(vObjectRef))),
-		field.New("Relation", "member").WithValidate(vRequiredTuplePart(vLiteral(nil))),
-		field.New("User", "user:alice").WithValidate(vRequiredTuplePart(vLiteral(vUserRef))),
+	user, relation, object := exampleTuple(s.Index)
+	// The order, names and colours of every other form that asks for a tuple.
+	parts := []*field.Field{
+		field.NewExample("User", user).WithValidate(vLiteral(vUserRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.NewExample("Relation", relation).WithValidate(vLiteral(nil)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.NewExample("Object", object).WithValidate(vLiteral(vObjectRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+	}
+	for j, tint := range []color.Color{style.TupleUser, style.TupleRelation, style.TupleObject} {
+		parts[j].SetTint(tint)
+	}
+	c := &expectForm{s: s, at: at, idx: i, edit: -1, form: field.NewForm(append(parts,
 		field.NewSelect("Action", tupleActions, 0),
-		field.New("Condition (optional)", "in_region").WithValidate(vLiteral(vIdent)),
-		field.New("Context (key=value, comma separated)", "region=eu").WithValidate(vExpectedContext),
-	)}
+		field.NewExample("Condition", "non_expired_grant").WithValidate(vLiteral(vIdent)),
+		field.NewExample(`Condition context (key=value, comma separated; quote "a, b")`, "grant_duration=10m").WithValidate(vExpectedContext),
+	)...)}
+	c.form.SetName("f")
+	c.opened = c.form.Values()
 	c.syncVisibility()
 	return c
+}
+
+// exampleTuple is what the empty fields show: names from the model when it has
+// a relation a plain type can be written to, as in the playground's forms.
+func exampleTuple(ix *mapping.ModelIndex) (user, relation, object string) {
+	safe := func(n string) bool { return style.SanitizeTerminal(n) == n }
+	for _, typ := range ix.TypeNames() {
+		for _, rel := range ix.RelationsFor(typ) {
+			for _, u := range ix.UserTypesFor(typ, rel) {
+				if !strings.ContainsAny(u, "#*") && safe(u) && safe(rel) && safe(typ) {
+					return u + ":anne", rel, typ + ":roadmap"
+				}
+			}
+		}
+	}
+	return "user:anne", "viewer", "document:roadmap"
 }
 
 func (c *expectForm) Init() tea.Cmd { return c.form.Init() }
 
 func (c *expectForm) Update(msg tea.Msg) (component, tea.Cmd) {
+	if m, ok := msg.(closedMsg); ok {
+		// The discard question answered; only y drops what was typed.
+		if m.result == true {
+			c.s.post(doneMsg{})
+		}
+		return c, nil
+	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "esc" {
-		c.s.post(doneMsg{})
+		if c.typed() {
+			title, detail := c.discardQuestion()
+			c.s.post(openMsg{c: newConfirm(c.s, title, detail, "discard")})
+		} else {
+			c.s.post(doneMsg{})
+		}
 		return c, nil
 	}
 	cmd := c.form.Update(msg)
+	return c, tea.Batch(cmd, c.formChanged())
+}
+
+// typed is whether the form holds something closing it would lose.
+func (c *expectForm) typed() bool { return !slices.Equal(c.form.Values(), c.opened) }
+
+// discardQuestion is what is asked before what was typed is dropped.
+func (c *expectForm) discardQuestion() (title, detail string) {
+	if c.edit < 0 {
+		return "Discard this tuple?", "It has not been added to the test."
+	}
+	return "Discard the changes?", "The test keeps the tuple as it was."
+}
+
+// ready is whether ctrl+s has a tuple to add, or a change to keep: the three
+// parts are there and something was typed.
+func (c *expectForm) ready() bool {
+	vals := c.form.Values()
+	for _, f := range []expectField{expectUser, expectRelation, expectObject} {
+		if strings.TrimSpace(vals[f]) == "" {
+			return false
+		}
+	}
+	return c.typed()
+}
+
+// onLast is whether the focus is on the last field shown, where ↵ submits.
+func (c *expectForm) onLast() bool {
+	last := int(expectContext)
+	for last > 0 && !c.form.Visible(last) {
+		last--
+	}
+	return c.form.FocusedIndex() >= last
+}
+
+func (c *expectForm) formChanged() tea.Cmd {
 	c.syncVisibility()
 	if c.form.Completed() {
 		c.commit()
 		c.s.post(doneMsg{})
-		return c, nil
 	}
-	return c, cmd
+	return nil
 }
 
 // syncVisibility hides what cannot apply, as the rule's tuple form does: a
@@ -403,36 +618,96 @@ func (c *expectForm) syncVisibility() {
 	c.form.SetVisible(int(expectContext), writes && strings.TrimSpace(vals[expectCondition]) != "")
 }
 
-// commit appends the tuple. Its context holds the plain strings FGA stores,
+// commit writes the tuple. Its context holds the plain strings FGA stores,
 // the way mapper renders a template's.
 func (c *expectForm) commit() {
 	if c.idx < 0 || c.idx >= len(c.s.Doc.Tests) {
 		return
 	}
-	vals := c.form.Values()
 	v := func(f expectField) string {
 		if !c.form.Visible(int(f)) {
 			return ""
 		}
-		return strings.TrimSpace(vals[f])
+		// Source, so that a field nobody touched keeps what the file holds.
+		return strings.TrimSpace(c.form.Source(int(f)))
 	}
 	t := language.Tuple{
 		Object:    v(expectObject),
 		Relation:  v(expectRelation),
 		User:      v(expectUser),
-		Action:    language.TupleAction(keepDefault(v(expectAction), "", tupleActions[0])),
+		Action:    language.TupleAction(keepDefault(v(expectAction), string(c.was.Action), tupleActions[0])),
 		Condition: v(expectCondition),
 	}
-	for _, e := range splitContext(v(expectContext)) {
+	entries, _ := splitContext(v(expectContext)) // the field's check read it
+	for _, e := range entries {
 		if t.Context == nil {
 			t.Context = map[string]any{}
 		}
-		t.Context[e.Key] = e.Template
+		old, had := c.was.Context[e.Key]
+		t.Context[e.Key] = contextValue(old, had, e.Template)
+	}
+	if len(t.Context) == 0 && len(c.was.Context) == 0 {
+		t.Context = c.was.Context // {} and no context are the same line
 	}
 	tc := &c.s.Doc.Tests[c.idx]
-	tc.ExpectTuples = append(tc.ExpectTuples, t)
-	c.s.post(docChangedMsg{})
+	if c.edit < 0 || c.edit >= len(tc.ExpectTuples) {
+		tc.ExpectTuples = append(tc.ExpectTuples, t)
+		c.s.post(docChangedMsg{})
+		return
+	}
+	if reflect.DeepEqual(t, c.was) {
+		return
+	}
+	tc.ExpectTuples[c.edit] = t
+	j, was := c.edit, c.was
+	d := &deletion{kind: expectedTuple, test: c.idx, index: j, edited: true, put: func() { tc.ExpectTuples[j] = was }}
+	c.s.post(deletedMsg{d})
+	c.s.post(toastMsg{text: d.deletedToast()})
 }
+
+// contextText is a context value as the line shows it: null under its YAML
+// name.
+func contextText(v any) string {
+	if v == nil {
+		return "null"
+	}
+	return fmt.Sprint(v)
+}
+
+// contextValue is text as the value of a context key that held was, if had. The line
+// holds only text, so a value that still reads as it did is kept whole, and an
+// edited number or flag stays one while the text still reads as one.
+func contextValue(was any, had bool, text string) any {
+	if had && text == contextText(was) {
+		return was
+	}
+	if was == nil {
+		return text
+	}
+	kind := reflect.TypeOf(was)
+	var (
+		v   any
+		err error
+	)
+	switch {
+	case kind.Kind() == reflect.Bool:
+		v, err = strconv.ParseBool(text)
+	case reflect.ValueOf(was).CanInt():
+		v, err = strconv.ParseInt(text, 10, 64)
+	case reflect.ValueOf(was).CanUint():
+		v, err = strconv.ParseUint(text, 10, 64)
+	case reflect.ValueOf(was).CanFloat():
+		v, err = strconv.ParseFloat(text, 64)
+	default:
+		return text
+	}
+	if err != nil {
+		return text
+	}
+	return reflect.ValueOf(v).Convert(kind).Interface()
+}
+
+func (c *expectForm) shownForm() *field.Form { return c.form }
 
 func (c *expectForm) View(width, height int) string {
 	c.form.SetWidth(width)
@@ -440,10 +715,22 @@ func (c *expectForm) View(width, height int) string {
 	return c.form.View()
 }
 
-func (c *expectForm) Keys() []string { return []string{"tab next", "↵ add", "esc cancel"} }
+func (c *expectForm) Keys() []string {
+	verb := "add"
+	if c.edit >= 0 {
+		verb = "save"
+	}
+	switch {
+	case c.onLast():
+		return []string{"↵ " + verb, "esc cancel"}
+	case c.ready():
+		return []string{"↵ next", "ctrl+s " + verb, "esc cancel"}
+	}
+	return []string{"↵ next", "esc cancel"}
+}
 
 func (c *expectForm) heading() (string, string) {
-	return "Expected tuple", "A tuple the event must produce, written out as FGA stores it."
+	return "Expected tuple", "A tuple the event must produce, written out as FGA stores it"
 }
 
 func (c *expectForm) typing() bool { return true }

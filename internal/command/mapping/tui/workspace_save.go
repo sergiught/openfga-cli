@@ -40,12 +40,16 @@ func (w *workspace) saveThen(then func() tea.Cmd) (bool, tea.Cmd) {
 		f     *mapping.File
 		wrote = true
 		err   error
+		// tidied is that the save re-laid out what was written by hand.
+		tidied bool
 	)
 	if wasFresh {
 		f, err = mapping.Create(w.path, doc)
 	} else {
 		f = w.file
+		tidies := f.Relays()
 		wrote, err = saveFile(f, doc)
+		tidied = tidies && wrote && err == nil
 	}
 	switch {
 	case wasFresh && errors.Is(err, fs.ErrExist):
@@ -69,14 +73,17 @@ func (w *workspace) saveThen(then func() tea.Cmd) (bool, tea.Cmd) {
 		return true, w.toast("nothing to save", false)
 	}
 	w.file, w.fresh, w.dirty = f, false, false
-	return true, w.wrote(doc, wasFresh)
+	return true, w.wrote(doc, wasFresh, tidied)
 }
 
 // askReformatted offers the save a layout-losing document can still have. Only
 // y saves; anything else leaves the document dirty.
 func (w *workspace) askReformatted(then func() tea.Cmd) tea.Cmd {
-	q := "Could not keep the file's layout (" + mapping.ErrLayout.Error() + "). Save it reformatted? Comments and key order are lost."
-	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save reformatted", q, "save reformatted")),
+	if w.pal != nil {
+		return w.toast("saving would drop the file's layout: close the palette, then press ctrl+s", false)
+	}
+	q := "The file's layout could not be kept (" + mapping.ErrLayout.Error() + "). Its comments and key order are lost."
+	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save it reformatted?", q, "save reformatted")),
 		func(result any) tea.Cmd {
 			if result != true {
 				return nil
@@ -101,7 +108,7 @@ func (w *workspace) saveReformatted(then func() tea.Cmd) tea.Cmd {
 		return w.toast("could not save "+w.path+": "+err.Error(), true)
 	}
 	w.file, w.fresh, w.dirty = f, false, false
-	cmd := w.wrote(doc, false)
+	cmd := w.wrote(doc, false, false)
 	if then != nil {
 		return tea.Batch(cmd, then())
 	}
@@ -124,31 +131,45 @@ func (w *workspace) shownPath() string {
 
 // wrote is what follows a write: the Apply pane's plan dropped and its events,
 // the recent list, the starting model of an Auth0-built file, and the toasts.
-func (w *workspace) wrote(doc *mapping.Document, first bool) tea.Cmd {
+func (w *workspace) wrote(doc *mapping.Document, first, tidied bool) tea.Cmd {
+	// What is in the file is counted, typed into or not.
+	w.sess.fresh = nil
+	// One save is one toast: the starting model's note joins the saved line.
+	text := fmt.Sprintf("saved %s (%s, %s)", w.shownPath(),
+		mapping.Plural(len(doc.Rules), "rule"), mapping.Plural(len(doc.Tests), "test"))
+	if tidied {
+		text += " · layout tidied"
+	}
+	var model tea.Cmd
+	if first && w.auth0 {
+		var note string
+		note, model = w.writeStartingModel()
+		if note != "" {
+			text += " · " + note
+		}
+	}
 	cmds := []tea.Cmd{
 		w.dropPlan("the file was saved"),
 		w.syncApply(),
-		w.toast(fmt.Sprintf("saved %s (%s, %s)", w.shownPath(),
-			mapping.Plural(len(doc.Rules), "rule"), mapping.Plural(len(doc.Tests), "test")), false),
+		w.done(text),
+		model,
 	}
 	// A list that cannot be written must not make the save look failed.
 	if err := rememberRecent(w.opts.RecentFile, w.path); err != nil {
 		cmds = append(cmds, w.toast("could not update the recent files: "+err.Error(), true))
-	}
-	if first && w.auth0 {
-		cmds = append(cmds, w.writeStartingModel())
 	}
 	return tea.Batch(cmds...)
 }
 
 // writeStartingModel puts the Auth0 catalog's model beside the mapping so the
 // user has something to edit and push, unless a model is already there. When
-// the session has no model it checks against this one from now on.
-func (w *workspace) writeStartingModel() tea.Cmd {
+// the session has no model it checks against this one from now on. The note is
+// what the save's toast adds; a failure comes back as its own error toast.
+func (w *workspace) writeStartingModel() (string, tea.Cmd) {
 	dir := filepath.Dir(w.path)
 	for _, name := range []string{"model.fga", "model.json"} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
-			return nil
+			return "", nil
 		}
 	}
 	data := []byte(auth0.Model())
@@ -166,14 +187,14 @@ func (w *workspace) writeStartingModel() tea.Cmd {
 		}
 	}
 	if err != nil {
-		return w.toast("could not write model.fga beside it: "+err.Error(), true)
+		return "", w.toast("could not write model.fga beside it: "+err.Error(), true)
 	}
-	cmds := []tea.Cmd{w.toast("wrote model.fga beside it: a starting model to edit, then push it with 'ofga model write'", false)}
+	var cmds []tea.Cmd
 	// A store fetch in flight is a choice the user made; the file must not cancel it.
 	if w.sess.Index.Empty() && w.model.cancel == nil {
 		cmds = append(cmds, w.useModel(modelChoice{kind: modelFile, path: target}))
 	}
-	return tea.Batch(cmds...)
+	return "wrote model.fga beside it: a starting model to edit, then push it with 'ofga model write'", tea.Batch(cmds...)
 }
 
 // saveAnswer is what the conflict dialog closes with.
@@ -186,11 +207,14 @@ const (
 
 // openConflict asks what to do about a file that is not as it was left.
 func (w *workspace) openConflict(appeared bool) tea.Cmd {
+	if w.pal != nil {
+		return w.toast("the file changed on disk: close the palette, then ctrl+s reloads it or saves over it", false)
+	}
 	return w.openOverlay(newStack(w.sess, newSaveConflict(w.sess, w.path, appeared)), func(result any) tea.Cmd {
 		switch result {
 		case answerReload:
-			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Reload",
-				"Discard your unsaved edits and load the file from disk?", "reload")),
+			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Reload the file from disk?",
+				"Your unsaved edits are lost.", "reload")),
 				func(result any) tea.Cmd {
 					if result == true {
 						return w.reload()
@@ -198,8 +222,8 @@ func (w *workspace) openConflict(appeared bool) tea.Cmd {
 					return nil
 				})
 		case answerOverwrite:
-			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save over",
-				"Replace the file on disk with your version?", "save over it")),
+			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save over the file on disk?",
+				"Your version replaces what is there now.", "save over it")),
 				func(result any) tea.Cmd {
 					if result == true {
 						return w.overwrite()
@@ -234,7 +258,7 @@ func (w *workspace) overwrite() tea.Cmd {
 		return w.toast("could not save "+w.path+": "+err.Error(), true)
 	}
 	w.file, w.fresh, w.dirty = f, false, false
-	return w.wrote(doc, wasFresh)
+	return w.wrote(doc, wasFresh, false)
 }
 
 // reload replaces the working document with the file on disk.
@@ -251,6 +275,7 @@ func (w *workspace) reload() tea.Cmd {
 		}
 		dropped := w.dropPlan("the file was reloaded")
 		w.file, w.fresh, w.dirty = nil, false, false
+		w.forgetUndo()
 		w.gen++ // as below: an edit's tick in flight is stale
 		w.enterLoadError(findings)
 		return dropped
@@ -263,10 +288,11 @@ func (w *workspace) reload() tea.Cmd {
 	w.gen++ // an edit's tick still in flight would check what this replaced
 	w.doc = *f.Doc
 	w.loadErr = nil
+	w.forgetUndo()
 	w.sess.ReadOnly = !f.Editable
-	cmds := []tea.Cmd{w.rebuild(), w.toast("reloaded "+w.path, false)}
+	cmds := []tea.Cmd{w.rebuild(), w.done("reloaded " + w.path)}
 	if w.modelDue {
-		cmds = append(cmds, w.openModelDialog())
+		cmds = append(cmds, w.chooseModel())
 	}
 	return tea.Batch(cmds...)
 }
@@ -300,9 +326,9 @@ func (c *saveConflict) Update(msg tea.Msg) (component, tea.Cmd) {
 }
 
 func (c *saveConflict) View(width, height int) string {
-	what := " changed on disk since it was opened"
+	what := " changed on disk since it was opened."
 	if c.appeared {
-		what = " appeared on disk"
+		what = " appeared on disk."
 	}
 	return wrapped(pathTail(style.SanitizeTerminal(c.path), width)+what, width, height)
 }

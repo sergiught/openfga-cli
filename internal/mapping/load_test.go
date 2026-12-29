@@ -122,14 +122,14 @@ func TestLoadHandlesCRLFAndBOM(t *testing.T) {
 }
 
 func TestLoadRefusesToEditWhatTheDocumentCannotHold(t *testing.T) {
-	// 1e+20 is how Go prints this float back, so the editor would rewrite it.
+	// A date is written back with a time of day, so the editor would rewrite it.
 	src := "version: \"1\"\nrules:\n  - name: r\n    tuples:\n      - {user: u, relation: m, object: o}\n" +
-		"tests:\n  - name: t\n    input: {n: 100000000000000000000.0}\n    expect_tuples: []\n"
-	f, err := LoadBytes("float.yaml", []byte(src))
+		"tests:\n  - name: t\n    input: {n: !!timestamp 2020-01-01}\n    expect_tuples: []\n"
+	f, err := LoadBytes("date.yaml", []byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const reason = "the editor cannot represent everything in this file; validate, test and apply still work"
+	const reason = "the editor can't represent everything in this file; validate, test and apply still work"
 	if f.Editable || f.Reason != reason {
 		t.Fatalf("Editable=%v Reason=%q", f.Editable, f.Reason)
 	}

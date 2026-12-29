@@ -125,7 +125,7 @@ func TestPastedEventsJoinTheList(t *testing.T) {
 	p = topAs[*applyPaste](t, h)
 	h.send(tea.PasteMsg{Content: `{"type"`})
 	h.press("esc")
-	if cf := topAs[*confirm](t, h); cf.title != "Discard paste" || cf.question != "Discard the pasted text?" || cf.verb != "discard" {
+	if cf := topAs[*confirm](t, h); cf.title != discardPaste || cf.detail != discardPasteDetail || cf.verb != "discard" {
 		t.Fatalf("confirm = %+v", cf)
 	}
 	h.press("n")
@@ -275,5 +275,28 @@ func TestTheEventsFileIsAWholeFileInOrder(t *testing.T) {
 	c.events[5].selected = true
 	if got := c.eventsFile(); got != events {
 		t.Fatalf("the second load whole names %q (selection %v)", got, c.selection())
+	}
+}
+
+func TestApplyFooterNamesBothStopKeys(t *testing.T) {
+	_, c := applyHarness(t, t.TempDir(), twoEvents())
+	c.applying = true
+	if got := c.Keys(); !slices.Equal(got, []string{"ctrl+c/q stop", "? help"}) {
+		t.Fatalf("keys while applying = %v", got)
+	}
+}
+
+// With nothing to change the key is still sent to the host, which refuses it in
+// a toast (TestNothingToChangeRefusesApply); the hint is what must not offer it.
+func TestApplyKeyMatchesHint(t *testing.T) {
+	for _, tc := range []struct {
+		writes, deletes int
+		want            bool
+	}{{0, 0, false}, {1, 0, true}, {0, 2, true}} {
+		_, c := applyHarness(t, t.TempDir(), twoEvents())
+		c.plan = &applyPlan{plan: &mapping.Plan{Writes: tc.writes, Deletes: tc.deletes}}
+		if hinted := slices.Contains(c.Keys(), "a apply"); hinted != tc.want {
+			t.Errorf("writes %d deletes %d: hint %v, want %v", tc.writes, tc.deletes, hinted, tc.want)
+		}
 	}
 }

@@ -24,7 +24,7 @@ func nextCommand(cmd *cobra.Command, add, drop []string) string {
 		if strings.HasPrefix(a, "-") {
 			a = "./" + a // a file typed after "--"; as it stands it would read as a flag
 		}
-		parts = append(parts, shellQuote(a))
+		parts = append(parts, cli.ShellWord(a))
 	}
 	var omitted bool
 	set := map[string]bool{}
@@ -53,7 +53,7 @@ func nextCommand(cmd *cobra.Command, add, drop []string) string {
 				if f.Name == "api-url" {
 					v = cli.RedactedURL(v)
 				}
-				parts = append(parts, "--"+f.Name, shellQuote(v))
+				parts = append(parts, "--"+f.Name, cli.ShellWord(v))
 			}
 		}
 	})

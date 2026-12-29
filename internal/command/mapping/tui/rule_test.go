@@ -41,6 +41,24 @@ func TestEnterOpensASectionWithoutRenderingFirst(t *testing.T) {
 	topAs[*actionPick](t, h)
 }
 
+func TestTheSpokeAndItsPickersJumpToTheEnds(t *testing.T) {
+	h := newHarness(t, freshRule(), nil, openSpoke)
+	hub := topAs[*ruleSpoke](t, h).hub
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"pgdown", hub.Len() - 1}, {"pgup", 0}, {"G", hub.Len() - 1}, {"g", 0}} {
+		if h.press(step.key); hub.Cursor() != step.want {
+			t.Fatalf("%s: cursor = %d, want %d", step.key, hub.Cursor(), step.want)
+		}
+	}
+	h.press("down", "enter")
+	pick := topAs[*actionPick](t, h).pick
+	if h.press("G"); pick.Cursor() != pick.Len()-1 {
+		t.Fatalf("G in the action picker: cursor = %d", pick.Cursor())
+	}
+}
+
 func TestEachRowOpensItsSection(t *testing.T) {
 	d := freshRule()
 	d.Rules[0].Iterator = &mapping.Iterator{Source: "input.x", As: "x"}
@@ -123,8 +141,7 @@ func TestRuleHubSummariesReflectEverySection(t *testing.T) {
 // A child's edit shows on the spoke when the child closes.
 func TestTheRowsFollowAChildsEdit(t *testing.T) {
 	h := newHarness(t, freshRule(), nil, openSpoke)
-	h.press("enter")
-	h.press("tab")
+	h.press("enter") // the form of an existing rule opens in When
 	h.typeText("true")
 	h.press("esc")
 	if got := rowDesc(t, topAs[*ruleSpoke](t, h), "Trigger"); got != "true" {
@@ -192,7 +209,7 @@ func TestTheHubMarksWhatMapperWouldReject(t *testing.T) {
 			When: "variables.uid != \"\"", Variables: []mapping.Variable{{Name: "uid", Expr: "input.id"}},
 			Tuples: []mapping.Tuple{tup},
 		}},
-		{"a delete rule with a patch filter", "Action", "cannot delete them", mapping.Rule{
+		{"a delete rule with a patch filter", "Action", "can't delete them", mapping.Rule{
 			Action: "delete", Filters: []mapping.TupleFilter{{Object: "group:g", Relation: "member"}},
 			Tuples: []mapping.Tuple{tup},
 		}},
@@ -227,5 +244,37 @@ func TestActionPickOnTheSameValuePostsNothing(t *testing.T) {
 	h.press("down", "enter")
 	if h.changes != 1 || d.Rules[0].Action != "delete" {
 		t.Fatalf("changes = %d, action = %q, want one change to delete", h.changes, d.Rules[0].Action)
+	}
+}
+
+// The space bar arrives as "space" (bubbletea v2), so a " " case never matched.
+func TestMappingPickerSpaceSelects(t *testing.T) {
+	pick := func(k string) (string, int, bool) {
+		d := freshRule()
+		h := newHarness(t, d, nil, func(s *Session) component { return newActionPick(s, Focus{}) })
+		h.press("down", k)
+		return d.Rules[0].Action, h.changes, h.closed
+	}
+	wantA, wantC, wantX := pick("enter")
+	if gotA, gotC, gotX := pick("space"); gotA != wantA || gotC != wantC || gotX != wantX || !wantX {
+		t.Fatalf("space = (%q, %d, %v), enter = (%q, %d, %v)", gotA, gotC, gotX, wantA, wantC, wantX)
+	}
+}
+
+// The breadcrumb names the rule that is open: "Rules › Rule › Tuples" would
+// not say which one. A long name is cut, so the hops after it stay in sight.
+func TestTheSpokeIsHeadedByItsRulesName(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"organization.member.added", "organization.member.added"},
+		{"", "(unnamed)"},
+		{"a\x1b[31mb", "ab"},
+		{strings.Repeat("long", 20), strings.Repeat("long", 7) + "lon…"},
+	} {
+		d := freshRule()
+		d.Rules[0].Name = tc.name
+		h := newHarness(t, d, nil, openSpoke)
+		if got, _ := topAs[*ruleSpoke](t, h).heading(); got != tc.want {
+			t.Errorf("a rule named %q is headed %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

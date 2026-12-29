@@ -1,15 +1,18 @@
 package tui
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/extedit"
-	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // mustLoad is what Rules and Tests say while the file does not load.
@@ -21,11 +24,30 @@ type editorDoneMsg struct{ err error }
 // enterLoadError shows a file whose YAML did not parse: its findings, on
 // Check, with nothing to edit or save. reload leaves the mode again.
 func (w *workspace) enterLoadError(fs []mapping.Finding) {
+	// The parser quotes the character it stopped at, and a tab drawn is nothing.
+	fs = slices.Clone(fs)
+	for i := range fs {
+		fs[i].Message = strings.ReplaceAll(fs[i].Message, "character '\t'", "a tab")
+	}
 	w.loadErr = fs
 	w.sess.ReadOnly = true
 	w.startTestsRun() // clears the badge: nothing loaded to test
 	w.runCheck()
 	w.active, w.focus = paneCheck, shell.FocusPanel
+}
+
+// firstLoadError is where the file stops loading, and the parser's reason.
+func (w *workspace) firstLoadError() string {
+	f := w.loadErr[0]
+	msg := style.SanitizeTerminal(f.Message)
+	// "is required" says nothing without what is, as on Check.
+	if f.Field != "" {
+		msg = style.SanitizeTerminal(f.Field) + ": " + msg
+	}
+	if f.Line > 0 {
+		msg = fmt.Sprintf("line %d:%d: %s", f.Line, f.Column, msg)
+	}
+	return msg
 }
 
 // readOnlyBanner is the line every pane starts with when the file is read-only

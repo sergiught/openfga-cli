@@ -12,7 +12,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // componentCase is one component in a state worth drawing, built on a fresh
@@ -187,7 +187,9 @@ func TestEveryComponentHonoursItsHeight(t *testing.T) {
 				if want := []rune(row); len(want) > 6 {
 					row = string(want[:6])
 				}
-				if !strings.Contains(plain(view), row) {
+				// A table pads its columns, so only the words count.
+				squeeze := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+				if !strings.Contains(squeeze(plain(view)), squeeze(row)) {
 					t.Errorf("%s at %dx%d: focused row %q missing:\n%s", c.name, sz.w, sz.h, row, plain(view))
 				}
 			}

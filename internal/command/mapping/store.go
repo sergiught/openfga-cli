@@ -106,7 +106,13 @@ func (s storeClient) ReadKept(ctx context.Context, keep func(language.Tuple) boo
 }
 
 func (s storeClient) Write(ctx context.Context, writes, deletes []language.Tuple) error {
-	req := &openfga.WriteRequest{}
+	return s.writeWith(ctx, "", writes, deletes)
+}
+
+// writeWith is Write with the model to check the tuples against, "" for the
+// client's own.
+func (s storeClient) writeWith(ctx context.Context, model string, writes, deletes []language.Tuple) error {
+	req := &openfga.WriteRequest{AuthorizationModelID: model}
 	if len(writes) > 0 {
 		req.Writes = &openfga.WriteRequestTuples{TupleKeys: tupleKeys(writes, true), OnDuplicate: openfga.OnDuplicateIgnore}
 	}

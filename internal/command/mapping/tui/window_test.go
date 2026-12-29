@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 func numbered(n int) []string {
@@ -53,5 +55,20 @@ func TestWindowAroundKeepsTheCursorVisible(t *testing.T) {
 				t.Fatalf("h=%d cursor=%d: cursor line missing in %q", h, c, out)
 			}
 		}
+	}
+}
+
+// Glyphs off: the "N more" markers are ASCII.
+func TestWindowAroundMoreMarksFoldWithGlyphsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	got := plain(windowAround(numbered(10), 5, 5))
+	for _, want := range []string{"up 4 more", "down 3 more"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if strings.ContainsAny(got, "↑↓") {
+		t.Errorf("an arrow glyph survived:\n%s", got)
 	}
 }

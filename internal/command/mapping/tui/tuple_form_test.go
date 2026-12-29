@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 )
@@ -287,9 +289,9 @@ func TestCtrlPWithoutASampleSaysWhy(t *testing.T) {
 // A6: the validator ignored commas inside {{ }} and the commit did not, so the
 // form accepted a value the document then cut in half.
 func TestContextSplitsOnlyOutsideTemplates(t *testing.T) {
-	got := splitContext(`ids={{ join(x, ",") }}, region={{ input.r }}`)
+	got, err := splitContext(`ids={{ join(x, ",") }}, region={{ input.r }}`)
 	want := []mapping.ContextEntry{{Key: "ids", Template: `{{ join(x, ",") }}`}, {Key: "region", Template: "{{ input.r }}"}}
-	if !reflect.DeepEqual(got, want) {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("splitContext = %+v, want %+v", got, want)
 	}
 	if err := vContextPairs(`ids={{ join(x, ",") }}`); err != nil {
@@ -479,4 +481,27 @@ func TestTabbingThroughAMultilineTupleWhenChangesNothing(t *testing.T) {
 			When: "input.a != \"\"\n&&\tinput.b // both\n",
 		})
 	}, openForm)
+}
+
+// Opening a tuple and leaving it must not shorten the fields nobody touched.
+func TestALongTemplateSurvivesEditingAnotherField(t *testing.T) {
+	user := "user:{{ input." + strings.Repeat("a", 1982) + " }}"
+	h, f := formOn(t, tuplesDoc(mapping.Tuple{User: user, Relation: "member", Object: "organization:acme"}), nil)
+	f.form.FocusIndex(int(fieldObject))
+	h.press("end")
+	h.typeText("x")
+	h.press("esc")
+	got := h.s.Doc.Rules[0].Tuples[0]
+	if got.User != user {
+		t.Fatalf("user has %d runes, want %d", len(got.User), len(user))
+	}
+}
+
+// The model picker covers the form, so the status row names the picker's keys.
+func TestTheModelPickerHasItsOwnKeys(t *testing.T) {
+	h, f := formOn(t, tuplesDoc(mapping.Tuple{}), mapping.IndexModel(testModel()))
+	f.form.FocusIndex(int(fieldObject))
+	h.press("ctrl+o")
+	require.NotNil(t, f.pick)
+	assert.Equal(t, []string{"↑↓ move", "↵ choose", "esc back"}, f.Keys())
 }
