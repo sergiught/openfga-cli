@@ -52,6 +52,7 @@ type (
 	planProgressMsg struct{ gen, done, total int }
 	applyDoneMsg    struct {
 		gen, applied int
+		wrote        bool  // the store may have changed
 		err          error // nil: every event was sent
 	}
 	applyProgressMsg struct{ gen, done, total int }
@@ -562,7 +563,7 @@ func (w *workspace) startApply(p *applyPlan) tea.Cmd {
 	// A stop cancels ctx, which Execute checks before each request. The
 	// request in flight runs on the workspace's context instead, so it
 	// finishes rather than being cut off halfway.
-	writer := inFlight{ctx: w.ctx, w: w.opts.Apply.Writer}
+	writer := &inFlight{ctx: w.ctx, w: w.opts.Apply.Writer}
 	if newRun := w.opts.Apply.NewRun; newRun != nil {
 		writer.w = newRun()
 	}
@@ -571,7 +572,7 @@ func (w *workspace) startApply(p *applyPlan) tea.Cmd {
 		n, err := mapping.Execute(ctx, plan, writer, func(done, total int) {
 			offer(feed, applyProgressMsg{gen: gen, done: done, total: total})
 		})
-		return applyDoneMsg{gen: gen, applied: n, err: err}
+		return applyDoneMsg{gen: gen, applied: n, wrote: writer.wrote, err: err}
 	}
 	return tea.Batch(w.spin.Tick, run, readFeed(feed))
 }
@@ -601,8 +602,9 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	if slices.ContainsFunc(p.plan.Events[:msg.applied], func(ep mapping.EventPlan) bool { return ep.Index == c.unsure }) {
 		c.unsure = 0
 	}
-	// An older record of the store holds until something is written to it.
-	if wrote(p.plan, msg.applied, msg.err) {
+	// An older record of the store holds until something is written to it, or
+	// a run goes through, changes or none.
+	if msg.wrote || msg.err == nil {
 		c.forgetRuns(w.opts.Apply.StoreID)
 	}
 	if msg.err == nil {
@@ -620,25 +622,6 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	}
 	c.setReport(w.applyReport(p.plan, msg.applied, msg.err))
 	return nil
-}
-
-// wrote is whether an apply of p that got applied events through may have
-// changed the store. A run that went through counts, changes or none.
-func wrote(p *mapping.Plan, applied int, err error) bool {
-	if err == nil {
-		return true
-	}
-	for _, ep := range p.Events[:applied] {
-		if len(ep.Changes) > 0 {
-			return true
-		}
-	}
-	// The answer may be what was lost, and not the write.
-	if f, ok := serverFailure(err); ok && !f.unsent {
-		return true
-	}
-	// One that goes out in several requests may be partly written.
-	return !p.Events[applied].Atomic
 }
 
 // stopApply is ctrl+c or q while applying: Execute returns before its next
@@ -739,8 +722,17 @@ func offer(feed chan<- tea.Msg, msg tea.Msg) {
 type inFlight struct {
 	ctx context.Context
 	w   mapping.TupleWriter
+	// wrote is whether a request may have changed the store: one that went
+	// through, or whose answer may be what was lost, and not the write.
+	wrote bool
 }
 
-func (f inFlight) Write(_ context.Context, writes, deletes []language.Tuple) error {
-	return f.w.Write(f.ctx, writes, deletes)
+func (f *inFlight) Write(_ context.Context, writes, deletes []language.Tuple) error {
+	err := f.w.Write(f.ctx, writes, deletes)
+	if err == nil {
+		f.wrote = true
+	} else if lost, ok := serverFailure(err); ok && !lost.unsent {
+		f.wrote = true
+	}
+	return err
 }

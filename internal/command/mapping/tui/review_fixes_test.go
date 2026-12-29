@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/openfga/mapper/language"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
@@ -233,5 +234,39 @@ func TestEveryRunGetsAWriterOfItsOwn(t *testing.T) {
 		h.confirmApply()
 		h.settleApply()
 		require.Equal(t, want, runs, h.applyBody())
+	}
+}
+
+// An event sent in several requests says nothing by itself: the older record
+// holds until one of them may have reached the store.
+func TestAnEventInSeveralRequestsKeepsTheOlderRecordUntilOneIsWritten(t *testing.T) {
+	for name, tc := range map[string]struct {
+		at   int // the request that fails, 0 for a stop before the first
+		err  error
+		kept bool
+	}{
+		"stopped before the first": {0, nil, true},
+		"first refused":            {1, errRefusedIt, true},
+		"first never sent":         {1, errRefused, true},
+		"first timed out":          {1, errTimedOut, false},
+		"second refused":           {2, errRefusedIt, false},
+		"second never sent":        {2, errRefused, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{}
+			h := teamWs(t, store, added(1))
+			h.w.apply.earlier = []pastRun{{store: applyStoreID, report: []string{"the older run"}}}
+			h.w.opts.Apply.Writer = &failingWriter{store: store, at: tc.at, err: tc.err}
+			ep := &h.planned().Events[0]
+			gone := ep.Changes[0]
+			gone.Action = language.ActionDelete
+			ep.Atomic, ep.Changes = false, append(ep.Changes, gone)
+			h.confirmApply()
+			if tc.at == 0 {
+				h.press("ctrl+c")
+			}
+			h.settleApply()
+			require.Equal(t, tc.kept, len(h.w.apply.earlier) == 1, h.applyBody())
+		})
 	}
 }
