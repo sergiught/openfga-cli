@@ -120,7 +120,7 @@ jobs:
         # ever stops working.
         env:
           OFGA_E2E_REQUIRE_KEYRING: '1'
-        # The playground's tests take longer than go's limit of ten minutes here.
+        # Some packages take longer here than Go's default timeout of ten minutes.
         run: go test -race -timeout 30m ./...
 
   lint:
