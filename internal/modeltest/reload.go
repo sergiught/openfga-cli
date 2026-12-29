@@ -19,11 +19,15 @@ const unreadName = "could not read the file"
 func Reload(ws *Workspace) (*Workspace, error) {
 	out := *ws
 	m := ws.Manifest
-	if m != nil && !ws.fromFlags && m.path != "" {
+	if m != nil && m.path != "" {
 		fresh, err := parseManifest(m.path)
+		if errors.Is(err, fs.ErrNotExist) && ws.flags.complete() {
+			fresh, err = &Manifest{Version: 1, path: m.path}, nil
+		}
 		if err != nil {
 			return nil, err
 		}
+		ws.flags.over(fresh)
 		m, out.Manifest = fresh, fresh
 	}
 

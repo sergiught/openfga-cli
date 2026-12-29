@@ -33,6 +33,22 @@ func (o WorkspaceOptions) empty() bool {
 	return o.Model == "" && len(o.Fixtures) == 0 && len(o.Tests) == 0
 }
 
+// complete reports whether the options make a workspace without a manifest.
+func (o WorkspaceOptions) complete() bool { return o.Model != "" && len(o.Tests) > 0 }
+
+// over replaces the fields of m that o sets.
+func (o WorkspaceOptions) over(m *Manifest) {
+	if o.Model != "" {
+		m.Model = o.Model
+	}
+	if len(o.Fixtures) > 0 {
+		m.Fixtures = o.Fixtures
+	}
+	if len(o.Tests) > 0 {
+		m.Tests = o.Tests
+	}
+}
+
 // LoadWorkspace loads and validates an ofga workspace rooted at path, using
 // only what's on disk. See LoadWorkspaceWith to override or supply model,
 // fixtures, or tests from flags.
@@ -106,7 +122,7 @@ func loadWorkspaceWithOptions(path string, opts WorkspaceOptions) (*Workspace, e
 		}
 		root = filepath.Dir(manifestPath)
 	} else if errors.Is(ferr, ErrWorkspaceNotFound) {
-		if opts.Model == "" || len(opts.Tests) == 0 {
+		if !opts.complete() {
 			return nil, fmt.Errorf("no ofga.yaml found in %s or any parent directory; running from flags requires at least --model and --tests", root)
 		}
 		m = &Manifest{Version: 1, path: filepath.Join(root, "ofga.yaml")}
@@ -114,21 +130,13 @@ func loadWorkspaceWithOptions(path string, opts WorkspaceOptions) (*Workspace, e
 		return nil, ferr
 	}
 
-	if opts.Model != "" {
-		m.Model = opts.Model
-	}
-	if len(opts.Fixtures) > 0 {
-		m.Fixtures = opts.Fixtures
-	}
-	if len(opts.Tests) > 0 {
-		m.Tests = opts.Tests
-	}
+	opts.over(m)
 
 	ws, err := buildManifestWorkspace(m, root, root)
 	if err != nil {
 		return nil, err
 	}
-	ws.fromFlags = true
+	ws.flags = opts
 	// A `<name>.test.yaml` (or .test.yml) path argument names a single file to
 	// run, even with flags set — restrict the workspace to it, mirroring
 	// loadSingleTestFile on the no-options branch, so
