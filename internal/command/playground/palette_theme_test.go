@@ -292,6 +292,19 @@ func TestPaletteThemePreviewRestoresOnOtherCloses(t *testing.T) {
 		nm, _ := tm.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 		return nm
 	})
+	previewThenClose(t, "a question", func(tm tea.Model) tea.Model {
+		m := tm.(Model)
+		m.modelApplying = true
+		nm, _ := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		if m = nm.(Model); m.confirm == nil || m.pal != nil {
+			t.Fatal("ctrl+c did not ask in the palette's place")
+		}
+		nm, _ = m.Update(key("esc"))
+		if nm.(Model).confirm != nil {
+			t.Fatal("esc left the question open")
+		}
+		return nm
+	})
 	previewThenClose(t, "non-theme row", func(tm tea.Model) tea.Model {
 		for range "Theme: dracula" {
 			tm, _ = tm.Update(key("backspace"))
