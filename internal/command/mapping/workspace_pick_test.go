@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/mapping"
 )
 
 // A model belongs to its store: the one configured, by profile, flag or
@@ -25,6 +26,7 @@ func TestAnotherStoreGetsNoModelOfTheConfiguredOne(t *testing.T) {
 		storeB = "01BX5ZZKBKACTAV9WEVGEMMVRZ"
 		modelA = "01CX5ZZKBKACTAV9WEVGEMMVRZ"
 		modelB = "01DX5ZZKBKACTAV9WEVGEMMVRZ"
+		newerB = "01EX5ZZKBKACTAV9WEVGEMMVRZ"
 	)
 	for name, set := range map[string]func(*testing.T, *cli.CLI, *config.Profile, *cobra.Command){
 		"profile": func(_ *testing.T, _ *cli.CLI, p *config.Profile, _ *cobra.Command) { p.ModelID = modelA },
@@ -41,6 +43,7 @@ func TestAnotherStoreGetsNoModelOfTheConfiguredOne(t *testing.T) {
 			configtest.Isolate(t)
 			var mu sync.Mutex
 			var wrote []string
+			latest := modelB
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch {
@@ -51,7 +54,9 @@ func TestAnotherStoreGetsNoModelOfTheConfiguredOne(t *testing.T) {
 					mu.Unlock()
 					_, _ = w.Write([]byte(`{}`))
 				case strings.HasSuffix(r.URL.Path, "/authorization-models"):
-					_, _ = w.Write([]byte(`{"authorization_models":[{"id":"` + modelB + `","schema_version":"1.1"}]}`))
+					mu.Lock()
+					defer mu.Unlock()
+					_, _ = w.Write([]byte(`{"authorization_models":[{"id":"` + latest + `","schema_version":"1.1"}]}`))
 				default:
 					w.WriteHeader(http.StatusNotFound)
 				}
@@ -64,18 +69,19 @@ func TestAnotherStoreGetsNoModelOfTheConfiguredOne(t *testing.T) {
 			c.Config.Set("default", p)
 			opts := New(c).workspaceOptions(cmd, nil)
 			tuples := []language.Tuple{{User: "user:a", Relation: "member", Object: "team:x"}}
-			write := func(id string) (body, resume string) {
+			send := func(to mapping.TupleWriter) string {
 				t.Helper()
-				target, why := opts.UseStore(id)
-				if target == nil {
-					t.Fatal(why)
-				}
-				if err := target.Writer.Write(t.Context(), tuples, nil); err != nil {
+				if err := to.Write(t.Context(), tuples, nil); err != nil {
 					t.Fatal(err)
 				}
 				mu.Lock()
 				defer mu.Unlock()
-				return wrote[len(wrote)-1], target.Resume("m.yaml", "", 2)
+				return wrote[len(wrote)-1]
+			}
+			publish := func(model string) {
+				mu.Lock()
+				defer mu.Unlock()
+				latest = model
 			}
 
 			// Stopped before any write, the model was never read.
@@ -85,21 +91,42 @@ func TestAnotherStoreGetsNoModelOfTheConfiguredOne(t *testing.T) {
 			if target, _ := opts.UseStore(storeB); target.ListModels != "ofga model list --store-id "+storeB {
 				t.Errorf("lists the models with %q", target.ListModels)
 			}
-			body, resume := write(storeB)
-			if strings.Contains(body, "authorization_model_id") {
-				t.Errorf("the write to the other store names a model: %s", body)
+			// Every run takes the latest model as it starts, keeps it to its
+			// end, and resumes with it.
+			picked, why := opts.UseStore(storeB)
+			if picked == nil {
+				t.Fatal(why)
 			}
-			if strings.Contains(resume, modelA) || !strings.HasSuffix(resume, "--store-id "+storeB+" --model-id "+modelB) {
-				t.Errorf("resume = %q, want the other store and its latest model", resume)
+			for run, m := range []struct{ model, next string }{{modelB, newerB}, {newerB, modelB}} {
+				to := picked.NewRun()
+				if got := picked.Resume("m.yaml", "", 2); !strings.HasSuffix(got, " --model-id MODEL_ID") {
+					t.Errorf("run %d: resume before its first write = %q", run, got)
+				}
+				for range 2 {
+					if body := send(to); !strings.Contains(body, `"authorization_model_id":"`+m.model+`"`) {
+						t.Errorf("run %d: wrote %s, want model %s", run, body, m.model)
+					}
+					publish(m.next)
+				}
+				if got := picked.Resume("m.yaml", "", 2); !strings.HasSuffix(got, "--store-id "+storeB+" --model-id "+m.model) {
+					t.Errorf("run %d: resume = %q, want the other store and model %s", run, got, m.model)
+				}
 			}
 			other, _ := opts.UseStore(storeB)
 			if m, err := other.LoadModel(t.Context()); err != nil || m.ID != modelB {
 				t.Errorf("the other store's model = %v, %v", m, err)
 			}
-			body, resume = write(applyStoreID)
-			if !strings.Contains(body, modelA) {
+			own, why := opts.UseStore(applyStoreID)
+			if own == nil {
+				t.Fatal(why)
+			}
+			if own.NewRun != nil {
+				t.Error("the configured store has a model of its own to write with")
+			}
+			if body := send(own.Writer); !strings.Contains(body, modelA) {
 				t.Errorf("the configured store lost its model: %s", body)
 			}
+			resume := own.Resume("m.yaml", "", 2)
 			if strings.Contains(resume, "--store-id") {
 				t.Errorf("resume = %q for the configured store", resume)
 			}

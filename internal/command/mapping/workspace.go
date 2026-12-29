@@ -142,7 +142,7 @@ func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string)
 	}
 	flags := resumeFlags(cmd)
 	sc := storeClient{cl}
-	var writer mapping.TupleWriter = sc
+	var newRun func() mapping.TupleWriter
 	resumeFlagsNow := func() []string { return flags }
 	// A store chosen in the editor is in no configuration, so the command to
 	// resume with has to name it.
@@ -150,12 +150,15 @@ func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string)
 		flags = withStoreFlag(withoutFlag(flags, "--model-id"), r.StoreID)
 		// Nothing can unset a configured model on the command line, and the
 		// shell it is pasted into still has it, so the command names the
-		// store's latest model instead.
+		// model the run was written with instead.
 		if r.ModelID != "" {
-			lw := &latestModelWriter{storeClient: sc}
-			writer = lw
+			run := &latestModelWriter{}
+			newRun = func() mapping.TupleWriter {
+				run = &latestModelWriter{storeClient: sc}
+				return run
+			}
 			resumeFlagsNow = func() []string {
-				return append(slices.Clone(flags), "--model-id", cmp.Or(lw.model, tui.ModelIDPlaceholder))
+				return append(slices.Clone(flags), "--model-id", cmp.Or(run.model, tui.ModelIDPlaceholder))
 			}
 		}
 	}
@@ -178,7 +181,8 @@ func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string)
 			return s.Name
 		},
 		Reader: sc,
-		Writer: writer,
+		Writer: sc,
+		NewRun: newRun,
 		Hints:  applyHints,
 		Resume: func(path, eventsPath string, from int) string {
 			return resumeLine(path, eventsPath, from, resumeFlagsNow())
@@ -186,9 +190,9 @@ func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string)
 	}, ""
 }
 
-// latestModelWriter notes the store's latest model at the first write, for the
-// command that resumes. The writes themselves name no model. It is read only
-// once the writes are over.
+// latestModelWriter writes one run with the store's latest model at its first
+// write, and notes it for the command that resumes, which reads it only once the
+// writes are over.
 type latestModelWriter struct {
 	storeClient
 	asked bool
@@ -198,12 +202,13 @@ type latestModelWriter struct {
 func (w *latestModelWriter) Write(ctx context.Context, writes, deletes []language.Tuple) error {
 	if !w.asked {
 		w.asked = true
-		// Without it the command says where one goes.
+		// Without it the server picks the model of each write, and the
+		// command says where one goes.
 		if m, err := w.cl.AuthorizationModels.ReadLatest(ctx); err == nil {
 			w.model = m.ID
 		}
 	}
-	return w.storeClient.Write(ctx, writes, deletes)
+	return w.writeWith(ctx, w.model, writes, deletes)
 }
 
 // listStores is the stores the profile can read, by the order the server gives

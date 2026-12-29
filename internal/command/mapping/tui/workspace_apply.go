@@ -563,6 +563,9 @@ func (w *workspace) startApply(p *applyPlan) tea.Cmd {
 	// request in flight runs on the workspace's context instead, so it
 	// finishes rather than being cut off halfway.
 	writer := inFlight{ctx: w.ctx, w: w.opts.Apply.Writer}
+	if newRun := w.opts.Apply.NewRun; newRun != nil {
+		writer.w = newRun()
+	}
 	run := func() tea.Msg {
 		defer close(feed)
 		n, err := mapping.Execute(ctx, plan, writer, func(done, total int) {

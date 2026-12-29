@@ -67,6 +67,9 @@ type ApplyTarget struct {
 	Name   func(ctx context.Context) string
 	Reader mapping.TupleReader
 	Writer mapping.TupleWriter
+	// NewRun, when set, is the Writer of one run: Resume then speaks of the
+	// run started last.
+	NewRun func() mapping.TupleWriter
 	// LoadModel reads this store's model, for Options.LoadStoreModel once the
 	// store is the one chosen.
 	LoadModel func(ctx context.Context) (*openfga.AuthorizationModel, error)

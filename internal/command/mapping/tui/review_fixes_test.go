@@ -216,3 +216,22 @@ func TestAnErrorIsShownOverAWarning(t *testing.T) {
 	rows := spoke.rows()
 	require.Contains(t, rows[len(rows)-1].Desc, "does not compile")
 }
+
+// A second apply to the same store must not go through the first one's writer,
+// whose model may no longer be the latest.
+func TestEveryRunGetsAWriterOfItsOwn(t *testing.T) {
+	store := &fakeStore{}
+	h := teamWs(t, store, added(3))
+	h.w.opts.Apply.Writer = nil
+	runs := 0
+	h.w.opts.Apply.NewRun = func() mapping.TupleWriter {
+		runs++
+		return store
+	}
+	for want := 1; want <= 2; want++ {
+		h.planned()
+		h.confirmApply()
+		h.settleApply()
+		require.Equal(t, want, runs, h.applyBody())
+	}
+}
