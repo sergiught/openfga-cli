@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/openfga/openfga/pkg/tuple"
 )
 
 // Problem is one thing wrong with a document. Blocking problems stop a save;
@@ -201,13 +203,64 @@ func objectShape(object string) string {
 		return ""
 	}
 	colon := indexOutside(object, ':')
-	if colon < 0 && strings.Contains(object, "{{") {
-		return ""
-	}
-	if colon <= 0 || colon == len(object)-1 {
+	if colon == 0 || colon == len(object)-1 || (colon < 0 && !strings.Contains(object, "{{")) {
 		return fmt.Sprintf("object %q is not type:id", object)
 	}
+	if why := objectRefused(filled(object)); why != "" {
+		return fmt.Sprintf("object %q %s", object, why)
+	}
 	return ""
+}
+
+const strayCharacter = `is not type:id: it has a space or an extra ":" or "#"`
+
+// objectRefused is why the server takes no object of this text, or "". The text
+// has a type and an id.
+func objectRefused(object string) string {
+	if !tuple.IsValidObject(object) {
+		return strayCharacter
+	}
+	return ""
+}
+
+// userRefused is objectRefused for a user.
+func userRefused(user string) string {
+	switch {
+	case tuple.IsValidUser(user):
+		return ""
+	case tuple.IsValidUser(strings.ReplaceAll(user, "*", "x")):
+		return `is not type:id#relation: "*" can't have a relation`
+	}
+	return strayCharacter
+}
+
+// filterRefused is why the server reads nothing for a filter's user or object,
+// or "". A read takes any text without a space, more than a write does.
+func filterRefused(text string) string {
+	if strings.ContainsAny(filled(text), " \t\n\f\r") {
+		return "has a space, which the server refuses"
+	}
+	return ""
+}
+
+// filled is text with a plain value for each template, so what is written around
+// them can be checked. The first brings the type when no colon is written.
+func filled(text string) string {
+	value := "x"
+	if indexOutside(text, ':') < 0 {
+		value = "x:x"
+	}
+	var b strings.Builder
+	for {
+		before, rest, found := strings.Cut(text, "{{")
+		b.WriteString(before)
+		if !found {
+			return b.String()
+		}
+		b.WriteString(value)
+		value = "x"
+		_, text, _ = strings.Cut(rest, "}}")
+	}
 }
 
 // userShape is objectShape for a user. A filter may leave the id out, as in
@@ -217,15 +270,19 @@ func userShape(user string, filter bool) string {
 		return ""
 	}
 	colon := indexOutside(user, ':')
-	if colon < 0 && strings.Contains(user, "{{") {
-		return ""
-	}
-	if colon <= 0 || (!filter && colon == len(user)-1) {
+	if colon == 0 || (!filter && colon == len(user)-1) || (colon < 0 && !strings.Contains(user, "{{")) {
 		return fmt.Sprintf("user %q is not type:id", user)
 	}
 	id := user[colon+1:]
 	if hash := indexOutside(id, '#'); hash >= 0 && ((hash == 0 && !filter) || hash == len(id)-1) {
 		return fmt.Sprintf("user %q is not type:id#relation", user)
+	}
+	why := userRefused(filled(user))
+	if filter {
+		why = filterRefused(user)
+	}
+	if why != "" {
+		return fmt.Sprintf("user %q %s", user, why)
 	}
 	return ""
 }
@@ -245,6 +302,9 @@ func filterObjectShape(object string) string {
 		// patch fails at apply and a delete changes nothing.
 		return fmt.Sprintf("the filter object %q needs a type: use %q for every %s, or %q",
 			object, object+":", object, object+":<id>")
+	}
+	if why := filterRefused(object); why != "" {
+		return fmt.Sprintf("the filter object %q %s", object, why)
 	}
 	return ""
 }

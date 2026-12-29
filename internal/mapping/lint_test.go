@@ -560,6 +560,20 @@ func TestLintLiteralWithoutType(t *testing.T) {
 		{tuples, "object", ":x", `object ":x" is not type:id`},
 		{tuples, "object", "{{ t }}:", `object "{{ t }}:" is not type:id`},
 		{tuples, "object", ":{{ x }}", `object ":{{ x }}" is not type:id`},
+		{tuples, "object", "doc:a:b", `object "doc:a:b" is not type:id: it has a space or an extra ":" or "#"`},
+		{tuples, "object", "doc:a:{{ x }}", `object "doc:a:{{ x }}" is not type:id: it has a space or an extra ":" or "#"`},
+		{tuples, "object", "doc:{{ x }} b", `object "doc:{{ x }} b" is not type:id: it has a space or an extra ":" or "#"`},
+		{tuples, "object", "{{ x }} b", `object "{{ x }} b" is not type:id: it has a space or an extra ":" or "#"`},
+		{tuples, "object", "doc:a#b", `object "doc:a#b" is not type:id: it has a space or an extra ":" or "#"`},
+		{[]string{filt}, "object", "doc:{{ x }} b", `the filter object "doc:{{ x }} b" has a space, which the server refuses`},
+		{[]string{filt}, "user", "user:a b", `user "user:a b" has a space, which the server refuses`},
+		// A read takes more than a write does.
+		{[]string{filt}, "object", "doc:a:b", ""},
+		{[]string{filt}, "user", "user:a:b", ""},
+		{tuples, "user", "user:a:b", `user "user:a:b" is not type:id: it has a space or an extra ":" or "#"`},
+		{tuples, "user", "user:{{ x }} ", `user "user:{{ x }} " is not type:id: it has a space or an extra ":" or "#"`},
+		{tuples, "user", "group:{{ g }}#a#b", `user "group:{{ g }}#a#b" is not type:id: it has a space or an extra ":" or "#"`},
+		{tuples, "user", "group:*#member", `user "group:*#member" is not type:id#relation: "*" can't have a relation`},
 		{tuples, "user", "anne", `user "anne" is not type:id`},
 		{tuples, "user", "user:", `user "user:" is not type:id`},
 		{tuples, "user", "{{ t }}:", `user "{{ t }}:" is not type:id`},
@@ -586,6 +600,9 @@ func TestLintLiteralWithoutType(t *testing.T) {
 		{all, "user", "group:{{ g }}#member", ""},
 		{all, "user", `user:{{ a + "#" }}`, ""},
 		{all, "user", "{{ x }}", ""},
+		{all, "user", "{{ t }}{{ x }}", ""},
+		{all, "user", "{{ x }}#member", ""},
+		{all, "user", `user:{{ a ? "b c" : "d" }}-{{ e }}`, ""},
 	} {
 		for _, where := range tc.where {
 			got := lint(where, tc.field, tc.value)

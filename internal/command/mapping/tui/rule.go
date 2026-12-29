@@ -60,7 +60,7 @@ func (c *ruleSpoke) rows() []picker.Item {
 		if c.s.Quiet && row.section == "tuples" && !r.WritesTuples() && len(r.Filters) == 0 {
 			desc = newRuleGuidance
 		}
-		if p, ok := firstProblem(problems, c.at.Rule, row.section); ok {
+		if p, ok := sectionProblem(problems, c.at.Rule, row.section); ok {
 			desc = ProblemMark(p) + " " + p.Message
 			if row.section == "tuples" && isGuided(r) {
 				desc = newRuleGuidance
@@ -83,23 +83,13 @@ func isGuided(r *mapping.Rule) bool {
 	return r.New && !r.WritesTuples() && len(r.Filters) == 0
 }
 
-// firstProblem is rule's first problem in section. The "rule has no tuples
-// yet" problem is filed under "tuple"; it surfaces on the Tuples row, which is
-// where the user fixes it.
-func firstProblem(ps []mapping.Problem, rule int, section string) (mapping.Problem, bool) {
-	for _, p := range ps {
-		if p.Rule == rule && p.Section == section {
-			return p, true
-		}
-	}
-	if section == "tuples" {
-		for _, p := range ps {
-			if p.Rule == rule && p.Section == "tuple" {
-				return p, true
-			}
-		}
-	}
-	return mapping.Problem{}, false
+// sectionProblem is the problem that speaks for a section of rule. Those of a
+// tuple are filed under "tuple" and surface on the Tuples row, which is where the
+// user fixes them.
+func sectionProblem(ps []mapping.Problem, rule int, section string) (mapping.Problem, bool) {
+	return worstOf(ps, func(p mapping.Problem) bool {
+		return p.Rule == rule && (p.Section == section || section == "tuples" && p.Section == "tuple")
+	})
 }
 
 func triggerSummary(r *mapping.Rule) string {

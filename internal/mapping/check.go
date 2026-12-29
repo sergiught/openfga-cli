@@ -24,6 +24,8 @@ type Finding struct {
 	// filters or tuple, and "" when unknown.
 	Rule    int    `json:"-"`
 	Section string `json:"-"`
+	// Warning is Problem's: the model doubts it, but the mapping can be saved.
+	Warning bool `json:"-"`
 }
 
 // Check returns every reason the file is not valid. ix may be nil (no model check).
@@ -76,7 +78,7 @@ func Check(f *File, ix *ModelIndex) []Finding {
 			}
 		}
 		out = append(out, Finding{Line: line, Column: col, Field: field, Message: p.Message,
-			Rule: p.Rule, Section: p.Section})
+			Rule: p.Rule, Section: p.Section, Warning: p.Warning})
 	}
 	return out
 }

@@ -185,3 +185,34 @@ func TestALostRunSaysHowToResumeWhenItsStoreIsLeft(t *testing.T) {
 		}
 	}
 }
+
+// A model warning in the same part of a rule must not hide that it does not
+// compile, neither in the list of rules nor in the rule's own rows.
+func TestAnErrorIsShownOverAWarning(t *testing.T) {
+	doc := &mapping.Document{Rules: []mapping.Rule{{Name: "r", When: `input.type == "a"`, Tuples: []mapping.Tuple{
+		{User: "user:{{ input. }}", Relation: "member", Object: "robot:1"},
+	}}}}
+	s := NewSession(t.Context(), doc, &mapping.ModelIndex{Types: map[string][]string{"user": nil, "team": {"member"}}})
+	lint := mapping.Lint(doc, s.Index)
+	require.NotEmpty(t, lint)
+	require.Empty(t, mapping.Blocking(lint), "the model only warns")
+
+	// What only warns is not told twice, in Check's words too.
+	s.Findings = []mapping.Finding{{Rule: 0, Section: "tuple", Message: lint[0].Message, Warning: true}}
+	require.Equal(t, lint, s.withFindings(lint))
+
+	s.Findings = []mapping.Finding{{Rule: 0, Section: "tuple", Message: "does not compile"}}
+	all := s.withFindings(lint)
+	for _, got := range []func() (mapping.Problem, bool){
+		func() (mapping.Problem, bool) { return worstProblem(all, 0) },
+		func() (mapping.Problem, bool) { return sectionProblem(all, 0, "tuples") },
+	} {
+		p, ok := got()
+		require.True(t, ok)
+		require.False(t, p.Warning)
+		require.Equal(t, "does not compile", p.Message)
+	}
+	spoke := newRuleSpoke(s, Focus{Rule: 0})
+	rows := spoke.rows()
+	require.Contains(t, rows[len(rows)-1].Desc, "does not compile")
+}

@@ -135,9 +135,15 @@ func ruleRowDesc(name, event, tuples string) string {
 // worstProblem is the problem that speaks for rule i: a blocking one if there
 // is any, otherwise the first warning.
 func worstProblem(ps []mapping.Problem, i int) (mapping.Problem, bool) {
+	return worstOf(ps, func(p mapping.Problem) bool { return p.Rule == i })
+}
+
+// worstOf is the first blocking problem that is about what is asked for, or its
+// first warning.
+func worstOf(ps []mapping.Problem, about func(mapping.Problem) bool) (mapping.Problem, bool) {
 	var warning *mapping.Problem
 	for _, p := range ps {
-		if p.Rule != i {
+		if !about(p) {
 			continue
 		}
 		if !p.Warning {
