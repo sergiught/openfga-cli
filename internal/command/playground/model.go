@@ -423,6 +423,7 @@ type Model struct {
 
 	storeCreating    bool
 	storeDeleting    bool
+	leftWrites       int  // on their way still, for what is no longer open
 	quitWarned       bool // told once that a write is on its way
 	storeCreateGen   int
 	storeDeleteGen   int
@@ -2021,9 +2022,7 @@ func (m *Model) clearResourcePending() {
 	m.modelApplyGen++
 	m.tupleMutationGen++
 	m.assertionWriteGen++
-	m.modelApplying = false
-	m.tupleMutating = false
-	m.assertionsWriting = false
+	m.leaveWrites(&m.modelApplying, &m.tupleMutating, &m.assertionsWriting)
 	m.dropQuery()
 	if !m.storeCreating && !m.storeDeleting {
 		m.mutationStatus = ""
@@ -2490,8 +2489,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.forgetFailures()
 	m.answered = false
 	m.answer = answerNone // nothing has been heard from this server
-	m.storeCreating = false
-	m.storeDeleting = false
+	m.leaveWrites(&m.storeCreating, &m.storeDeleting)
 	m.mutationStatus = ""
 	m.restoreQuestion()
 	m.populateProfiles()

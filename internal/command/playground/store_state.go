@@ -214,6 +214,7 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	m.cancelChangesLoad()
 	m.queryStop()
 	m.dropObjectTuples()
+	m.leaveWrites(&m.modelApplying, &m.tupleMutating, &m.assertionsWriting)
 	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, storeProfile: m.profile}
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
 	// A "/" find belongs to the rows it was typed against. One still being

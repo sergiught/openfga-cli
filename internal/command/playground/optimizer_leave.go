@@ -27,7 +27,28 @@ const quitToast = "quit-while-writing"
 // writeOnItsWay is whether a write other than a model's waits for its answer. A
 // model's has a question of its own in quit.
 func (m Model) writeOnItsWay() bool {
-	return m.tupleMutating || m.assertionsWriting || m.storeCreating || m.storeDeleting
+	return m.tupleMutating || m.assertionsWriting || m.storeCreating || m.storeDeleting || m.leftWrites > 0
+}
+
+// leaveWrites is called when what the writes are for is left. They still run, and
+// quitting would cut them off.
+func (m *Model) leaveWrites(running ...*bool) {
+	for _, r := range running {
+		if *r {
+			m.leftWrites++
+			*r = false
+		}
+	}
+}
+
+// writeEnded takes in that a write was answered: the running one, or one that
+// was left.
+func (m *Model) writeEnded(running *bool, left bool) {
+	if left {
+		m.leftWrites = max(0, m.leftWrites-1)
+	} else {
+		*running = false
+	}
 }
 
 // quit is leaving the program. Every way out comes through here, so that it asks

@@ -211,6 +211,75 @@ func TestCtrlCWarnsOnceWhileAWriteIsOnItsWay(t *testing.T) {
 	}
 }
 
+// Leaving the store, its model or the server does not end a write: quitting
+// would still cut it off.
+func TestCtrlCWarnsOfAWriteThatWasLeft(t *testing.T) {
+	writes := map[string]struct {
+		begin func(m *Model)
+		end   func(m Model) tea.Msg
+	}{
+		"model": {
+			func(m *Model) { m.modelApplying = true },
+			func(m Model) tea.Msg {
+				return modelAppliedMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), modelID: "model-9"}
+			},
+		},
+		"tuple": {
+			func(m *Model) { m.tupleMutating = true },
+			func(m Model) tea.Msg {
+				return tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), key: ownerTuple("user:anne")}
+			},
+		},
+		"assertions": {
+			func(m *Model) { m.assertionsWriting = true },
+			func(m Model) tea.Msg {
+				return assertionsWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.assertionWriteGen), modelID: m.modelID}
+			},
+		},
+		"store create": {
+			func(m *Model) { m.storeCreating = true },
+			func(m Model) tea.Msg {
+				return storeCreatedMsg{origin: m.mutationOrigin("", "", m.storeCreateGen), store: openfga.Store{ID: "s9", Name: "nine"}}
+			},
+		},
+		"store delete": {
+			func(m *Model) { m.storeDeleting = true },
+			func(m Model) tea.Msg {
+				return storeDeletedMsg{origin: m.mutationOrigin("", "", m.storeDeleteGen), id: "s9"}
+			},
+		},
+	}
+	leave := map[string]func(m *Model){
+		"another store": func(m *Model) { m.selectStore(openfga.Store{ID: "store-2", Name: "two"}) },
+		"another model": func(m *Model) { m.clearResourcePending(); m.modelID = "model-2" },
+		"store gone":    func(m *Model) { m.loseStore() },
+		"store deleted": func(m *Model) { m.closeStore() },
+		"another profile": func(m *Model) {
+			m.activateResolved(config.Resolved{Profile: "other", APIURL: "http://other", StoreID: "store-2"}, m.client, "switched")
+		},
+	}
+	for name, w := range writes {
+		for how, away := range leave {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				m := playground(t, 141, 38)
+				m.beginLoad()
+				w.begin(&m)
+				end := w.end(m)
+				away(&m)
+				warned, quit := pressQuits(t, m, "ctrl+c")
+				require.False(t, quit)
+				assert.Contains(t, toastText(warned), stillWriting)
+				_, quit = pressQuits(t, warned, "ctrl+c")
+				assert.True(t, quit)
+
+				m = feed(t, m, end)
+				_, quit = pressQuits(t, m, "ctrl+c")
+				assert.True(t, quit, "the write has ended: %s", toastText(m))
+			})
+		}
+	}
+}
+
 // A question standing over the write does not take the warning's place.
 func TestCtrlCWarnsOverAQuestionToo(t *testing.T) {
 	m := keyed(t, playground(t, 141, 38), "4", "enter", "d")

@@ -585,7 +585,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil && msg.origin.server == m.apiURL {
 			m.dropOverview(msg.origin.storeID)
 		}
-		if m.staleMutation(msg.origin, m.modelApplyGen) {
+		left := m.staleMutation(msg.origin, m.modelApplyGen)
+		m.writeEnded(&m.modelApplying, left)
+		if left {
 			// A failure is said wherever the person is now: nothing else will.
 			// A success over a connection that was left needs no words.
 			switch {
@@ -600,7 +602,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		m.modelApplying = false
 		m.mutationStatus = ""
 		// A question about the write alone has nothing left to ask.
 		if m.confirm != nil && m.confirm.writing {
@@ -918,11 +919,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case assertionsWrittenMsg:
 		m.endLoad()
-		if m.staleMutation(msg.origin, m.assertionWriteGen) {
+		left := m.staleMutation(msg.origin, m.assertionWriteGen)
+		m.writeEnded(&m.assertionsWriting, left)
+		if left {
 			cmd := m.lateAssertionWrite(msg.origin, msg.err)
 			return m, cmd
 		}
-		m.assertionsWriting = false
 		m.mutationStatus = ""
 		draft := m.assertDraft
 		m.assertDraft = nil
@@ -1055,10 +1057,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case storeCreatedMsg:
 		m.endLoad()
-		if m.staleMutation(msg.origin, m.storeCreateGen) {
+		left := m.staleMutation(msg.origin, m.storeCreateGen)
+		m.writeEnded(&m.storeCreating, left)
+		if left {
 			return m, m.lateStoreWrite("create", msg.origin, msg.err)
 		}
-		m.storeCreating = false
 		m.mutationStatus = ""
 		draft := m.storeDraft
 		m.storeDraft = nil
@@ -1113,10 +1116,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ephemeralStoreID, m.ephemeralModelID = "", ""
 			m.refreshProfileRows()
 		}
-		if m.staleMutation(msg.origin, m.storeDeleteGen) {
+		left := m.staleMutation(msg.origin, m.storeDeleteGen)
+		m.writeEnded(&m.storeDeleting, left)
+		if left {
 			return m, m.lateStoreWrite("delete", msg.origin, msg.err)
 		}
-		m.storeDeleting = false
 		m.mutationStatus = ""
 		if msg.err != nil {
 			return m, m.toastWriteErr("delete the store", msg.err)
@@ -1164,11 +1168,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.dropAnswers()
 			}
 		}
-		if m.staleMutation(msg.origin, m.tupleMutationGen) {
+		left := m.staleMutation(msg.origin, m.tupleMutationGen)
+		m.writeEnded(&m.tupleMutating, left)
+		if left {
 			cmd := m.lateTupleWrite(msg)
 			return m, cmd
 		}
-		m.tupleMutating = false
 		m.mutationStatus = ""
 		draft := m.tupleDraft
 		m.tupleDraft = nil
