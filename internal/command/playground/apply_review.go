@@ -143,7 +143,7 @@ func (m *Model) readNewest() tea.Cmd {
 	r.gen, r.reading, r.unread = m.newestGen, true, false
 	m.review = &r
 	m.beginLoad()
-	ctx, cl, storeID, gen := m.ctx, m.client, m.storeID, m.newestGen
+	ctx, cl, storeID, gen := m.reqCtx, m.client, m.storeID, m.newestGen
 	return func() tea.Msg {
 		newest, err := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(storeID))
 		if err != nil {
@@ -159,9 +159,15 @@ func (m Model) takeNewest(msg newestModelMsg) (tea.Model, tea.Cmd) {
 	if m.review == nil || m.review.gen != msg.gen {
 		return m, nil
 	}
-	m.heard(msg.err)
 	r := *m.review
 	r.reading = false
+	// What it was about went meanwhile: the next key looks again.
+	if !m.reviewHolds(&r) {
+		r.unread = true
+		m.keepFocus(func() { m.review = &r })
+		return m, nil
+	}
+	m.heard(msg.err)
 	// It was not older after all: whether it was the newest was never learned.
 	if msg.err == nil && msg.id == r.modelID {
 		m.modelIsLatest, m.modelIsOlder, m.modelFollows = true, false, true
@@ -326,6 +332,10 @@ func (m Model) handleReviewApplyKey(key string) (tea.Model, tea.Cmd) {
 		}
 	case "r":
 		if r.unread {
+			if !m.reviewHolds(r) {
+				m.review = nil
+				return m.applyEditor()
+			}
 			return m, m.readNewest()
 		}
 	case "j":
@@ -342,11 +352,16 @@ func (m Model) handleReviewApplyKey(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// reviewHolds reports whether what r compared with is still what is open.
+func (m Model) reviewHolds(r *applyReview) bool {
+	return r.connGen == m.connGen && r.storeID == m.storeID && r.modelID == m.modelID
+}
+
 // writeReviewed is the write the review was about.
 func (m Model) writeReviewed(r *applyReview) (tea.Model, tea.Cmd) {
 	m.review = nil
 	// Something landed under it: look again.
-	if r.connGen != m.connGen || r.storeID != m.storeID || r.modelID != m.modelID {
+	if !m.reviewHolds(r) {
 		return m.applyEditor()
 	}
 	return m.writeModel(r)

@@ -197,3 +197,37 @@ func TestAVersionThatTurnsOutNewestIsNotCalledOlder(t *testing.T) {
 	assert.True(t, m.modelApplying)
 	assert.Nil(t, m.review)
 }
+
+// The store may go, and its models with it, while the newest one is read.
+func TestTheNewestModelOfAStoreThatWentWritesNothing(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		leave func(*Model)
+	}{
+		{"store gone", func(m *Model) { m.loseStore() }},
+		{"other store", func(m *Model) {
+			m.replaceStoreState("store-2", "Other", "model-9")
+			m.modelLoaded, m.modelDSL = true, reviewOld
+		}},
+		{"other model", func(m *Model) { m.modelID, m.modelDSL = "model-9", reviewOld }},
+		{"other connection", func(m *Model) { m.connGen++ }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, log := olderEditing(t, 120, 36, reviewNewest, nil)
+			m, _ = save(t, m, added)
+			require.True(t, m.review.reading)
+			tt.leave(&m)
+			answer := m.answer
+
+			nm, cmd := send(t, m, newestModelMsg{gen: m.review.gen, id: m.review.modelID, dsl: reviewOld})
+			collectMsgs(cmd)
+			assert.False(t, nm.modelApplying, "written to what the review was not about")
+			assert.Empty(t, log.sent)
+			assert.False(t, nm.modelIsLatest)
+			assert.Equal(t, answer, nm.answer, "the answer is not this connection's")
+			assert.False(t, nm.review.reading, "the review waits for good")
+			assert.True(t, nm.review.unread)
+			assert.Equal(t, added, nm.editor.Value())
+		})
+	}
+}
