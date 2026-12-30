@@ -219,6 +219,7 @@ func (m *Model) dropAnswers() {
 	for _, k := range m.modeKept {
 		had = had || k.has && k.res.mode != ""
 	}
+	m.cancelPath()
 	m.cancelWhy()
 	m.forgetAnswers()
 	if refused {
@@ -289,6 +290,10 @@ type Model struct {
 
 	// What belongs to the open store is in there, to be replaced as a whole.
 	storeState
+
+	// rel is the relation panel of the Model section. It is not the store's, so
+	// that another store's model can keep the relation open.
+	rel relationPanel
 
 	recorder      *apilog.Recorder
 	apiLogSel     int      // selection index into Snapshot, 0 = newest (top)
@@ -568,6 +573,9 @@ type Model struct {
 	// kept is each store's question, for when it is switched back to.
 	kept    map[keptKey]keptQuestion
 	editing bool // a form (query or takeover) is capturing keys
+	// The one running search for a check's path; pathGen drops late answers.
+	pathCancel context.CancelFunc
+	pathGen    int
 	// The one running Why; resGen drops late answers.
 	whyCancel context.CancelFunc
 
@@ -625,7 +633,14 @@ type Model struct {
 	lastEditorDSL  string // last DSL value diagnostics were computed for
 	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
 	editorApplyRev uint64 // editor revision last sent to the server
-	opt            optimizer
+	// applyCopies says that assertions follow that write to the new version.
+	applyCopies bool
+	// review is shown before a write, nil with none. It stays with the text
+	// when the store is found gone, so it is not part of storeState.
+	review *applyReview
+	// newestGen numbers the reads of the newest model a review asks for.
+	newestGen int
+	opt       optimizer
 
 	// API Logs.
 	apiLogTop     int             // the newest-first place of the list's first row
@@ -1308,11 +1323,11 @@ func (m *Model) resize() {
 		// Resize: update dimensions, preserving the scroll offset where the
 		// diagram is laid out as before.
 		oldW, oldExpanded := m.graphVP.Width(), maps.Clone(m.graphExpanded)
-		m.graphVP.SetWidth(w)
+		m.graphVP.SetWidth(m.graphWidth())
 		m.graphVP.SetHeight(m.graphBodyHeight())
 		if len(m.graph.Types) > 0 {
 			m.graphVP.SetContent(m.renderGraph())
-			m.keepGraphInView(oldW != w || !maps.Equal(oldExpanded, m.graphExpanded))
+			m.keepGraphInView(oldW != m.graphVP.Width() || !maps.Equal(oldExpanded, m.graphExpanded))
 		}
 	}
 	// A resize can shrink the editor height enough to push the cursor's line
@@ -1362,6 +1377,10 @@ func (m *Model) resize() {
 	// A resize that leaves the form's width alone does not rebuild it; it
 	// still needs the new height.
 	m.qform.SetHeight(h - 2)
+	// How many rows of the relation panel lead somewhere depends on the height.
+	if m.relationOpen() && m.rel.inside {
+		m.enterPanel(m.rel.at)
+	}
 }
 
 // setResPathOnly switches the resolution view between the full tree and the
@@ -1381,6 +1400,9 @@ func (m *Model) refreshResVP() {
 	}
 	// vals carry the query the resolution ran for: [user, relation, object].
 	user, relation, object := m.result.vals[0], m.result.vals[1], m.result.vals[2]
+	if p := m.result.path; p != nil {
+		fga.AddChain(m.resTree, p.chain(user))
+	}
 	tree := m.resTree
 	if m.resPathOnly {
 		tree = fga.GrantedPath(tree)
@@ -1388,7 +1410,10 @@ func (m *Model) refreshResVP() {
 	// A denied check is never on the path view, so this says only why an allowed
 	// one has nothing to draw.
 	none := "no path to draw here"
-	if m.resCut {
+	switch p := m.result.path; {
+	case p != nil && p.tooBig:
+		none = notFoundWords()
+	case m.resCut:
 		none = "not every branch was checked"
 	}
 	body := lipgloss.Wrap(style.Faint.Render(none), m.resVP.Width(), "")
@@ -1867,6 +1892,7 @@ func (m *Model) setQueryError(msg string) {
 	m.noteUnanswered(queryModes[m.qmode])
 	m.dropQuery()
 	if m.qmode == 0 {
+		m.cancelPath()
 		m.cancelWhy()
 	}
 	m.setResult(queryResultMsg{err: errors.New(msg)})
@@ -2660,6 +2686,7 @@ func (m *Model) renewReqCtx() {
 		m.reqCancel()
 	}
 	m.reqCtx, m.reqCancel = context.WithCancel(m.ctx)
+	m.cancelPath()
 	m.cancelEditor() // its file belongs to the store or connection before
 }
 

@@ -86,6 +86,7 @@ func (m *Model) closeStore() tea.Cmd {
 	m.dropResultToasts()
 	m.setAssertions(nil) // a run of them is called off
 	m.forgetDelete()
+	m.cancelPath()
 	m.cancelWhy()
 	m.replaceStoreState("", "", "")
 	m.forgetFailures()

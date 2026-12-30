@@ -17,7 +17,7 @@ func TestQuittingFromAnErrorDialogShowsTheQuestion(t *testing.T) {
 	}
 	for name, start := range map[string]func(*testing.T) Model{
 		"edits":   edited,
-		"a write": func(t *testing.T) Model { return optimizing(t) },
+		"a write": func(t *testing.T) Model { return optimizing(t, false) },
 		"rewrites": func(t *testing.T) Model {
 			d, _ := writeDialog(t, referenceDSL(t), true)
 			m := sized(t, d.(Model), 120, 36)

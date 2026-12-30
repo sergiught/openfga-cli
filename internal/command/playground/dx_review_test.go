@@ -68,7 +68,12 @@ func TestApplyingAnUneditedModelWritesNothing(t *testing.T) {
 	// An older version applied as it is becomes the newest again.
 	older := latest
 	older.modelIsLatest = false
-	if m, _ = older.Update(ctrlS); !m.(Model).modelApplying {
+	m, _ = older.Update(ctrlS)
+	if mm = m.(Model); mm.review == nil {
+		t.Fatal("an older version was written without asking")
+	}
+	m, _ = mm.Update(newestModelMsg{gen: mm.review.gen, err: errors.New("unreachable")})
+	if m, _ = m.Update(key("y")); !m.(Model).modelApplying {
 		t.Fatal("an older version could not be restored")
 	}
 }

@@ -30,6 +30,44 @@ func readerTree(children ...*fga.ResNode) *fga.ResNode {
 	return &fga.ResNode{Name: "document:roadmap#reader", Op: fga.ResUnion, Children: children}
 }
 
+func TestDeniedWhySaysTheAnswerInOneSentence(t *testing.T) {
+	const name = "document:roadmap#reader"
+	nobody := readerTree(&fga.ResNode{Name: name, Users: []string{"user:anne"}})
+	// One side of an "and" holds, or the user is listed where the tuple does not count.
+	held := readerTree(&fga.ResNode{Name: name, Users: []string{"user:zed"}, Granted: true})
+	listed := readerTree(&fga.ResNode{Name: name, Users: []string{"user:zed"}})
+	for _, size := range [][2]int{{141, 38}, {80, 24}} {
+		for tree, want := range map[*fga.ResNode]string{
+			nobody: "user:zed is in none of these.",
+			held:   "None of these branches gives user:zed reader.",
+			listed: "None of these branches gives user:zed reader.",
+		} {
+			m := deniedWhy(t, size[0], size[1], tree, false)
+			seen := plainView(m)
+			assert.Contains(t, seen, want, "at %v", size)
+			// The line has the blank row's place, so the tree keeps its rows.
+			assert.Contains(t, seen, "direct", "at %v", size)
+			_, h := m.sh.MainSize()
+			assert.Equal(t, h-2, m.resVP.Height(), "at %v", size)
+		}
+	}
+}
+
+// What was not all checked may still hold the user.
+func TestPartlyCheckedWhyDoesNotSayNone(t *testing.T) {
+	m := deniedWhy(t, 141, 38, readerTree(&fga.ResNode{Users: []string{"user:anne"}}), true)
+	assert.NotContains(t, plainView(m), "none of these")
+	assert.NotContains(t, plainView(m), "None of these")
+}
+
+func TestAllowedWhyHasNoVerdictLine(t *testing.T) {
+	m := afterRun(whyModel(t))
+	m, _ = send(t, m, key("w"))
+	m, _ = send(t, m, treeReply(m))
+	assert.NotContains(t, plainView(m), "none of these")
+	assert.Contains(t, plainView(m), resTogglePath)
+}
+
 func TestDeniedWhyOffersNoGrantingPath(t *testing.T) {
 	m := deniedWhy(t, 141, 38, readerTree(&fga.ResNode{Users: []string{"user:anne"}}), false)
 	assert.NotContains(t, plainView(m), resTogglePath)

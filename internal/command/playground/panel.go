@@ -4,7 +4,9 @@ package playground
 // list in a wide window, over it in a narrow one.
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -22,7 +24,7 @@ func (m Model) hasDetail() bool {
 	case secStores:
 		return len(m.stores) > 0
 	case secModel:
-		return m.opt.view == optReview
+		return m.opt.view == optReview || m.relationOpen()
 	case secTuples:
 		return len(m.tuples) > 0 && m.tuplesList != nil && len(m.tuplesList.Model.VisibleItems()) > 0
 	case secChanges:
@@ -60,7 +62,8 @@ func (m Model) panelShown() bool {
 	if m.sh.SideBySide() {
 		return !m.panelShut()
 	}
-	return m.detailFull
+	// An open relation covers a narrow window without being asked to.
+	return m.detailFull || m.relationOpen()
 }
 
 // splitNarrow reports whether a panel would cover the list.
@@ -110,9 +113,14 @@ func (m Model) sidePanel() *shell.Panel {
 		return nil
 	}
 	// In a wide window the review panel stays.
-	p.Closable = m.splitNarrow() || m.section != secModel
+	p.Closable = m.splitNarrow() || m.section != secModel || m.relationOpen()
 	p.Focused = m.focus == shell.FocusPanel && (m.splitNarrow() || m.panelFocus)
-	p.Buttons = append(p.Buttons, m.panelButtons()...)
+	if m.relationOpen() {
+		p.Focused = m.rel.inside // the keys walk the card until then
+	}
+	if !m.relationOpen() { // whose buttons are at its foot
+		p.Buttons = append(p.Buttons, m.panelButtons()...)
+	}
 	p.Scroll = min(m.panelOff, m.sh.PanelMaxScroll(p))
 	return p
 }
@@ -128,7 +136,7 @@ func (m Model) panelButtons() []widget.Button {
 
 // panelHints are the status row's words for the keys that scroll the panel.
 func (m Model) panelHints() []string {
-	covering := m.detailShown()
+	covering := m.detailShown() || m.relationOpen()
 	if m.section == secAPILogs || !covering && !m.panelFocused() {
 		return nil
 	}
@@ -153,7 +161,17 @@ func (m *Model) followPanelItem() {
 	if item == m.panelFor {
 		return
 	}
-	m.panelFor, m.panelOff = item, 0
+	was := m.panelFor
+	m.panelFor = item
+	if !m.relationOpen() || !m.cli.Config.DefinitionShown() {
+		m.panelOff = 0
+		return
+	}
+	// The definition of a type stays where it is while its relations are walked.
+	if !strings.HasPrefix(was, m.definitionItem()) {
+		m.panelOff = 0
+	}
+	m.revealDefinition()
 }
 
 // panelItem names what the panel is about, so another item starts at its top
@@ -173,6 +191,13 @@ func (m Model) panelItem() string {
 		}
 	case secModel:
 		item = strconv.Itoa(m.opt.cursor)
+		if m.relationOpen() {
+			item = m.graphSel + "#" + m.rel.rel
+			if m.cli.Config.DefinitionShown() {
+				w, h := m.panelSize()
+				item = fmt.Sprintf("%s%s %dx%d", m.definitionItem(), m.rel.rel, w, h)
+			}
+		}
 	case secTuples:
 		if k, ok := m.selectedTuple(); ok {
 			item = fga.FormatTuple(k)
@@ -226,6 +251,9 @@ func (m *Model) openPanel() {
 func (m Model) closePanel() (tea.Model, tea.Cmd) {
 	m.panelFocus = false
 	switch {
+	case m.relationOpen():
+		cmd := m.closeRelation()
+		return m, cmd
 	case m.splitNarrow():
 		m.detailFull = false
 	case m.section == secTestResults:
@@ -272,7 +300,8 @@ func (m Model) panelKey(key string) (tea.Model, tea.Cmd, bool) {
 	if key == "v" && m.splitNarrow() && (m.section == secProfiles || m.section == secStores) {
 		return handled(m, nil)
 	}
-	if !m.hasDetail() {
+	// The keys of an open relation are the graph's.
+	if !m.hasDetail() || m.relationOpen() {
 		return m, nil, false
 	}
 	logs, tests := m.section == secAPILogs, m.section == secTestResults

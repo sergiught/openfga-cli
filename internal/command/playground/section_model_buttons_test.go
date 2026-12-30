@@ -47,7 +47,7 @@ func TestTheDiagramHasItsButtons(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 150, 42).(Model)
 	assert.Equal(t, []string{"Edit"}, titleTexts(m))
 	assert.Contains(t, headingRow(t, m, "Edit"), "Model")
-	for _, hint := range []string{"m versions", "o optimize", "v cost"} {
+	for _, hint := range []string{"↵ open", "m versions", "o optimize", "v cost"} {
 		assert.Contains(t, statusRow(m), hint)
 	}
 	for _, name := range []string{"Switch model", "Optimize model", "Benchmark model", "Cost view", "Reload"} {
@@ -180,4 +180,12 @@ func TestADragThatPicksNoCardSelectsNothing(t *testing.T) {
 		n = feed(t, n, tea.MouseReleaseMsg{X: to[0], Y: to[1], Button: tea.MouseLeft})
 		assert.Equal(t, m.graphSel, n.graphSel, name)
 	}
+}
+
+func TestTheDefinitionIsDrawnAgainAfterAThemeChange(t *testing.T) {
+	m := definitionOpen(t, 150, 42)
+	before := m.sidePanel().Body
+	useTheme(t, "dracula")
+	m.redraw()
+	assert.NotEqual(t, before, m.sidePanel().Body)
 }

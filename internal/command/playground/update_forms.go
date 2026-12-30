@@ -39,6 +39,9 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	dw := m.formWidth(kind)
 	m.formKind = kind
 	focus := 0
+	if kind == formWriteTuple {
+		m.reask = nil // the check this form was offered for, if it was
+	}
 	switch kind {
 	case formCreateStore:
 		m.form = buildCreateStoreForm(dw)
@@ -765,6 +768,7 @@ func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx 
 	m.resFromAssert = false
 	if mode == "check" {
 		m.assertExplain = false // this question takes over the result
+		m.cancelPath()
 		m.cancelWhy()
 	}
 	m.queryPendingGen = m.queryGen

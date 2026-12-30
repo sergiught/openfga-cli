@@ -11,8 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
-
-	"github.com/sergiught/openfga-cli/internal/sandbox"
 )
 
 // relationsAsked sends a list-relations question from the fields and feeds the
@@ -37,12 +35,7 @@ func relationsAsked(t *testing.T, m Model, user, object string, relations []stri
 
 func TestListRelationsSaysWhatARealServerCouldNotCheck(t *testing.T) {
 	m := sizedModel(t, 130, 34)
-	session, err := sandbox.Start(t.Context(), sandbox.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = session.Close() })
-	cl, err := openfga.NewClient(session.Endpoint())
+	cl, err := openfga.NewClient(startSandbox(t).Endpoint())
 	if err != nil {
 		t.Fatal(err)
 	}

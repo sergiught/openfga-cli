@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/optimize"
@@ -73,6 +74,7 @@ type optimizer struct {
 	dialogScroll int           // first diff line shown
 	dialogDiff   []string      // Before → After list then unified diff of the applied rewrites, built on open
 	writeBench   *bench.Result // answer check of the applied rewrites
+	carry        *applyReview  // the assertions the write dialog can copy
 	writeNoGraph string        // builder message when there is no weighted graph: the check can't run, write is allowed
 	writeErr     string        // last write failure, shown in the dialog
 	errNoGraph   bool          // err is the no-weighted-graph notice: a warning, not a failure
@@ -440,7 +442,16 @@ func (m *Model) openWriteDialog() tea.Cmd {
 	m.opt.dialog, m.opt.dialogScroll = true, 0
 	m.opt.writeBench, m.opt.writeNoGraph, m.opt.writeErr = nil, "", ""
 	m.opt.dialogDiff = dialogBody(m.opt.subset.Applied, before, after)
-	return m.startBench(optKindWrite, m.opt.proto, m.opt.subset.After.Proto)
+	m.opt.carry = nil
+	var read tea.Cmd
+	if next, err := modeltest.LoadModelBytes([]byte(after)); err == nil {
+		m.opt.carry = &applyReview{modelID: m.modelID, next: next.SDK, waited: !m.assertionsKnown()}
+		if m.assertionsKnown() {
+			m.opt.carry.take(m.assertions)
+		}
+		read = m.readAssertions()
+	}
+	return tea.Batch(m.startBench(optKindWrite, m.opt.proto, m.opt.subset.After.Proto), read)
 }
 
 // dialogBody lists each applied rewrite's before and after, then the unified
@@ -464,6 +475,7 @@ func dialogBody(applied []optimize.Finding, before, after string) []string {
 func (m *Model) closeWriteDialog() {
 	m.opt.dialog, m.opt.dialogScroll, m.opt.dialogDiff = false, 0, nil
 	m.opt.writeBench, m.opt.writeNoGraph, m.opt.writeErr = nil, "", ""
+	m.opt.carry = nil
 	m.invalidateSelection()
 }
 
@@ -494,6 +506,12 @@ func (m *Model) handleDialogKey(key string) tea.Cmd {
 		page := max(1, diffH-1)
 		d := map[string]int{"pgup": -page, "pgdown": page, "home": -optJump, "g": -optJump, "end": optJump, "G": optJump}[key]
 		m.scrollDialog(d)
+	case "c":
+		if r := m.opt.carry; r != nil && r.fit > 0 && !m.modelApplying {
+			next := *r
+			next.copy = !next.copy
+			m.opt.carry = &next
+		}
 	case "y":
 		if m.modelApplying {
 			return m.wbStatus(toast.Info, "The model is still being applied. Wait for it to finish.")
@@ -514,7 +532,16 @@ func (m *Model) handleDialogKey(key string) tea.Cmd {
 		n := len(m.opt.subset.Applied)
 		m.mutationStatus = "writing optimized model…"
 		m.status = m.mutationStatus
-		apply := applyModelCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), dsl)
+		var from []openfga.Assertion
+		behind := 0
+		if r := m.opt.carry; r != nil {
+			behind = len(r.assertions)
+			if r.copy {
+				from = r.assertions
+			}
+		}
+		m.applyCopies = len(from) > 0
+		apply := applyAndCopyCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), dsl, from, behind, m.modelIsLatest)
 		return func() tea.Msg {
 			msg := apply()
 			if am, ok := msg.(modelAppliedMsg); ok {

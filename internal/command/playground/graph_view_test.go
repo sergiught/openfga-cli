@@ -259,7 +259,7 @@ func TestGraphFooterNoCardKeysOnEmptyModel(t *testing.T) {
 	}
 }
 
-func TestGraphClickSelectsThenExpands(t *testing.T) {
+func TestGraphClickSelectsThenOpens(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "big", graph: largeGraph()})
 	m, _ = m.Update(key("3"))
@@ -276,8 +276,8 @@ func TestGraphClickSelectsThenExpands(t *testing.T) {
 	if mm.graphSel != target.Type || mm.focus != shell.FocusPanel {
 		t.Fatalf("click should select %s and focus panel", target.Type)
 	}
-	if !clickAt(mm, x, y).graphExpanded[target.Type] {
-		t.Error("second click should expand")
+	if !clickAt(mm, x, y).relationOpen() {
+		t.Error("second click should open a relation")
 	}
 }
 
@@ -821,14 +821,14 @@ func cardOf(t *testing.T, m Model, typ string) string {
 	return ""
 }
 
-func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
+func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 150, 42).(Model)
 	org := cardOf(t, m, "organization")
 	require.Contains(t, regionIDs(m), org)
 
 	// Hover tints the card and changes nothing else.
 	plain := m.View().Content
-	x, y := regionAt(t, m, org)
+	x, y := cardName(t, m, "organization") // a relation's row lights alone
 	hovered := feed(t, m, tea.MouseMotionMsg{X: x, Y: y})
 	assert.Equal(t, org, hovered.hover)
 	assert.NotEqual(t, plain, hovered.View().Content)
@@ -836,7 +836,9 @@ func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
 	assert.Equal(t, m.graphSel, hovered.graphSel)
 
 	compact := m.graphExpanded["organization"]
-	m = clickID(t, m, org)
+	x, y = cardName(t, m, "organization") // a relation's row would open it
+	m.guard = hit.Repeat{}
+	m = pressAt(t, m, x, y)
 	assert.Equal(t, "organization", m.graphSel)
 	assert.Equal(t, compact, m.graphExpanded["organization"])
 
@@ -855,7 +857,7 @@ func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
 
 	// Panned, the cards are still where they are drawn.
 	m = clickID(t, m, cardOf(t, m, "organization"))
-	assert.NotEqual(t, was, m.graphExpanded["organization"], "a second press expands")
+	assert.True(t, m.relationOpen(), "a second press opens a relation")
 }
 
 func TestOnlyTheSelectedCardIsTinted(t *testing.T) {
@@ -929,54 +931,5 @@ func TestAModelOpensOnTheFirstTypeWithRelations(t *testing.T) {
 		if name == "large" && m.graphSel != want || !m.hasRelations(m.graphSel) {
 			t.Errorf("%s: opens on %q, want one with relations (the first is %q)", name, m.graphSel, want)
 		}
-	}
-}
-
-func sampleDSL(t *testing.T, name string) string {
-	t.Helper()
-	dsl, err := os.ReadFile("../../sandbox/samples/" + name + "/model.fga")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(dsl)
-}
-
-// openSampleWithDSL is openSample with the model's text, which the
-// Definition tab is read from.
-func openSampleWithDSL(t *testing.T, name string, w, h int) tea.Model {
-	t.Helper()
-	m := openSample(t, name, w, h)
-	m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: sampleModelGraph(t, name), dsl: sampleDSL(t, name)})
-	return m
-}
-
-// words drops the line breaks and indents wrapping adds.
-func words(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }
-
-func TestGraphEnterTogglesExpansion(t *testing.T) {
-	m := loadedFocused(largeGraph())
-	// The opening card may be a type without relations.
-	for range m.(Model).graphBounds {
-		if mm := m.(Model); mm.hasRelations(mm.graphSel) {
-			break
-		}
-		m, _ = m.Update(key("tab"))
-	}
-	sel := m.(Model).graphSel
-	m, _ = m.Update(key("enter"))
-	mm := m.(Model)
-	if !strings.Contains(ansi.Strip(mm.graphVP.View()), "←user") {
-		t.Error("expanded card should show relation detail")
-	}
-	if !mm.graphExpanded[sel] {
-		t.Fatalf("expand failed: %v", mm.graphExpanded)
-	}
-	m, _ = m.Update(key("enter"))
-	mm = m.(Model)
-	if strings.Contains(ansi.Strip(mm.graphVP.View()), "←user") {
-		t.Error("collapsed card should hide relation detail")
-	}
-	if mm.graphExpanded[sel] {
-		t.Fatalf("collapse failed: %v", mm.graphExpanded)
 	}
 }

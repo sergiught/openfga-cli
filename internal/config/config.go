@@ -173,6 +173,7 @@ type Config struct {
 	Motion                    string              `toml:"motion,omitempty"`
 	Appearance                string              `toml:"appearance,omitempty"`
 	Sidebar                   string              `toml:"sidebar,omitempty"`
+	Definition                string              `toml:"definition,omitempty"`
 	PendingCredentialCleanups []CredentialCleanup `toml:"pending_credential_cleanup,omitempty" json:"-"`
 	Profiles                  map[string]Profile  `toml:"profiles"`
 
@@ -290,6 +291,10 @@ func (c *Config) SidebarMode() string {
 	}
 	return ""
 }
+
+// DefinitionShown is whether the playground's relation panel shows the type's
+// definition, not the explanation of the relation.
+func (c *Config) DefinitionShown() bool { return c.Definition == "open" }
 
 // resolvePath computes the config file path: an explicit OPENFGA_CONFIG wins,
 // otherwise the platform-appropriate default is used.

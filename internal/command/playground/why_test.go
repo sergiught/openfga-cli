@@ -846,22 +846,3 @@ func TestWhyClaimsNothingItDidNotCheck(t *testing.T) {
 		}
 	}
 }
-
-const groupModel = `type team
-  relations
-    define member: [user, user:*, team#member]
-type folder
-  relations
-    define owner: [user]
-    define viewer: owner
-type document
-  relations
-    define parent: [folder]
-    define viewer: [user, user:*, team#member] or viewer from parent
-`
-
-func users(u ...string) *fga.ResNode { return &fga.ResNode{Users: u} }
-
-func node(op fga.ResOp, kids ...*fga.ResNode) *fga.ResNode {
-	return &fga.ResNode{Op: op, Children: kids}
-}

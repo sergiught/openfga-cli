@@ -44,12 +44,16 @@ type storeState struct {
 	queryCancel     context.CancelFunc
 	querySince      time.Time
 	queryPendingOne bool
+	assertReread    string // model whose assertions are read as it opens
+	reviewedWrite   bool   // the model being written was looked at first
 
 	// tupleDraft is what the user submitted in the Write Tuple form, and
 	// tupleDraftSection the section they were in: a failed write reopens the
 	// form with these, unless they have moved on.
 	tupleDraft        []string
 	tupleDraftSection section
+	// reask is the denied check the Write Tuple form was opened from.
+	reask *queryResultMsg
 	// lastWritten is the tuple last written from the form, to start the next
 	// one from.
 	lastWritten *openfga.TupleKey
@@ -92,7 +96,7 @@ type storeState struct {
 	// pinned above the graph viewport so scrolling never hides it.
 	graphHeader string
 	// graphTop is the pane row the diagram starts on while graphHeld, which is
-	// from a card opening or closing until the next model or window size.
+	// from a new layout of a large model until the next model or window size.
 	graphTop  int
 	graphHeld bool
 	// graphStale says the model on hand is not laid out yet: that waits for the
@@ -108,9 +112,6 @@ type storeState struct {
 	// shown when that lands.
 	graphReveal  graphPlace
 	graphAwaited bool
-	// graphWidened is the same for an opened card, whose whole width is shown
-	// when its layout lands.
-	graphWidened graphPlace
 	// graphFocusEdges draws only the selected card's edges; large models
 	// start with it on, `a` toggles it.
 	graphFocusEdges bool
@@ -215,7 +216,11 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	m.queryStop()
 	m.dropObjectTuples()
 	m.leaveWrites(&m.modelApplying, &m.tupleMutating, &m.assertionsWriting)
+	typ := m.graphSel
 	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, storeProfile: m.profile}
+	if m.rel.open {
+		m.graphSel = typ // the next model may have the open relation too
+	}
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
 	// A "/" find belongs to the rows it was typed against. One still being
 	// typed stays, so that the next letters don't act as commands.

@@ -42,3 +42,18 @@ func (g Graph) Accepts(subject, relation, object, condition string) bool {
 	}
 	return false
 }
+
+// Lacks reports whether neither the condition on a tuple nor the context of a
+// question gives a value to some parameter of the condition.
+func (g Graph) Lacks(cond openfga.RelationshipCondition, context map[string]any) bool {
+	if g.src == nil {
+		return false
+	}
+	for name := range g.src.Conditions[cond.Name].Parameters {
+		_, own := cond.Context[name]
+		if _, given := context[name]; !own && !given {
+			return true
+		}
+	}
+	return false
+}

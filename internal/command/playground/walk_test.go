@@ -16,10 +16,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
@@ -122,6 +124,9 @@ func walkStates(t *testing.T) map[string]walkState {
 		states["filtered "+name] = on(walkData, sec, keys("/", "a", "enter"))
 	}
 	more := map[string]walkState{
+		// Model
+		"definition open": on(walkData, secModel, keys("d")),
+
 		// Changes
 		"changes entry open": on(walkData, secChanges, keys("enter")),
 
@@ -129,7 +134,7 @@ func walkStates(t *testing.T) map[string]walkState {
 		"query typing": on(walkData, secQuery, keys("enter", "u")),
 		"query allowed": on(walkData, secQuery, func(t *testing.T, m Model) Model {
 			m.qform.SetValues(longQuestion[:])
-			return withAnswer(m, queryResultMsg{vals: longQuestion, ok: true, ms: 14})
+			return withAnswer(m, queryResultMsg{vals: longQuestion, ok: true, ms: 14, path: &longPath})
 		}),
 		"query denied": on(walkData, secQuery, func(t *testing.T, m Model) Model {
 			m.qform.SetValues(longQuestion[:])
@@ -142,7 +147,7 @@ func walkStates(t *testing.T) map[string]walkState {
 		}),
 		"query tree": on(walkData, secQuery, func(t *testing.T, m Model) Model {
 			m.qform.SetValues(longQuestion[:])
-			m = withAnswer(m, queryResultMsg{vals: longQuestion, ok: true, ms: 14})
+			m = withAnswer(m, queryResultMsg{vals: longQuestion, ok: true, ms: 14, path: &longPath})
 			m = press(t, m, "w")
 			root := node(0, users("user:anne"), users("team:eng#member"))
 			root.NotDenied = true // as the reply to an allowed check says
@@ -176,10 +181,13 @@ func walkStates(t *testing.T) map[string]walkState {
 		"weighted graph": on(walkData, secModel, keys("v")),
 		// The first type has no relations, so the second tab reaches one
 		// whose card expands.
-		"detail Model":  on(walkData, secModel, keys("tab", "tab")),
-		"card expanded": on(walkData, secModel, keys("tab", "tab", "enter")),
-		"editor":        on(walkData, secModel, keys("e", "esc")),
-		"editor insert": on(walkData, secModel, keys("e", "i")),
+		"detail Model":            on(walkData, secModel, keys("tab", "tab")),
+		"card expanded":           on(walkData, secModel, keys("tab", "tab", "E")),
+		"relation open elsewhere": on(walkData, secModel, keys("tab", "tab", "enter", "4")),
+		"relation open":           on(walkData, secModel, keys("tab", "tab", "enter")),
+		"relation inside":         on(walkData, secModel, keys("tab", "tab", "enter", "down", "right", "enter")),
+		"editor":                  on(walkData, secModel, keys("e", "esc")),
+		"editor insert":           on(walkData, secModel, keys("e", "i")),
 		"discard the editor?": on(walkData, secModel, keys("e", "i", "z", "esc"), func(t *testing.T, m Model) Model {
 			nm, _ := m.pressSection(secTuples)
 			return nm.(Model)
@@ -255,9 +263,16 @@ func walkStates(t *testing.T) map[string]walkState {
 		}),
 
 		// Optimizer and Benchmark
-		"review":            on(walkData, secModel, withDSL(reference), keys("o")),
-		"review accepted":   on(walkData, secModel, withDSL(reference), keys("o", "space")),
-		"write dialog":      on(walkData, secModel, withDSL(reference), keys("o", "a", "w")),
+		"review":          on(walkData, secModel, withDSL(reference), keys("o")),
+		"review accepted": on(walkData, secModel, withDSL(reference), keys("o", "space")),
+		"write dialog":    on(walkData, secModel, withDSL(reference), keys("o", "a", "w")),
+		// The new model keeps what the assertions ask of, so they can be copied.
+		"apply review": on(walkData, secModel, keys("e"), func(t *testing.T, m Model) Model {
+			m.editor.SetValue(reviewOld)
+			m = press(t, m, "ctrl+s")
+			require.Contains(t, buttons(m), "Copy 2 assertions")
+			return m
+		}),
 		"benchmark idle":    on(walkData, secModel, withDSL(reference), keys("B", "esc")),
 		"benchmark running": on(walkData, secModel, withDSL(reference), keys("B")),
 		"benchmark result": on(walkData, secModel, withDSL(reference), keys("B"), func(t *testing.T, m Model) Model {
@@ -359,7 +374,8 @@ func keyFor(m Model, id string) string {
 		return "tab"
 	case id == fmt.Sprintf("do:tab:%d", (m.apiLogTab+len(apiLogTabs)-1)%len(apiLogTabs)):
 		return "shift+tab"
-	case id == "do:close-panel" && m.splitNarrow():
+	// The relation panel's × is esc at every width.
+	case id == "do:close-panel" && (m.splitNarrow() || m.relationOpen()):
 		return "esc"
 	// In API Logs "v" is for the bodies.
 	case id == "do:close-panel" && m.section == secAPILogs:
@@ -460,6 +476,10 @@ func inert(m Model, id string) string {
 		return "the selected type has nothing to expand"
 	case strings.HasPrefix(id, cardID) && m.graphExpanded[m.graphSel] && cardType(m, id) == m.graphSel:
 		return "the selected card is open, and a press never shuts it"
+	case strings.HasPrefix(id, cardID) && m.relationOpen() && cardType(m, id) == m.graphSel:
+		return "the card of the open relation; only another of its rows changes it"
+	case m.relationOpen() && id == openRow(m):
+		return "the row of the open relation; its panel is shown already"
 	case id == "do:dialog-outside" && m.formNote:
 		return "the form keeps what was typed and already says so"
 	}
@@ -473,6 +493,12 @@ func cardType(m Model, id string) string {
 		return ""
 	}
 	return m.graphBounds[i].Type
+}
+
+// openRow is the region of the open relation's row on its card.
+func openRow(m Model) string {
+	k := slices.IndexFunc(m.graphBounds, func(b fga.CardBounds) bool { return b.Type == m.graphSel })
+	return fmt.Sprintf("%s%d:%d", cardID, k, factAt(m.graph.Facts(m.graphSel), m.rel.rel))
 }
 
 // sample thins the rows of a list to the first two and the last: one code

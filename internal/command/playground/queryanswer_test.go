@@ -16,13 +16,21 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
-var longQuestion = [3]string{"user:diane", "reader", "repo:openfga/openfga"}
+var (
+	longPath = nodes(at("user:diane"), at("team:openfga/backend", "member"), at("team:openfga/core", "member"),
+		at("repo:openfga/openfga", "admin"))
+	longQuestion = [3]string{"user:diane", "reader", "repo:openfga/openfga"}
+)
 
 // checked is a model that shows the answer to longQuestion.
 func checked(t *testing.T, w, h int, ok bool) Model {
 	t.Helper()
 	m := inMode(t, w, h, "check", longQuestion[:]...)
-	return withAnswer(m, queryResultMsg{vals: longQuestion, ok: ok, ms: 14})
+	msg := queryResultMsg{vals: longQuestion, ok: ok, ms: 14}
+	if ok {
+		msg.path = &longPath
+	}
+	return withAnswer(m, msg)
 }
 
 // drawn is the answer as read, w by rows.
@@ -59,6 +67,37 @@ var answerSizes = []struct {
 	w, rows int
 	across  bool
 }{{120, 26, true}, {88, 18, false}, {70, 14, false}, {50, 7, false}}
+
+func TestPathRunsAcrossWhereItFits(t *testing.T) {
+	m := checked(t, 150, 42, true)
+	for _, c := range answerSizes {
+		out := drawn(m, c.w, c.rows)
+		assert.Regexp(t, `ALLOWED +14ms`, out, "%dx%d", c.w, c.rows)
+		row := ""
+		for _, l := range strings.Split(out, "\n") {
+			if strings.Contains(l, "user:diane") && row == "" {
+				row = l
+			}
+		}
+		assert.Equal(t, c.across, strings.Contains(row, "repo:openfga/openfga"), "%dx%d:\n%s", c.w, c.rows, out)
+		if c.across {
+			assert.Contains(t, out, "admin")
+			assert.Equal(t, c.w, lipgloss.Width(row), "spread over the width:\n%s", out)
+		}
+	}
+	// Too tall for the rows, it says what is left out.
+	assert.Contains(t, drawn(m, 40, 8), "more …")
+	assert.Contains(t, drawn(m, 40, 3), "3 steps not shown")
+}
+
+func TestDeniedSaysWhy(t *testing.T) {
+	m := checked(t, 150, 42, false)
+	out := drawn(m, 120, 20)
+	assert.Contains(t, out, "DENIED")
+	assert.Contains(t, out, "No tuple mentions repo:openfga/openfga.")
+	// The words stay in a few rows.
+	assert.Contains(t, drawn(m, 120, 5), "No tuple mentions")
+}
 
 func TestUnsureAndFailedSayItInWords(t *testing.T) {
 	m := inMode(t, 150, 42, "list-relations", "user:diane", "repo:x")

@@ -100,6 +100,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m2.section != before.section {
 		m2.drag = nil
 	}
+	// The Definition tab has no rows to choose from. It also opens when a save
+	// reads what another program wrote.
+	if m2.cli.Config.DefinitionShown() {
+		m2.rel.inside = false
+	}
 	m2.followPanelItem()
 	tc := m2.playTransitions(before)
 	lay := m2.showGraph()
@@ -466,6 +471,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.heard(nil)
 				m.loadErr[secModel] = nil
 				m.graph, m.modelDSL, m.modelLoaded, m.graphStale = fga.Graph{}, "", true, false
+				m.dropRelation()
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model")))
 				return m, nil
 			}
@@ -482,6 +488,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// closed, and has no model to miss.
 			if !m.connLost && !m.modelLoaded && m.storeID != "" {
 				m.graph, m.modelDSL, m.graphStale = fga.Graph{}, "", false
+				m.dropRelation()
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model: " + errStr(msg.err))))
 			}
 			return m, cmd
@@ -496,7 +503,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dropResultToasts()
 			// The list just dropped is the one on screen, and entering the
 			// section is what would otherwise load it.
-			if m.section == secAssertions {
+			if m.section == secAssertions || m.editorOpen || msg.modelID == m.assertReread {
 				m.beginLoad()
 				m.assertLoadGen++
 				reload = m.loadAssertions(msg.modelID)
@@ -509,6 +516,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.stopOptimizer()
 		}
 		if msg.modelID != m.modelID {
+			m.dropPath()
 			m.cancelWhy()
 		}
 		// A reload that moved on says so: the ID in the header is easy to miss.
@@ -588,6 +596,15 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		left := m.staleMutation(msg.origin, m.modelApplyGen)
 		m.writeEnded(&m.modelApplying, left)
 		if left {
+			// A copy that was asked for is answered for wherever it was.
+			if msg.copy != nil {
+				said, failed := appliedWords(msg)
+				level := toast.Success
+				if failed {
+					level = toast.Error
+				}
+				return m, m.toasts.Push(level, said+m.inStore(msg.origin))
+			}
 			// A failure is said wherever the person is now: nothing else will.
 			// A success over a connection that was left needs no words.
 			switch {
@@ -624,6 +641,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.heard(msg.err)
 			// Writing again could make a second version.
 			m.opt.writeErr = said
+			m.offerAssertions()
 			if m.opt.dialog {
 				return m, nil
 			}
@@ -650,10 +668,22 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.confirm = nil // there are none left to lose
 			}
 		}
-		said = "Wrote a new version; the old one stays (m switches)"
+		said, failed := appliedWords(msg)
+		level := toast.Success
+		if failed {
+			level = toast.Error
+		}
+		// The new version's set is read when it opens, so that the next write
+		// knows what it would leave behind.
+		if msg.behind > 0 {
+			m.assertReread = msg.modelID
+		}
 		if msg.optimized > 0 {
 			m.stopOptimizer()
-			said = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
+			// What became of the assertions is the more pressing news.
+			if msg.behind == 0 {
+				said = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
+			}
 		}
 		m.status = said
 		// A fresh reload of the just-applied model follows; begin its slot and
@@ -662,10 +692,18 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.beginLoad()
 		m.modelGen++
 		m.markLoading(secModel)
-		if msg.optimized == 0 {
-			said += " · " + short(msg.modelID) // what a client pins
+		if msg.optimized == 0 || msg.behind > 0 {
+			// The ID is what a client pins.
+			if strings.HasSuffix(said, ".") {
+				said += " New version " + short(msg.modelID)
+			} else {
+				said += " · " + short(msg.modelID)
+			}
 		}
-		return m, tea.Batch(m.toasts.Push(toast.Success, said), loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen))
+		return m, tea.Batch(m.toasts.Push(level, said), loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen))
+
+	case newestModelMsg:
+		return m.takeNewest(msg)
 
 	case modelsListedMsg:
 		// A rapid close/reopen of the model switcher can have two list loads in
@@ -803,6 +841,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
 		dropped := m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
+		m.offerAssertions()
 		m.assertOrder = m.assertions
 		m.assertResults = keepVerdicts(old, results, m.assertions)
 		m.assertSummary = ""
@@ -944,6 +983,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// enter/esc), not in the footer.
 			if gone == nil {
 				m.heard(msg.err)
+				m.offerAssertions()
 			}
 			m.status = ""
 			said := m.writeReason(msg.err)
@@ -1000,6 +1040,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		dropped := m.setAssertions(m.assertOrderNext)
 		m.assertOrder = m.assertOrderNext
 		m.assertResults, m.assertSummary = keepVerdicts(old, results, m.assertions), ""
+		m.offerAssertions()
 		m.populateAssertions()
 		m.status = "Assertion saved"
 		if msg.deleted {
@@ -1232,6 +1273,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			said,
 			m.reloadAfterWrite(1),
 		)
+		if draft != nil && !msg.deleted {
+			cmd = tea.Batch(cmd, m.askAgain())
+		}
 		return m, cmd
 
 	case queryResultMsg:
@@ -1246,6 +1290,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil && msg.mode != "" {
 			m.noteUnanswered(msg.mode)
 		}
+		// Before the result is stored, so it is stored as being searched.
+		pathCmd := m.startPath(&msg)
 		parked := false
 		if cur := queryModes[m.qmode]; msg.mode != "" && msg.mode != cur {
 			// The user moved to another mode while this ran: keep the result for
@@ -1296,7 +1342,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if parked {
 			m.status = strings.ReplaceAll(msg.mode, "-", " ") + " complete"
 		}
-		var cmds []tea.Cmd
+		cmds := []tea.Cmd{pathCmd}
 		if parked || m.section != secQuery { // else the answer is on screen
 			toastText := m.status
 			if msg.badge && !parked {
@@ -1316,6 +1362,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.startWhy(m.modelID, msg.vals[0], msg.vals[1], msg.vals[2], msg.qctx))
 		}
 		return m, tea.Batch(cmds...)
+
+	case pathFoundMsg:
+		return m, m.receivePath(msg)
 
 	case testsRanMsg:
 		m.endLoad()
@@ -1429,6 +1478,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if _, ok := msg.(tea.PasteMsg); ok && (m.shownReview() != nil || writingReviewed(m)) {
+			return m, nil
+		}
 		if paste, ok := msg.(tea.PasteMsg); ok && m.editorOpen {
 			// A copied file may bring its byte order mark along.
 			m.editor.InsertText(strings.TrimPrefix(paste.Content, "\ufeff"))
@@ -1472,7 +1524,7 @@ func (m Model) canReopenForm(from section, draft []string) bool {
 	if m.section != from || m.formKind != formNone || m.formErr != "" || m.filterTyping() {
 		return false
 	}
-	if m.helpOpen || m.pal != nil || m.confirm != nil || m.opt.dialog || m.wb.newPromptOpen {
+	if m.helpOpen || m.pal != nil || m.confirm != nil || m.review != nil || m.opt.dialog || m.wb.newPromptOpen {
 		return false
 	}
 	return len(draft) > 0
@@ -1728,6 +1780,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.shownReview() != nil {
+		return m.handleReviewApplyKey(msg.String())
+	}
 	// The write dialog captures input until written or closed.
 	if m.opt.dialog {
 		cmd := m.handleDialogKey(msg.String())
@@ -1743,6 +1798,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	if m.editorOpen {
 		if msg.String() == "ctrl+s" {
 			return m.applyEditor()
+		}
+		// A second press of the review's Apply must not land in the text.
+		if writingReviewed(m) {
+			return m, nil
 		}
 		m.editor.SetViewportHeight(m.editorViewportRows())
 		m.editor.SetTop(m.editorTop)
@@ -1888,6 +1947,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// is section-specific logic. The query resolution view is a sub-mode, so Esc
 	// closes it first (layered).
 	if key == "esc" {
+		if m.relationOpen() {
+			m.panelFocus = false
+			cmd := m.closeRelation()
+			return m, cmd
+		}
 		// A focused panel gives the keys back first, and the panel over the
 		// list of a narrow window closes.
 		if m.panelFocused() {
@@ -2068,7 +2132,7 @@ func (m Model) sidebarReplays(key string) bool {
 		return m.section == secTuples && filtered(m)
 	case "A":
 		return m.section == secTuples && canWriteAnother(m)
-	case "a", "y":
+	case "a", "y", "t":
 		return m.section != secQuery || m.answerShown()
 	}
 	return true
@@ -2142,6 +2206,10 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// With the server gone a toast about a load says what this screen says.
 	if m.connLost && m.shownFailure() != nil {
 		m.toasts.Drop(loadToast)
+	}
+	// The window may have got shorter since the relation panel was last drawn.
+	if m.relationOpen() && m.rel.inside {
+		m.enterPanel(m.rel.at)
 	}
 	nm, cmd := m.onEnterSection()
 	if mm, ok := nm.(Model); ok && mm.focus == shell.FocusPanel {
@@ -2398,6 +2466,17 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.editorErr = ""
+	if m.review = m.reviewApply(); m.review != nil {
+		if !m.review.latest {
+			return m, m.readNewest()
+		}
+		return m, nil
+	}
+	return m.writeModel(nil)
+}
+
+// writeModel is the write applyEditor decided on, after r when there was one.
+func (m Model) writeModel(r *applyReview) (tea.Model, tea.Cmd) {
 	m.beginLoad()
 	m.modelApplying = true
 	m.editorApplyRev = m.editor.Revision()
@@ -2405,8 +2484,18 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	m.modelApplyGen++
 	m.mutationStatus = "applying model…"
 	m.status = m.mutationStatus
-	return m, applyModelCmd(m.ctx, m.client,
-		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editorSent)
+	var from []openfga.Assertion
+	behind, latest := 0, m.modelIsLatest
+	if r != nil {
+		behind = len(r.assertions)
+		if r.copy {
+			from = r.assertions
+		}
+	}
+	m.reviewedWrite = r != nil
+	m.applyCopies = len(from) > 0
+	return m, applyAndCopyCmd(m.ctx, m.client,
+		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editorSent, from, behind, latest)
 }
 
 // applyWouldWrite is whether applying the editor would add a model. No write can
@@ -2581,6 +2670,12 @@ func (m *Model) scrollMessageDialog(k string) {
 	next := min(max(cur+delta, 0), m.sh.DialogMaxScroll(body))
 	if m.formErr != "" {
 		m.errScroll = next
+		return
+	}
+	if m.confirm == nil {
+		r := *m.review
+		r.scroll = next
+		m.review = &r
 		return
 	}
 	m.confirm.scroll, m.confirm.scrolled = next, true

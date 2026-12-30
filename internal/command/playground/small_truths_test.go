@@ -93,6 +93,9 @@ func TestEditingDuringAWriteKeepsWhatWasSent(t *testing.T) {
 		m.editor.SetValue(goodModel + "\n    define editor: [user]")
 		sent := m.editor.Value()
 		m = feed(t, m, key("ctrl+s"))
+		if m.review != nil {
+			m = press(t, m, "enter")
+		}
 		require.True(t, m.modelApplying, name)
 		m = keysIn(t, m, typed)
 		closed, _ := m.closeEditor(true)

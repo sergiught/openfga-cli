@@ -70,7 +70,7 @@ func (m Model) resView() string {
 // queryLayout draws Tuple Queries, and names the body row its form starts on,
 // or -1 when no field is drawn. Clicks are matched against it.
 func (m Model) queryLayout() (body string, formTop int) {
-	m.answers.buttons, m.answers.tries, m.answers.scrolls = false, false, false
+	m.answers.buttons, m.answers.noWrite, m.answers.ownRow, m.answers.tries, m.answers.scrolls = false, false, false, false, false
 	if m.storeID == "" {
 		return m.noStoreBody(secQuery, "stores"), -1
 	}
@@ -78,8 +78,12 @@ func (m Model) queryLayout() (body string, formTop int) {
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
 		head := m.resHeader()
-		_, h := m.sh.MainSize()
+		w, h := m.sh.MainSize()
 		gap := strings.Repeat("\n", resGap(h))
+		// The answer takes the blank row, so the tree keeps all of its own.
+		if line := m.noneLine(w); line != "" && gap != "" {
+			gap = line + "\n"
+		}
 		return head + "\n" + gap + hit.Area("scroll:res", m.resView()), -1
 	}
 
@@ -127,6 +131,10 @@ func (m Model) queryLayout() (body string, formTop int) {
 	onForm := m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem))
 	// The answer as it would be with the pane to itself, under the summary.
 	answer := len(m.answerBody(w, rem-1, onForm))
+	if barRows == 1 && answer > 0 && m.writeWraps(w) {
+		// The write's own row, so the fields leave it that.
+		barRows, rem = 2, rem-1
+	}
 	gap := m.queryFormGap()
 	formRows, collapse := nat, false
 	// On the modes the fields are one key away, so they stay as while typing.
@@ -368,6 +376,7 @@ func queryActions() []action {
 		{help: [2]string{"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, when: func(m Model) bool { return queryForm(m) && len(m.graph.Types) > 0 }},
 		formRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why it was answered this way"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "t", label: "write tuple", name: writeAction, title: "Write tuple", words: "add allow fix grant", help: [2]string{"t", "write the tuple that would allow a denied check"}, run: Model.writeOffered, when: func(m Model) bool { return queryForm(m) && m.offeredTuple() != nil }},
 		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, run: onAnswer("y"), when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
@@ -484,6 +493,9 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	}
 	if nm, cmd, ok := m.tryKey(key); ok && m.focus == shell.FocusPanel {
 		return handled(nm, cmd)
+	}
+	if key == "t" && m.focus == shell.FocusPanel && m.offeredTuple() != nil {
+		return handled(m.writeOffered())
 	}
 	switch key {
 	case "i", "enter":

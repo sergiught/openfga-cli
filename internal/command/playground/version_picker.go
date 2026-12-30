@@ -177,21 +177,3 @@ func versionChanges(entries []modeldiff.Entry) []versionChange {
 	slices.SortStableFunc(out, func(a, b versionChange) int { return rank[a.sign] - rank[b.sign] })
 	return out
 }
-
-// changeWords is one difference between the models, in words.
-func changeWords(e modeldiff.Entry) string {
-	if e.Kind == modeldiff.RewriteChanged {
-		return e.Type + "#" + e.Relation + " is defined differently"
-	}
-	return strings.ReplaceAll(e.Detail, "`", "")
-}
-
-// removesSomething reports whether a difference of this kind takes something
-// away, so that it is drawn red.
-func removesSomething(kind string) bool {
-	switch kind {
-	case modeldiff.TypeRemoved, modeldiff.RelationRemoved, modeldiff.DirectTypeRemoved, modeldiff.ConditionRemoved:
-		return true
-	}
-	return false
-}

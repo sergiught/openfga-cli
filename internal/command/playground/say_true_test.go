@@ -9,11 +9,22 @@ import (
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	openfga "github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
+
+// A path that goes through no added tuple does not depend on them.
+func TestAStoredPublicTupleStillSaysEveryoneHasIt(t *testing.T) {
+	m := askedWithAdded(t, [3]string{"user:anne", "public_viewer", "document:1"},
+		map[string]map[string]any{"document:1#public_viewer": usersNode("document:1#public_viewer", "user:*")},
+		[]string{"user:* public_viewer document:1"},
+		openfga.TupleKey{User: "user:bob", Relation: "viewer", Object: "document:2"})
+	wantSaid(t, m, "Every user has this: user:* public_viewer document:1.", "tuples you added")
+}
 
 // There is no second view of a denied check, so there is nothing to switch.
 func TestDeniedWhyDrawsNoTab(t *testing.T) {
@@ -32,6 +43,41 @@ func TestDeniedWhyDrawsNoTab(t *testing.T) {
 		assert.True(t, ok, "× can be clicked")
 		_, ok = regions.Find("do:path:full")
 		assert.False(t, ok)
+	}
+}
+
+// The user is in the first side of a "but not", so "none of these branches
+// gives" it would be false.
+func TestDeniedWhyOfAButNotSaysWhatTakesItAway(t *testing.T) {
+	const name = "document:roadmap#reader"
+	side := func(granted bool, rel string, users ...string) *fga.ResNode {
+		return &fga.ResNode{Name: name, Computed: "document:roadmap#" + rel, Granted: granted,
+			Children: []*fga.ResNode{{Name: "document:roadmap#" + rel, Users: users, Granted: granted}}}
+	}
+	butNot := func(base, taken *fga.ResNode) *fga.ResNode {
+		return &fga.ResNode{Name: name, Op: fga.ResExclusion, Children: []*fga.ResNode{base, taken}}
+	}
+	direct := &fga.ResNode{Name: name, Users: []string{"user:zed"}, Granted: true}
+	public := &fga.ResNode{Name: name, Users: []string{"user:*"}, Granted: true}
+	parent := &fga.ResNode{Name: name, TTUFrom: "document:roadmap#parent", TTUTo: []string{"folder:f#blocked"}, Granted: true}
+	both := &fga.ResNode{Name: name, Op: fga.ResUnion, Granted: true,
+		Children: []*fga.ResNode{side(true, "banned", "user:zed"), side(false, "suspended")}}
+
+	for _, size := range [][2]int{{141, 38}, {80, 24}} {
+		for tree, want := range map[*fga.ResNode]string{
+			butNot(direct, side(true, "banned", "user:zed")): "user:zed would be a reader, but banned takes that away.",
+			butNot(public, side(true, "banned", "user:zed")): "user:zed would be a reader, but banned takes that away.",
+			butNot(direct, parent):                           "user:zed would be a reader, but blocked from parent takes that away.",
+			butNot(direct, both):                             "user:zed would be a reader, but the rule takes that away.",
+			// A public tuple that nothing takes away, on the other side of an "and".
+			readerTree(&fga.ResNode{Name: name, Users: []string{"user:*"}}): "None of these branches gives user:zed reader.",
+			// The first side does not give it, so there is nothing to take away.
+			butNot(&fga.ResNode{Name: name, Users: []string{"user:anne"}}, side(true, "banned", "user:zed")): "None of these branches gives user:zed reader.",
+		} {
+			seen := plainView(deniedWhy(t, size[0], size[1], tree, false))
+			assert.Contains(t, seen, want, "at %v", size)
+			assert.Equal(t, 1, strings.Count(seen, "takes that away")+strings.Count(seen, "None of these"), "at %v: said once", size)
+		}
 	}
 }
 
@@ -94,4 +140,35 @@ func TestFirstMessageWithoutAStoreList(t *testing.T) {
 	})
 	assert.Contains(t, chipWords(t, m), "This is a sandbox. Press ? for help.")
 	assert.NotContains(t, chipWords(t, m), "Press 3")
+}
+
+// The server checks a direct box by the whole relation, so under a "but not" it
+// reads as missing though the tuple is there. The tuples say what is true.
+func TestDeniedWhyOfAServerTreeSaysWhatTakesItAway(t *testing.T) {
+	const doc = "document:1"
+	held := key3("user:anne", "viewer", doc)
+	banned := key3("user:anne", "banned", doc)
+	timed := key3("user:anne", "gated", doc)
+	timed.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
+	for _, c := range []struct {
+		relation string
+		tuple    openfga.TupleKey
+		want     string
+	}{
+		{"viewer", held, "user:anne would be a viewer, but banned takes that away."},
+		// Its condition does not hold, so nothing says anne would have it.
+		{"gated", timed, "None of these branches gives user:anne gated."},
+	} {
+		m := deniedModel(t, [3]string{"user:anne", c.relation, doc}, c.tuple, banned)
+		m, _ = send(t, m, key("w"))
+		reply := treeReply(m)
+		ref := doc + "#" + c.relation
+		reply.root = &fga.ResNode{Name: ref, Op: fga.ResExclusion, Children: []*fga.ResNode{
+			{Name: ref, Users: []string{"user:anne"}},
+			{Name: ref, Computed: doc + "#banned", Granted: true},
+		}}
+		m, _ = send(t, m, reply)
+		require.True(t, m.showRes)
+		assert.Contains(t, plainView(m), c.want)
+	}
 }

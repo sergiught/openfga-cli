@@ -219,6 +219,10 @@ type storeDeletedMsg struct {
 }
 
 type modelAppliedMsg struct {
+	copy      *modelCopy // the assertion copy that followed, nil with none
+	behind    int        // assertions the version written over holds
+	wasLatest bool       // that version was the newest
+
 	origin  mutationOrigin
 	sent    string // the model as it was sent
 	modelID string
@@ -248,6 +252,9 @@ type queryResultMsg struct {
 	vals  [3]string // the three field values the query ran with, in form order
 	mode  string    // mode the query ran under (from queryModes)
 	qctx  queryCtx  // ABAC context + contextual tuples the query ran with (for history rerun)
+	// What grants an allowed check, kept with its verdict.
+	path    *accessPath
+	finding bool // the search for it is running
 	// ofField says a field's own validation blocked the submit: err is that
 	// message and field is its index in the form.
 	ofField bool
@@ -797,6 +804,7 @@ func (m *Model) startWhy(modelID, user, relation, object string, qc queryCtx) te
 	m.cancelWhy()
 	ctx, cancel := context.WithCancel(m.reqCtx)
 	m.whyCancel = cancel
+	qc.known = m.knownTuples(qc.contextual)
 	return expandCmd(ctx, m.client, m.storeID, modelID, m.graphFor(modelID), user, relation, object, qc, m.resGen)
 }
 
@@ -901,7 +909,7 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 			return false
 		}
 		notDenied := allowed || failed[openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object}]
-		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }})
+		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }, Tuples: qc.known})
 		root.Granted, root.NotDenied = root.Granted && allowed, notDenied
 		// A cancelled request leaves a half-checked tree nobody asked to see.
 		if err := ctx.Err(); err != nil {
@@ -918,6 +926,9 @@ func checkCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, r
 			TupleKey:         openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object},
 			ContextualTuples: contextualTupleKeys(qc.contextual),
 			Context:          qc.context,
+		}
+		if qc.fresh {
+			req.Consistency = openfga.ConsistencyHigherConsistency
 		}
 		res, err := cl.Relationships.Check(ctx, req, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
@@ -1047,17 +1058,17 @@ func applyModelCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigi
 	return func() tea.Msg {
 		jsonStr, err := transformer.TransformDSLToJSON(dsl)
 		if err != nil {
-			return modelAppliedMsg{origin: origin, sent: dsl, err: err}
+			return modelAppliedMsg{origin: origin, err: err}
 		}
 		var req openfga.WriteAuthorizationModelRequest
 		if err := json.Unmarshal([]byte(jsonStr), &req); err != nil {
-			return modelAppliedMsg{origin: origin, sent: dsl, err: err}
+			return modelAppliedMsg{origin: origin, err: err}
 		}
 		res, err := cl.AuthorizationModels.Write(ctx, &req, openfga.WithStore(origin.storeID))
 		if err != nil {
-			return modelAppliedMsg{origin: origin, sent: dsl, err: err}
+			return modelAppliedMsg{origin: origin, err: err}
 		}
-		return modelAppliedMsg{origin: origin, sent: dsl, modelID: res.AuthorizationModelID}
+		return modelAppliedMsg{origin: origin, modelID: res.AuthorizationModelID}
 	}
 }
 
