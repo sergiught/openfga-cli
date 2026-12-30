@@ -111,7 +111,9 @@ type pathVerdict struct {
 	// wildcard says the way down ends in the wildcard's tuple, not the user's.
 	wildcard bool
 	link     pathLink // to the userset above, until its hop takes it
-	open     bool     // still being searched
+	// open says that nothing is drawn yet: the userset is still being searched,
+	// or came to one that was.
+	open bool
 }
 
 type pathTuple struct{ found, conditioned bool }
@@ -127,7 +129,8 @@ type pathSearch struct {
 	// What was asked once already, by userset or by tuple.
 	visited map[string]pathVerdict
 	checked map[string]pathTruth
-	loops   int // how often the search came back to a userset still open
+	loops   int      // how often the search came to an open verdict
+	closed  []string // the usersets left with an open verdict
 	tuples  map[[3]string]pathTuple
 	// wildcarded holds the usersets that list the user's wildcard.
 	wildcarded map[string]bool
@@ -307,7 +310,7 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 		}
 		return v
 	}
-	loops := s.loops
+	loops, closed := s.loops, len(s.closed)
 	// While it is being searched it holds, with nothing to draw.
 	s.visited[ref] = pathVerdict{truth: pathYes, open: true}
 	v := pathVerdict{truth: pathYes}
@@ -341,12 +344,20 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 		v.hops = append([]pathHop{{obj, rel, v.need, v.link}}, v.hops...)
 	}
 	v.need, v.link = nil, pathLink{}
-	s.visited[ref] = v
-	// Nothing to draw may be only because the search came through a userset it
-	// had left open. From elsewhere there can be a way.
-	if !v.drawn && s.loops > loops {
-		delete(s.visited, ref)
-		s.checked[ref] = pathYes
+	// Nothing to draw may be only because the search came to a userset still
+	// open. Until that one is drawn, looking again finds nothing new.
+	left := v
+	left.open = !v.drawn && s.loops > loops
+	s.visited[ref] = left
+	switch {
+	case left.open:
+		s.closed = append(s.closed, ref)
+	case v.drawn:
+		for _, r := range s.closed[closed:] {
+			delete(s.visited, r)
+			s.checked[r] = pathYes
+		}
+		s.closed = s.closed[:closed]
 	}
 	return v
 }

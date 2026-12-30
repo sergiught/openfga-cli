@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"fmt"
 	"testing"
 
 	openfga "github.com/sergiught/go-openfga/openfga"
@@ -12,6 +13,19 @@ import (
 
 func TestPathOnARealServer(t *testing.T) {
 	t.Parallel()
+	// Groups that are all in each other, with the way in under the first.
+	tangle := []openfga.TupleKey{
+		key3("team:1#member", "viewer", "document:1"),
+		key3("team:zz#member", "member", "team:1"),
+		key3("user:anne", "member", "team:zz"),
+	}
+	for i := range 6 {
+		for j := range 6 {
+			if i != j {
+				tangle = append(tangle, key3(fmt.Sprintf("team:%d#member", i+1), "member", fmt.Sprintf("team:%d", j+1)))
+			}
+		}
+	}
 	const ca = "\ncondition ca(ok: bool) {\n  ok\n}\n"
 	with := func(k openfga.TupleKey) openfga.TupleKey {
 		k.Condition = &openfga.RelationshipCondition{Name: "ca"}
@@ -99,6 +113,17 @@ type document
 			want: nodes(at("user:anne"), at("team:z", "member"), at("team:y", "member"),
 				at("team:x", "member"), at("document:1", "c", "viewer")),
 		},
+		"many groups in each other": {
+			dsl: `type team
+  relations
+    define member: [user, team#member]
+type document
+  relations
+    define viewer: [team#member]
+`,
+			keys: tangle,
+			want: nodes(at("user:anne"), at("team:zz", "member"), at("team:1", "member"), at("document:1", "viewer")),
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -112,6 +137,7 @@ type document
 			require.True(t, res.Allowed)
 			got := findPathCmd(t.Context(), cl, store, am.ID, &g, q, queryCtx{}, 1)().(pathFoundMsg).path
 			assert.False(t, got.failed, "the search failed")
+			assert.False(t, got.tooBig, "the search ran out of requests")
 			wantPath(t, got, c.want)
 		})
 	}
