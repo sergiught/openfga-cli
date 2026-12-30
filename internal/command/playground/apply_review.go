@@ -40,6 +40,7 @@ type applyReview struct {
 	gen     int // of that read
 	reading bool
 	unread  bool
+	moved   bool                          // it is about another version than the open one
 	gone    []string                      // what the newest has and next does not
 	written *openfgav1.AuthorizationModel // next, to set beside the newest
 
@@ -140,7 +141,7 @@ type newestModelMsg struct {
 func (m *Model) readNewest() tea.Cmd {
 	m.newestGen++
 	r := *m.review
-	r.gen, r.reading, r.unread = m.newestGen, true, false
+	r.gen, r.reading, r.unread, r.moved = m.newestGen, true, false, false
 	m.review = &r
 	m.beginLoad()
 	ctx, cl, storeID, gen := m.reqCtx, m.client, m.storeID, m.newestGen
@@ -163,7 +164,7 @@ func (m Model) takeNewest(msg newestModelMsg) (tea.Model, tea.Cmd) {
 	r.reading = false
 	// What it was about went meanwhile: the next key looks again.
 	if !m.reviewHolds(&r) {
-		r.unread = true
+		r.unread, r.moved = true, true
 		m.keepFocus(func() { m.review = &r })
 		return m, nil
 	}
@@ -212,15 +213,16 @@ func goneWords(res modeldiff.Result) []string {
 	return out
 }
 
-// assertionsKnown reports whether the open version's assertions are read.
+// assertionsKnown reports whether the open version's assertions are read, and
+// no write that changes them is out.
 func (m Model) assertionsKnown() bool {
-	return m.assertionsLoaded && m.assertModelID == m.modelID && m.loadErr[secAssertions] == nil
+	return m.assertionsLoaded && !m.assertionsWriting && m.assertModelID == m.modelID && m.loadErr[secAssertions] == nil
 }
 
 // readAssertions asks for them, so that a write knows what it would leave
-// behind. It is nil when they are read or on their way.
+// behind. It is nil when they are read or on their way: a write reloads them.
 func (m *Model) readAssertions() tea.Cmd {
-	if m.storeID == "" || m.modelID == "" || m.assertionsKnown() || m.sectionLoading(secAssertions) {
+	if m.storeID == "" || m.modelID == "" || m.assertionsKnown() || m.assertionsWriting || m.sectionLoading(secAssertions) {
 		return nil
 	}
 	m.beginLoad()
@@ -249,6 +251,18 @@ func (r *applyReview) taking(modelID string, list []openfga.Assertion) *applyRev
 	next := *r
 	next.take(list)
 	return &next
+}
+
+// offerAssertions puts them into a question that waited for them. One whose
+// write is out keeps what it said when it was sent.
+func (m *Model) offerAssertions() {
+	if !m.assertionsKnown() || m.modelApplying {
+		return
+	}
+	m.keepFocus(func() {
+		m.review = m.review.taking(m.modelID, m.assertions)
+		m.opt.carry = m.opt.carry.taking(m.modelID, m.assertions)
+	})
 }
 
 // tupleFitter reports whether model takes a tuple: what the write form asks of
@@ -450,6 +464,9 @@ func (r applyReview) body(small bool) string {
 		case r.reading:
 			plain(opened)
 			faint("Reading the newest version…")
+		case r.moved:
+			plain(opened)
+			out = append(out, viz.Fg(style.Amber, "The open version changed meanwhile, so what will be gone is not known. r looks again."))
 		case r.unread:
 			plain(opened)
 			out = append(out, viz.Fg(style.Amber, "The newest version could not be read, so what will be gone is not known. r tries again."))

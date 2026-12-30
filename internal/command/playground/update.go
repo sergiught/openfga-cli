@@ -636,6 +636,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.heard(msg.err)
 			// Writing again could make a second version.
 			m.opt.writeErr = said
+			m.offerAssertions()
 			if m.opt.dialog {
 				return m, nil
 			}
@@ -835,10 +836,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
 		dropped := m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
-		m.keepFocus(func() {
-			m.review = m.review.taking(msg.modelID, m.assertions)
-			m.opt.carry = m.opt.carry.taking(msg.modelID, m.assertions)
-		})
+		m.offerAssertions()
 		m.assertOrder = m.assertions
 		m.assertResults = keepVerdicts(old, results, m.assertions)
 		m.assertSummary = ""
@@ -980,6 +978,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// enter/esc), not in the footer.
 			if gone == nil {
 				m.heard(msg.err)
+				m.offerAssertions()
 			}
 			m.status = ""
 			said := m.writeReason(msg.err)
@@ -1036,6 +1035,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		dropped := m.setAssertions(m.assertOrderNext)
 		m.assertOrder = m.assertOrderNext
 		m.assertResults, m.assertSummary = keepVerdicts(old, results, m.assertions), ""
+		m.offerAssertions()
 		m.populateAssertions()
 		m.status = "Assertion saved"
 		if msg.deleted {
