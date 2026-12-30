@@ -106,12 +106,13 @@ func (m Model) failureText(err error, qc queryCtx) string {
 }
 
 // otherFailures are the lines of err that are not about a missing context
-// value, each on a line of its own, so that the advice does not hide them.
+// value, each on a line of its own, so that the advice does not hide them. A
+// secret can run over a newline, so they are hidden before the split.
 func otherFailures(err error) string {
 	var rest string
-	for _, line := range strings.Split(err.Error(), "\n") {
+	for _, line := range strings.Split(apilog.RedactText(err.Error()), "\n") {
 		if !missingContextRE.MatchString(line) {
-			rest += "\n" + safeText(apilog.RedactText(line))
+			rest += "\n" + safeText(line)
 		}
 	}
 	return rest
