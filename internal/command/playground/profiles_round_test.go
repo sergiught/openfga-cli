@@ -170,6 +170,28 @@ func TestMovingAKeyringKeyProfileSaysWhy(t *testing.T) {
 	}
 }
 
+// An address another program saved is shown without what may be a secret in it.
+func TestAClashShowsNoSecretOfTheOtherAddress(t *testing.T) {
+	for _, theirs := range []string{
+		"https://user:SECRET@new.example", "https://SECRET@new.example",
+		"https://new.example?api_key=SECRET", "https://user:SECRET%zz@new.example", "user:SECRET@new.example",
+	} {
+		t.Run(theirs, func(t *testing.T) {
+			cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example"})
+			m := retype(keepModel(t, cfg, "prod"), 0, "https://mine.example")
+			otherProgram(t, theirProd(func(p *config.Profile) { p.APIURL = theirs }))
+			m, _ = m.Update(ctrlS())
+			said := m.(Model).formErr
+			if !strings.Contains(said, "API URL was changed by another program to") {
+				t.Fatalf("want the change said, got %q", said)
+			}
+			if strings.Contains(said+flatScreen(m), "SECRET") {
+				t.Fatalf("the secret is shown: %q", said)
+			}
+		})
+	}
+}
+
 // After a clash the form holds their values and what the person changed, so a
 // second save replaces only that.
 func TestASecondSaveReplacesOnlyWhatWasChangedHere(t *testing.T) {

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -229,7 +228,7 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 			theirs = append(theirs, label)
 			continue
 		}
-		change := " was changed by another program to " + shownValue(now[key]) + "."
+		change := " was changed by another program to " + shownValue(key, now[key]) + "."
 		if now[key] == "" {
 			change = " was cleared by another program."
 		}
@@ -250,7 +249,7 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 		// the person typed.
 		back := "clear their store and keep your model."
 		if next["store_id"] != "" {
-			back = "put back store " + shownValue(next["store_id"]) + " with your model."
+			back = "put back store " + safeText(next["store_id"]) + " with your model."
 		}
 		if slices.ContainsFunc(keys, func(key string) bool {
 			return key != "store_id" && key != "model_id" && mine(key) && next[key] != now[key]
@@ -280,11 +279,11 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 	m.setFormErr(said + again)
 }
 
-// shownValue is a profile's value as a message may show it: without the
-// password of a URL.
-func shownValue(v string) string {
-	if u, err := url.Parse(v); err == nil && u.User != nil {
-		v = u.Redacted()
+// shownValue is the value of a profile's field as a message may show it: without
+// the secrets of an address.
+func shownValue(key, v string) string {
+	if key == "api_url" || key == "token_url" || strings.Contains(v, "://") {
+		return safeURL(v)
 	}
 	return safeText(v)
 }
