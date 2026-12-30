@@ -24,3 +24,26 @@ func TestAStoreCreatedLateDoesNotEndTheTyping(t *testing.T) {
 		}
 	}
 }
+
+// A question being typed stays whole, with its store: a late answer that
+// switched would leave the first letters behind.
+func TestALateStoreDoesNotSplitTheQuestion(t *testing.T) {
+	m := sectionOf(sizedModel(t, 130, 34), secQuery)
+	m = typed(t, m, "enter", "d")
+	was := m.storeID
+	m, _ = send(t, m, storeCreatedMsg{origin: m.mutationOrigin("", "", m.storeCreateGen), store: openfga.Store{ID: "store-new", Name: "new"}})
+	m = typed(t, m, "e")
+	if got := m.qform.Values()[0]; got != "de" || m.storeID != was {
+		t.Errorf("typed %q in store %s, want \"de\" in %s", got, m.storeID, was)
+	}
+	if !strings.Contains(m.status, "open it in Stores") {
+		t.Errorf("status %q does not say where the new store is", m.status)
+	}
+
+	m = sectionOf(sizedModel(t, 130, 34), secQuery)
+	m = typed(t, m, "enter")
+	m, _ = send(t, m, storeCreatedMsg{origin: m.mutationOrigin("", "", m.storeCreateGen), store: openfga.Store{ID: "store-new", Name: "new"}})
+	if m.storeID != "store-new" || !m.editing {
+		t.Errorf("empty fields: store %s, typing %v, want the new store with the caret kept", m.storeID, m.editing)
+	}
+}

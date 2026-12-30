@@ -1932,6 +1932,7 @@ func (m Model) storeInUse() bool {
 	}
 	return m.confirm != nil || m.editorOpen || m.pal != nil || m.modelPicking || m.historyPicking ||
 		m.opt.view != optNone ||
+		m.typingInQuery() && !m.emptyQuestion() ||
 		// A store switch empties these lists' filters, and the letters typed
 		// next would act as commands.
 		m.filterTyping() && (m.section == secTuples || m.section == secChanges || m.section == secAssertions)
