@@ -13,8 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/playground"
 	"github.com/sergiught/openfga-cli/internal/sandbox"
+	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 // Seams so tests can tell which TUI a command launches without starting one.
@@ -26,8 +28,9 @@ var (
 // launchPlayground opens the sandbox for `ofga playground` and the real-profile
 // TUI for bare `ofga`.
 func (c *Command) launchPlayground(cmd *cobra.Command) error {
+	defer style.ShowHidden()()
 	if cmd.Name() != "playground" {
-		return runRealPlayground(cmd.Context(), c.cli)
+		return playgroundCanceled(cmd.Context(), runRealPlayground(cmd.Context(), c.cli))
 	}
 	reset, _ := cmd.Flags().GetBool("reset")
 	return c.runSandbox(cmd.Context(), reset)
@@ -53,6 +56,18 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 		Workspaces: sess.Workspaces(),
 	})
 	return finishSandbox(ctx, sess, os.Stdin, os.Stderr, runErr)
+}
+
+// errCanceled is the whole message of an interrupted playground.
+var errCanceled = errors.New("canceled")
+
+// playgroundCanceled maps a cancelled ctx to one exit error: 130 and the message
+// "canceled", whatever the TUI returned (the library's "program was killed" text, or nil when it quit cleanly).
+func playgroundCanceled(ctx context.Context, err error) error {
+	if ctx.Err() == nil {
+		return err
+	}
+	return clierr.WithCode(clierr.CodeCanceled, errCanceled)
 }
 
 // sandboxSession is the part of sandbox.Session the quit step needs.
@@ -82,7 +97,7 @@ func finishSandbox(ctx context.Context, s sandboxSession, in io.Reader, out io.W
 			saveErr = s.Save()
 		}
 	}
-	return errors.Join(runErr, stopErr, saveErr, s.Close())
+	return errors.Join(playgroundCanceled(ctx, runErr), stopErr, saveErr, s.Close())
 }
 
 // askKeepCtx is askKeep that gives up (answering no) when ctx is cancelled.

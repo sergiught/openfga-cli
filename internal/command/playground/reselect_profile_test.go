@@ -13,7 +13,7 @@ func TestSelectingTheProfileAgainLoadsWhatTheSaveClashedWith(t *testing.T) {
 	m, path := playgroundOn(t, config.Profile{APIURL: "https://old.example"})
 	theirs := loadConfig(t, path)
 	theirs.Set("default", config.Profile{APIURL: "https://new.example"})
-	save(t, theirs)
+	saveFile(t, theirs)
 
 	m.storeID = storeA
 	err := m.persistStore()
@@ -44,10 +44,10 @@ func TestSwitchingAfterAnotherProgramSwitched(t *testing.T) {
 	for _, name := range []string{"b", "c"} {
 		m.cli.Config.Set(name, config.Profile{APIURL: "https://" + name + ".example"})
 	}
-	save(t, m.cli.Config)
+	saveFile(t, m.cli.Config)
 	theirs := loadConfig(t, path)
 	theirs.Active = "b"
-	save(t, theirs)
+	saveFile(t, theirs)
 
 	m.switchProfile("c")
 	if got := loadConfig(t, path).Active; m.profile != "c" || got != "c" {
@@ -59,13 +59,13 @@ func TestSelectingTheProfileAgainReconnectsOnlyAfterAChange(t *testing.T) {
 	m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
 	live := m.client
 	m.switchProfile("default")
-	if m.client != live || m.status != "already on profile default" {
+	if m.client != live || m.status != "Already on profile default." {
 		t.Fatalf("status %q", m.status)
 	}
 
 	theirs := loadConfig(t, path)
 	theirs.Set("default", config.Profile{APIURL: "https://a.example", Headers: []string{"X-Gate: open"}})
-	save(t, theirs)
+	saveFile(t, theirs)
 	m.switchProfile("default")
 	if m.client == live {
 		t.Fatalf("the new header is not used: %s", m.status)
@@ -80,7 +80,7 @@ func TestSelectingTheProfileAgainReconnectsOnlyAfterAChange(t *testing.T) {
 func TestSwitchingWithAnUnreadableConfigKeepsTheConnection(t *testing.T) {
 	m, path := playgroundOn(t, config.Profile{APIURL: "https://a.example"})
 	m.cli.Config.Set("other", config.Profile{APIURL: "https://b.example"})
-	save(t, m.cli.Config)
+	saveFile(t, m.cli.Config)
 	if err := os.WriteFile(path, []byte("= broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}

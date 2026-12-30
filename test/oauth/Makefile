@@ -33,4 +33,4 @@ demo: up ## Start the stack and seed the demo data
 	@printf "  printf 'demo-secret' | ofga profiles set client_secret --value-stdin\n"
 	@printf '  ofga profiles set token_url http://localhost:3000/oauth/token\n'
 	@printf '  ofga profiles set audience https://api.openfga.local/\n'
-	@printf '  ofga            # launch the TUI, then open API Logs (press 8)\n\n'
+	@printf '  ofga            # launch the TUI, then open API Logs (press 9)\n\n'

@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,7 +14,7 @@ func editingQuery(t *testing.T) tea.Model {
 	t.Helper()
 	configtest.Isolate(t)
 	m := newTestModel().(Model)
-	m.section = secQuery
+	m.section, m.focus = secQuery, shell.FocusPanel
 	m.editing = true
 	m.qform.FocusIndex(0)
 	return m
@@ -68,8 +69,10 @@ func TestTypingContinuesInPlaceAfterARun(t *testing.T) {
 	tm = typeInto(tm, "viewer")
 	tm, _ = tm.Update(key("down"))
 	tm = typeInto(tm, "document:roadmap")
-	tm, _ = tm.Update(key("enter")) // on to the context toggle
 	tm, _ = tm.Update(key("enter")) // run: the form is rebuilt and refilled
+	tm, _ = tm.Update(key("enter")) // back to the fields, on Object
+	tm, _ = tm.Update(key("up"))
+	tm, _ = tm.Update(key("up"))
 	tm = typeInto(tm, "2")
 	if got := tm.(Model).qform.Values()[0]; got != "user:anne2" {
 		t.Fatalf("user = %q, want %q", got, "user:anne2")

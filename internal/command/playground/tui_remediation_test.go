@@ -36,7 +36,7 @@ func TestMutationCompletionsDroppedAfterConnectionSwitch(t *testing.T) {
 		{"store create", storeCreatedMsg{origin: mutationOrigin{connGen: old.connGen, profile: old.profile}, store: openfga.Store{ID: "stale-store", Name: "stale"}}},
 		{"store delete", storeDeletedMsg{origin: mutationOrigin{connGen: old.connGen, profile: old.profile}, id: "store-1"}},
 		{"model apply", modelAppliedMsg{origin: mutationOrigin{connGen: old.connGen, profile: old.profile, storeID: old.storeID}, modelID: "stale-model"}},
-		{"tuple write", tupleWrittenMsg{origin: old, label: "stale tuple"}},
+		{"tuple write", tupleWrittenMsg{origin: old}},
 		{"assertion write", assertionsWrittenMsg{origin: old, modelID: "model-1"}},
 	}
 	for _, tt := range tests {
@@ -91,6 +91,10 @@ func TestAssertionDeleteRevalidatesStableIdentity(t *testing.T) {
 	b := openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: "user:b", Relation: "viewer", Object: "doc:1"}}
 	var body []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { // the delete reads the set it changes
+			_ = json.NewEncoder(w).Encode(openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{a, b}})
+			return
+		}
 		body, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -178,7 +182,7 @@ func TestUnrelatedLoadingDoesNotHideQueryResult(t *testing.T) {
 	m.hasResult = true
 	m.result = queryResultMsg{title: "completed result", lines: []string{"document:1"}}
 	body := m.queryBody()
-	if !strings.Contains(body, "completed result") || strings.Contains(body, "running…") {
+	if !strings.Contains(body, "document:1") || strings.Contains(body, "asking…") {
 		t.Fatalf("unrelated load hid the completed query result:\n%s", body)
 	}
 }
@@ -195,7 +199,6 @@ func TestAPILogUsesRecordedOriginAfterProfileSwitch(t *testing.T) {
 	m.recorder = rec
 	m.profile = "prod"
 	m.apiURL = "https://server-b.example"
-	m.refreshAPILogVP()
 	body := m.apiLogsBody()
 	if !strings.Contains(body, "server-a.example") || strings.Contains(body, "server-b.example") {
 		t.Fatalf("history was relabeled with the current endpoint:\n%s", body)
@@ -209,14 +212,14 @@ func TestMutationProgressIsSpecificAndDuplicateBlocked(t *testing.T) {
 	if got := m.sectionStatus(); got != "creating store demo…" {
 		t.Fatalf("section status = %q", got)
 	}
-	nm, cmd := m.enterForm(formCreateStore)
-	if cmd != nil || nm.(Model).formKind == formCreateStore {
+	nm, _ := m.enterForm(formCreateStore)
+	if nm.(Model).form != nil {
 		t.Fatal("a second create form must not open while creation is in progress")
 	}
 }
 
 func TestMutationOriginIncludesEffectiveProfileAndGeneration(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "store-1", "model-1")
 	m.profile = "effective"
@@ -281,10 +284,10 @@ func TestReselectionDropsOldMutationWithoutClearingNewerOne(t *testing.T) {
 	m.tupleMutating = true
 	newGen := m.tupleMutationGen
 
-	nm, cmd := m.Update(tupleWrittenMsg{origin: old, label: "old mutation"})
+	nm, cmd := m.Update(tupleWrittenMsg{origin: old})
 	got := nm.(Model)
-	if cmd != nil {
-		t.Fatal("old mutation completion triggered UI work")
+	if cmd == nil {
+		t.Fatal("the old write to the open store was not reported")
 	}
 	if !got.tupleMutating || got.tupleMutationGen != newGen {
 		t.Fatalf("old completion cleared newer mutation: pending=%v gen=%d want=%d",

@@ -17,10 +17,10 @@ type Workspace struct {
 	// patterns. Test files reference fixtures by that name. Nil for a bare test
 	// file loaded without a manifest.
 	Fixtures map[string]string
-	// only is the one test file the workspace was restricted to, and fromFlags
-	// is set when flags supplied the manifest's fields. Reload keeps both.
-	only      string
-	fromFlags bool
+	// only is the one test file the workspace was restricted to, and flags the
+	// options that replaced fields of the manifest. Reload applies both again.
+	only  string
+	flags WorkspaceOptions
 }
 
 // TestFileID returns a stable workspace-relative identifier without the

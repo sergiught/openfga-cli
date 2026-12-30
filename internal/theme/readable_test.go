@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 )
 
 var fgSeq = regexp.MustCompile(`38;2;(\d+);(\d+);(\d+)`)
@@ -54,6 +56,19 @@ func TestTextReadsOnSelectedAndRaisedSurfaces(t *testing.T) {
 				}
 				raised := style.ReadableRows(lipgloss.NewStyle().Foreground(style.Red).Render("x"), 4, style.BgRaised)
 				assert.GreaterOrEqual(t, style.Contrast(drawnColor(raised), style.BgRaised), 4.5, "error text on Raised")
+				// Field hints and examples sit on a raised or highlighted fill.
+				form := field.NewForm(field.NewExample("Name", "user:anne"), field.NewExample("Relation", "viewer"))
+				form.SetWidth(30)
+				form.Init()
+				view := form.View()
+				for _, p := range []string{"ser:anne", "viewer"} {
+					row := view[:strings.Index(view, p)]
+					bg := style.BgRaised
+					if p == "ser:anne" {
+						bg = style.BgHighlight // focused
+					}
+					assert.GreaterOrEqual(t, style.Contrast(drawnColor(row[strings.LastIndex(row, "38;2;"):]), bg), 4.5, "field example %q", p)
+				}
 			})
 		}
 	}

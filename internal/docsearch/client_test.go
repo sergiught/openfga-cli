@@ -220,7 +220,7 @@ func assertOversizeErr(t *testing.T, err error) {
 	if code := clierr.Code(err); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
-	if msg := err.Error() + clierr.Friendly(err); strings.Contains(msg, "cannot reach") || !strings.Contains(msg, "larger than 8 MiB") {
+	if msg := err.Error() + clierr.Friendly(err); strings.Contains(msg, "could not reach") || !strings.Contains(msg, "larger than 8 MiB") {
 		t.Errorf("message = %q", msg)
 	}
 }

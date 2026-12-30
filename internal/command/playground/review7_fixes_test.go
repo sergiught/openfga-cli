@@ -8,11 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
-	"github.com/sergiught/openfga-cli/internal/style"
-	shell "github.com/sergiught/openfga-cli/internal/ui/previous/shell"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // manyRelationCoverage builds a synthetic coverage report with n relations
@@ -133,8 +133,7 @@ func TestTestResultsClickSelectsRowLikeKeyboard(t *testing.T) {
 
 	// Tree rows: 0 summary, 1 blank, 2 dir header, 3 file, 4 anne (node 1), 5
 	// bob (node 2) — matches wbTreeRowNodes' fixed 3-line header.
-	tm2, _ := tea.Model(m).Update(tea.MouseClickMsg{X: bx + 2, Y: by + 5, Button: tea.MouseLeft})
-	clicked := tm2.(Model)
+	clicked := clickAt(m, bx+2, by+5)
 	if clicked.wb.treeSel != 2 {
 		t.Fatalf("clicking bob-can-view's row should select node 2; got treeSel=%d", clicked.wb.treeSel)
 	}
@@ -201,45 +200,14 @@ func TestTestResultsWheelIgnoredWhileRunning(t *testing.T) {
 
 // --- (3) the footer stays responsive: essential hints survive on narrower terminals ---
 
-func TestTestResultsFooterKeepsEscAndNavAcrossWidths(t *testing.T) {
+func TestTestResultsFooterKeepsItsExitAcrossWidths(t *testing.T) {
 	for _, w := range []int{80, 100, 120} {
-		m := Model{section: secTestResults, focus: shell.FocusPanel, width: w}
-		keys := append(append([]string{}, m.statusKeys()...), "? help")
-		joined := strings.Join(keys, " ")
-		if !strings.Contains(joined, "esc") {
-			t.Fatalf("width %d: footer must keep the esc hint; got %q", w, joined)
+		m := sectionOf(twoRowsEach(t, w), secTestResults)
+		wbSeedDocuments(&m)
+		foot := lastNonEmptyLine(ansi.Strip(m.viewString()))
+		if !strings.Contains(foot, "? help") || lipgloss.Width(foot) > w {
+			t.Fatalf("width %d: footer = %q", w, foot)
 		}
-		if !strings.Contains(joined, "select") {
-			t.Fatalf("width %d: footer must keep navigation; got %q", w, joined)
-		}
-		// The rendered keycap row must fit within the terminal width, or
-		// shell.Shell.renderStatus truncates the whole joined row from its
-		// right-hand end — silently cutting the trailing esc/help hints
-		// instead of just the least essential ones.
-		var rendered []string
-		for _, k := range keys {
-			rendered = append(rendered, style.Keycap(k))
-		}
-		if got := lipgloss.Width(strings.Join(rendered, " ")); got >= w {
-			t.Fatalf("width %d: footer keys render %d cols wide and would overflow/clip", w, got)
-		}
-	}
-}
-
-func TestTestResultsFooterDropsLeastEssentialHintsWhenNarrow(t *testing.T) {
-	wide := Model{section: secTestResults, focus: shell.FocusPanel, width: 120}
-	narrow := Model{section: secTestResults, focus: shell.FocusPanel, width: 80}
-	wideFooter := strings.Join(wide.statusKeys(), " ")
-	narrowFooter := strings.Join(narrow.statusKeys(), " ")
-
-	if !strings.Contains(wideFooter, "R run file") {
-		t.Fatalf("a 120-col footer should still advertise R run file: %s", wideFooter)
-	}
-	if strings.Contains(narrowFooter, "R run file") {
-		t.Fatalf("an 80-col footer should drop the less essential R run file hint to make room: %s", narrowFooter)
-	}
-	if !strings.Contains(narrowFooter, "esc") || !strings.Contains(narrowFooter, "select") {
-		t.Fatalf("an 80-col footer must still keep esc and navigation: %s", narrowFooter)
 	}
 }
 
@@ -344,7 +312,7 @@ func TestTestResultsCommandsGiveRunningFeedbackWhileRunning(t *testing.T) {
 	mod.focus = shell.FocusPanel
 	mod.wb.running = true
 
-	for _, k := range []string{"r", "R", "c", "v", "down"} {
+	for _, k := range []string{"t", "T", "c", "v", "down"} {
 		var tm tea.Model = mod
 		tm, cmd := tm.Update(key(k))
 		if cmd == nil {
@@ -410,12 +378,12 @@ func TestToggleVerboseWhileCoverageShownLeavesCoverageAndShowsExplanation(t *tes
 		t.Fatal("v should push a toast")
 	}
 	view := stripANSIView(m.toasts.View())
-	if !strings.Contains(view, "explanation shown") {
+	if !strings.Contains(view, "Details shown") {
 		t.Fatalf("toast should truthfully say the explanation is now shown; got: %s", view)
 	}
 
 	body := stripANSIView(m.sectionBody())
-	if strings.Contains(body, "coverage:") {
+	if strings.Contains(body, coverageHeading) {
 		t.Fatalf("after leaving coverage for the explanation, coverage should no longer render; got:\n%s", body)
 	}
 	if !strings.Contains(body, "anne-cannot-view") {
@@ -449,26 +417,6 @@ func TestWbTreeBodyVerboseNeverExceedsShortPaneHeight(t *testing.T) {
 		out := mod.wbTreeBody(60, h)
 		if got := strings.Count(out, "\n") + 1; got > h {
 			t.Fatalf("h=%d: verbose tree+separator+detail rendered %d lines, must not exceed the pane height", h, got)
-		}
-	}
-}
-
-func TestWbLayoutNeverOverflowsShortHeights(t *testing.T) {
-	configtest.Isolate(t)
-	mod := newTestModel().(Model)
-	wbSeedDocuments(&mod)
-	mod.wb.results = failingTestResults()
-	mod.wb.treeSel = mod.wbNodeForTest("documents/anne-cannot-view")
-	mod.wb.verbose = true
-
-	for h := 1; h <= 12; h++ {
-		treeH, detailH := mod.wbLayout(h)
-		total := treeH
-		if detailH > 0 {
-			total += 1 + detailH
-		}
-		if total > h {
-			t.Fatalf("h=%d: wbLayout returned treeH=%d detailH=%d, totalling %d rows > h", h, treeH, detailH, total)
 		}
 	}
 }
@@ -527,5 +475,36 @@ func TestWbResultsByStemMatchesNestedWorkspaceRelativeFileIdentity(t *testing.T)
 	// phantom nodes from a stem's "/" being mistaken for a nesting boundary.
 	if nodes := mod.wbVisibleNodes(); len(nodes) != 4 {
 		t.Fatalf("visible nodes = %d, want 4 (2 files + 2 tests)", len(nodes))
+	}
+}
+
+func TestCoverageScrollsByEveryKeyOfAList(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	wbSeedDocuments(&m)
+	m.wb.results = failingTestResults()
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	m.wb.treeSel = 1
+	m.wb.coverage, m.wb.showCoverage = manyRelationCoverage(30), true
+	m = sized(t, m, 80, 16)
+
+	_, h := m.contentSize()
+	m = press(t, m, "pgdown")
+	if m.wb.covScroll < 2 || m.wb.covScroll > h {
+		t.Fatalf("pgdown scrolled %d rows of a window of %d", m.wb.covScroll, h)
+	}
+	if m = press(t, m, "pgup"); m.wb.covScroll != 0 {
+		t.Fatalf("pgup left it at %d", m.wb.covScroll)
+	}
+	for _, keys := range [][2]string{{"end", "home"}, {"G", "g"}} {
+		if m = press(t, m, keys[0]); !strings.Contains(seen(m), "relation-29") {
+			t.Fatalf("%s did not reach the last relation:\n%s", keys[0], seen(m))
+		}
+		if m = press(t, m, keys[1]); m.wb.covScroll != 0 {
+			t.Fatalf("%s left it at %d", keys[1], m.wb.covScroll)
+		}
+	}
+	if m.wb.treeSel != 1 {
+		t.Fatalf("the hidden tree's selection moved to %d", m.wb.treeSel)
 	}
 }

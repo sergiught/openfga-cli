@@ -6,7 +6,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/previous/list"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // After an add, the reloaded list should follow the just-written row instead of

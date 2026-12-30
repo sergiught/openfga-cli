@@ -49,7 +49,10 @@ func TestParseCondition(t *testing.T) {
 	if c.Name != "non_expired_grant" || c.Context["grant_duration"] != "10m" {
 		t.Errorf("condition = %+v", c)
 	}
-	if got, _ := parseCondition("", `{"x":1}`); got != nil {
-		t.Error("empty condition name should yield nil (unconditioned tuple)")
+	if got, err := parseCondition("", " "); got != nil || err != nil {
+		t.Errorf("no name and no context = %v, %v; want an unconditioned tuple", got, err)
+	}
+	if got, err := parseCondition("", `{"x":1}`); got != nil || err == nil {
+		t.Errorf("a context without a name = %v, %v; want it refused", got, err)
 	}
 }

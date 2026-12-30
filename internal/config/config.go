@@ -170,6 +170,7 @@ type Config struct {
 	Active                    string              `toml:"active_profile"`
 	Theme                     string              `toml:"theme,omitempty"`
 	Icons                     string              `toml:"icons,omitempty"`
+	Motion                    string              `toml:"motion,omitempty"`
 	Appearance                string              `toml:"appearance,omitempty"`
 	Sidebar                   string              `toml:"sidebar,omitempty"`
 	PendingCredentialCleanups []CredentialCleanup `toml:"pending_credential_cleanup,omitempty" json:"-"`
@@ -275,6 +276,10 @@ func (c *Config) IconsMode() string {
 	}
 	return c.Icons
 }
+
+// MotionMode returns the configured motion preference: "off" disables the
+// playground's animation, anything else leaves it automatic.
+func (c *Config) MotionMode() string { return c.Motion }
 
 // SidebarMode returns whether the playground's sidebar was left "open" or
 // "closed". Anything else is "", which lets the window's width decide.

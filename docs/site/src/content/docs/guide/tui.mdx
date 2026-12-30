@@ -15,23 +15,70 @@ The mapping workspace (`ofga mappings`) is a separate TUI with its own guide: [S
 
 Bare `ofga` uses the same resolved profile as CLI commands: `ofga --profile
 staging` opens staging without changing the saved default. Profile, store, and
-model switches made inside the TUI are reflected immediately in its footer and
+model switches made inside the TUI are reflected immediately in its header and
 subsequent actions.
 
-**Sections** (switch with `tab`, the number keys `1`–`9`, `ctrl+k` for the command palette, or **click a tab**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · API Logs · Tests. Each tab is labeled with its digit (`[1]` Profiles … `[9]` Tests) as a reminder of the shortcut.
+**The screen.** Every section has the same frame:
+
+- **Header**: the profile, store and model you are on, and whether the server answers. Click the profile, store or model to jump to that section.
+- **Sidebar**, on the left: the nine sections with their counts, under Setup, Data, Verify and Logs. When there is room, the logo and the versions of `ofga` and of the embedded OpenFGA server are at its foot. From 126 columns it is open. Below that it is a narrow rail with the digit and the icon of each section. `ctrl+b`, or a click on `«` or `»`, opens and closes it. In a window of 126 columns or more your choice is saved (the [`sidebar`](../configuration/#tui-sidebar) key). In a narrower one the sidebar opens over the content and nothing is saved.
+- **The section**, in the middle: its title, what it is for, a filter field where there is one, the buttons for the section as a whole, and the list.
+- **Details**, on the right: the selected item, with the buttons that act on it. In most sections `v` (hide details / show details) or `×` puts them away.
+- **Status row**, at the bottom: the command bar, the keys that work right now and, at the right end, short messages such as `✓ Tuple deleted`. Press `ctrl+k` or click the command bar (`› Go to or run`) to open the [command palette](#command-palette).
+
+**Sections.** Jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, pick one in the command palette, or click it. A digit jumps to the section and focuses it. The first time you launch, a short hint lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help. In the playground the hint says where to start, `Press 3 to see a model, 6 to ask a question, ? for help`, and stays until your first key or click.
+
+| Section | What you see and do there |
+|---|---|
+| 1 Profiles | The servers you can talk to, with their credentials. Switch, add, edit or remove them |
+| 2 Stores | Your stores, with an overview of the selected one. Open, add or delete them |
+| 3 Model | The authorization model as a diagram. Open a type to see its relations, edit, switch, optimize or benchmark |
+| 4 Tuples | A table of who has which relation to what. Add, delete, filter and check tuples |
+| 5 Changes | The history of tuple writes and deletes |
+| 6 Tuple Queries | Ask a question as a sentence, read the answer and see why it was given |
+| 7 Assertions | Checks with an expected answer. Run them, and see why one fails |
+| 8 Tests | A tree of test files and their tests; `v` explains the selected one beside it |
+| 9 API Logs | The requests made to the server: time, method, path, status and duration |
+
+**Mouse.** Whatever a click would act on lights up under the pointer. One click selects a row, and a click on the selected row opens it, like `enter`. In Tuples and Changes, and on a test with a result, that click only shows the details and never hides them; `×`, `v` or `enter` put them away. In Tests, a click on the selected file folds or unfolds it, and a click on a test that has not run yet runs its file. Menus, such as the command palette, the model switcher and Recent, choose on the first click. You can drag the model diagram to move around it. The other mouse actions are in the [key table](#keybinding-reference).
+
+**Store overview.** Beside the store list, the Stores screen shows the selected store's ID and age, how many types, relations and tuples it has, bars by object type, and its recent changes. In the list, `●` marks the store in use (`>` with icons off). It reads a store once the selection has rested on it, in at most 17 requests, and keeps the result until you write a tuple or a model to that store or press `r`. Past 500 tuples the count shows `500+` and the bars count changes by object type instead of tuples. A part that fails to load says `could not be read`. The overview is the Stores details. On a narrow terminal only the list shows and nothing is read for the overview until `tab` opens it.
+
+**API Logs.** At the right of the `API` line, a chart shows the latest calls' response times, with their median and max.
 
 **Highlights**
 
 - 🎨 **Model graph**: the authorization model rendered as a colored tree of types, relations, and inherited (tuple-to-userset) paths.
+  A type card lists its relations by name. With `E` the cards also show where each relation comes from: `←` marks what is assigned directly, `=` what is implied by another relation, and `⇡` what is inherited from a parent object. Dots rate each relation's check cost (`◦` cheap, `◉` moderate, `●` costly, `∞` grows with your data), and a legend above the diagram explains the marks. `enter` on a card opens it to show where each of its relations comes from.
 - 🔎 **Query + resolution tree**: run `check`/`list-objects`/`list-users`/`list-relations` and expand *why* a decision was made.
 - ✍️ **Inline editing**: add/delete tuples, edit assertions, and edit the model DSL, with **inline validation** as you type.
 - 🎯 **Two ways to narrow the tuples**: `/` searches the rows already loaded, while `f` sends a `/read` filter to the server — the way to reach tuples outside the 500 the pane holds at a time.
-- 🖱 **Full mouse support**: wheel-scroll the graph and lists, click tabs and list rows, click the footer keycaps as buttons, and click outside a dialog to dismiss it.
-- 🎭 **Themes**: `aurora`, `catppuccin`, `charm`, `dracula`, `gruvbox`, `nord`, `tokyonight`, and a `mono` (NO_COLOR-friendly) theme.
+- 🎭 **Themes**: `aurora`, `catppuccin`, `charm`, `dracula`, `gruvbox`, `nord`, `tokyonight`, and a `mono` (NO_COLOR-friendly) theme. Switch theme from the command palette (`Theme: <name>`); the choice is saved to `config.toml`.
 
-**Keys:** press `?` at any time for the full, context-aware keybinding overlay.
+**Help:** press `?` anywhere you are not typing. The **Help** dialog lists the keys that work where you are and the keys that work anywhere, then says what the section or view is for, and lists the mouse, OpenFGA's words, and the versions of `ofga` and of the embedded OpenFGA server. In the DSL editor `?` searches, so type `:help` (or `:h`) in normal mode for the editor's keys.
 
 > The TUI only launches on an interactive terminal. In a pipe or CI, bare `ofga` prints help instead of hanging.
+
+## The words
+
+OpenFGA answers one question, called a check: may this user do this with that object? These are the words the program uses for the parts.
+
+| Word | Meaning |
+|---|---|
+| store | one application's own space on the server |
+| model | the rules: which relations each type has |
+| type | a kind of thing, such as user, team or document |
+| relation | a way a user can be linked to an object, such as viewer |
+| tuple | one fact: a user has a relation to an object |
+| user | who has the relation: `user:anne`, a userset, or `user:*` for every user |
+| object | the thing the relation is on, such as `document:roadmap` |
+| userset | a group named by a relation: `team:eng#member` is everyone who is a member of team eng |
+| condition | a test from the model on a tuple, which counts only while the test holds |
+| assertion | a check with the answer you expect, kept on the server with a model version |
+| test | a question with its expected answer, kept in a file; it runs on its own tuples, without a server |
+| workspace | a folder with an `ofga.yaml`: the model and its tests |
+
+The **Help** dialog (`?`) lists them too, and `ofga docs search <word>` looks a word up.
 
 ## The sandbox playground
 
@@ -42,11 +89,11 @@ ofga playground           # open the sandbox
 ofga playground --reset   # start again from fresh samples
 ```
 
-The server comes preloaded with seven sample stores: `github`, `gdrive`, `slack`, `custom-roles`, `multitenant-rbac`, `temporal-access` and `expenses`. Open one from the Stores tab. The Tests tab shows that store's own tests. They run against the sample's original model and fixtures, so they keep passing after you edit the store. Edits to the sample test files themselves last only for the session: they are not saved with your playground.
+The server comes preloaded with seven sample stores: `github`, `gdrive`, `slack`, `custom-roles`, `multitenant-rbac`, `temporal-access` and `expenses`. Open one from the Stores tab. The Tests tab shows that store's own tests. They run with the open store's model, the one you applied, and each test keeps its own tuples, so a change to the model can make a test fail (see [Tests](#tests-in-the-playground)). Edits to the sample test files themselves last only for the session: they are not saved with your playground.
 
 The samples come from [openfga/sample-stores](https://github.com/openfga/sample-stores) (Apache-2.0). Their license and notice are vendored in `internal/sandbox/samples/` and reproduced in the `THIRD_PARTY_LICENSES` file shipped with every release.
 
-**Keeping your changes.** When you quit after changing anything (stores, models, tuples or assertions), the CLI asks `Keep your playground changes? [Y/n]`. Enter means yes. An unrecognised answer asks again, and three in a row count as no. `n`, end of input or `ctrl+c` mean no. Browsing and running checks never trigger the prompt.
+**Keeping your changes.** Changes in the playground are lost when you quit. To keep them, answer yes when it asks `Keep your playground changes? [Y/n]`, which it does after you have changed anything (stores, models, tuples or assertions). Browsing and running checks do not count. Enter means yes. `n`, end of input or `ctrl+c` mean no. An unrecognised answer asks again, and three in a row count as no.
 
 Kept changes are saved to `playground.db` and reopened next time:
 
@@ -58,7 +105,9 @@ Kept changes are saved to `playground.db` and reopened next time:
 
 Set `OPENFGA_PLAYGROUND_DB` to use another path.
 
-If another playground session saved since yours started, yours is not saved over it. The CLI prints where your changes were kept instead.
+If another playground session saved since yours started, the file is not replaced, and the message says where your changes were kept. If the terminal is closed or the run is stopped, there is nobody to ask, and the changes are not kept.
+
+A saved file that can't be opened stops the start; `ofga playground --reset` starts over from the samples, and the file stays as it is until you keep your changes. The built-in server answers only programs on your machine, not web pages.
 
 **`--reset`** starts the session from fresh samples. The old save is replaced only if you keep the new session's changes at the prompt.
 
@@ -68,22 +117,79 @@ A saved playground is left exactly as you kept it. Newer samples shipped by a CL
 
 ## Keybinding reference
 
-The `?` overlay renders this same list, filtered to the global keys plus whatever section you're currently in.
+A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Profiles, Tests and API Logs have no reload: in Tests `t` runs all tests again, and `x` clears the API log). `tab` and `shift+tab` cycle inside the current panel (dialog fields, the parts of an API Logs request; the fields and answer buttons in Tuple Queries) and never change section. In the other list sections `tab` moves to the details, where `j`/`k` scroll them, and back. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits. `n` also adds in Stores and Tests.
+
+**Typing.** `?`, `q` and the digit jumps work anywhere you are not typing. In a form, a filter or the DSL editor they are ordinary characters. A character you can't see, such as a zero-width space, shows as a mark like `<U+200B>` (a `·` in the editor), and what is sent or copied stays as it was. `ctrl+k` also opens the command palette from a filter or a query field, though not from a form or the DSL editor. `ctrl+c`, `ctrl+l` and `ctrl+g` are always on. `ctrl+z` suspends the program, and `fg` brings it back. To select text with the mouse, hold `shift` while you drag (`option` or `fn` on macOS).
+
+**Filters.** A `/` filter shows the rows that contain every word you type, in any order, ignoring case, and keeps them in their order. With a `/` filter applied, the first `esc` clears it and the second leaves the panel.
+
+**Lists.** Every list pages with `pgup`/`pgdn`, `b`/`f`, `u`/`d` and `home`/`end`, `g`/`G`. Where `d` deletes (Profiles, Stores, Tuples, Assertions), neither `d` nor `u` pages; in Tuples `u` undoes a delete and `f` is the server filter. Changes keeps `d`/`u` paging. Tests and API Logs page with `pgup`/`pgdn` and `home`/`end`, `g`/`G`; in API Logs the other paging keys move the details. `ctrl+d`/`ctrl+u` move half a page. What has no selection of its own scrolls with the same keys: the details and the coverage report. In Tuple Queries letters are text, so a long answer and the recent queries scroll with the arrows, `pgup`/`pgdn` and `home`/`end`. In a list answer `↓` chooses a name instead and the list follows the choice, so scroll it with `pgup`/`pgdn` and `home`/`end`.
+
+**The query screen.** Tuple Queries writes your question as a sentence with a field for each part, such as `Can [ ] be [ ] of [ ]`. The mode tabs on top change the sentence: `check`, `list-objects`, `list-users` and `list-relations`. The sentence ends with a Run button, and the context switch is under it. While nothing has been asked and the fields are empty, up to three questions made from the loaded tuples are offered under them, headed `Try`: press one, or pick it with `↑` `↓` and `enter`. An empty question opens with the cursor in its first field, and running it takes the cursor out. A letter is text only while the cursor is in a query field. In every other state it is a command, as in all other sections. `enter` goes back into the fields, and so does a letter that is no command. After an answer, typing starts the next question in the first field. Until you have typed something, `1`–`9`, `?`, `[` and `]` are commands too, unless a type in your model starts with that character. In a window below about 90 columns, or a very short one, the fields stack one under another, with Run below them.
+
+`↑` from the first field goes to the mode tabs, where `←` `→` change the mode and `↓` or `enter` goes back.
+
+Under the sentence come `asking…` while a query runs, then the answer or the error, and your recent questions. A check's answer has a Why button under its verdict: `tab` goes from the last field to Run and on to it, or straight to Why after a run. `enter` or `space` presses a button, and so does a click. While the cursor is in no field the button shows its key letter. Where it does not fit, `w` asks why. A relation that the object's type does not have is not sent, and the message lists the relations the type has.
+
+**List answers and Recent.** A list query leads its result with how many it found, such as `3 OBJECTS`, or `PUBLIC ACCESS` when the users include `<type>:*`. When it finds nothing it says so in a sentence. A list too long for the screen ends with `⋯ N more`, and `pgup`/`pgdn` scroll it, also while you are typing in a field. The Recent list and the `H` picker keep the last five different queries: a check marked `✓` or `✗`, a list by its count, `*` for public access. Asking the same thing again moves it to the front with the new answer. In Recent the part a list asked for reads `?`, as in `user:anne reader repo:?` or `user:anne ? repo:openfga/openfga`.
+
+You can ask why a name is in a list. `↓` goes into the names, the arrows choose one, and `enter` runs the check for it and opens the resolution tree. `esc` closes the tree, and a second `esc` returns to the list with the same name chosen. A click chooses a name and a second click asks. While a name is chosen, `y` copies only that one.
+
+**The answer.** A check answers `ALLOWED` or `DENIED`, and `w` (`ctrl+w` while you are typing in a field) shows why. The answer is hidden while the fields ask something else, and comes back if you type the question again. After a tuple changes, or you switch store or model, it is cleared; `ctrl+s` asks again.
+
+**Reading the Why tree.** `w` draws how the answer came about, one box for each relation asked, titled like `viewer of document:roadmap`. Read from the top. A line such as `any of`, `all of` or `but not` says how the parts below it combine. `direct` is a tuple on the object itself, `through group:eng#member` goes through a userset, and `viewer from parent folder:x` follows the object's parent. A match is ticked, and the path that grants access is coloured. `no tuple for user:x` marks a part that gave nothing. On a denied check, `blocks`, `blocked by` and `missing` name what decided it. `and N more`, `not opened` and `partly checked` mean that not everything was followed. On an allowed check, `p` switches between the granting path and the full tree.
+
+**Changes.** The pane shows the latest changes. Each row is one change: a mark for written (`＋`, green) or deleted (`－`, red), the user, relation and object, and, where there is room, how long ago. The details draw the tuple as Tuples does, with the full time. In a narrow list a change takes two lines, and `v` makes it one, with the full time. `y` copies the selected change's tuple and `c` checks it.
+
+**Long lists.** The program reads a part of a long list, and says so. Tuples loads the first 500 (the sidebar reads `500+`), and `/` searches only those. When it finds nothing there it says `Not in the first 500`: press `f` to ask the server (`enter`, then `f`, while you are still typing the filter). Changes shows the latest 200 (`200+`) without reading the whole history: it takes at most 20 requests, and the title row says if newer changes may exist, or if these are only the first ones. A server stops a `list-objects` or `list-users` answer at its limit (1,000 results by default) and after its deadline (3 seconds by default), so the answer may not hold everything; one of exactly 1,000 says so.
+
+**Narrow windows.** Below about 108 columns, a list section shows only its list. `tab` opens the details full width (`enter` does too in Tuples, Changes and API Logs), and `esc` returns to the list.
+
+**Copying.** `y` copies the selected tuple, the selected change's tuple, the selected store's ID or the model's ID. The details in Tuples and in Stores have a button for it too. In Tuple Queries it copies the tuple of the check on screen, or everything a list found, one per line, including what did not fit. It goes through the terminal's clipboard support (OSC 52), which some terminals and tmux need switched on (in tmux, `set-clipboard on`), and the terminal does not say whether it took the text, so if nothing arrives, check that setting.
+
+**Status row.** When the hints do not all fit, the status row ends with `? more`; press `?` for the full list. In the Model graph and the resolution tree, it also shows `← scroll`, `→ scroll` or `← → scroll` when content is hidden on that side. In the Model cost view the same cue reads `← pan`, `→ pan` or `← → pan`. While a dialog is open, it shows only that dialog's keys. With icons off (`ctrl+g`), key hints are spelled in plain ASCII: `up/down`, `left/right`, `enter`. Only the scroll cue and `relation -> object` use `<-` and `->`.
+
+**Model.** A small model opens with its relations when they fit across the window; otherwise the diagram opens with names only. The title row has the **Edit** button. The status row has the keys to switch, optimize and show the cost of the model, and the command palette has everything else, such as the benchmark.
+
+`enter`, or a second click on a card, opens the card to show where each of its relations comes from, and `enter` again closes it.
+
+**Tuples.** The list is a table of user, relation and object, and, where there is room, how long ago each tuple was written. In a narrow list a tuple takes two lines.
+
+After you delete a tuple, the message that confirms it has an **Undo** button, and `u` does the same: the tuple is written back with its condition. Undo is offered for the last delete only, until you switch store or profile. While a server filter is on, the title row shows it and the sidebar gives Tuples no count; click it or press `F` to clear it. `A` writes another tuple like the last one: the form keeps everything but the user. A tuple is checked before it is sent, and if the connection is lost during a write the message says that it may have arrived.
+
+The details have **Check**, **Copy** and **Delete** buttons. In them, the selected tuple is drawn as a diagram from user to object, with the user and the object named. When the ids are too long to sit side by side, the diagram runs from top to bottom instead. Under the buttons come its condition, when it was written, what else its relation gives or takes away, and the other tuples on the same object (`Also on`). `writer also means triager, reader` says that whoever has `writer` on the object has `triager` and `reader` too. `writer is only part of can_merge` says that `can_merge` needs more than `writer` alone, such as a second relation, or not being blocked. `banned here takes away viewer` says that a `banned` tuple removes `viewer`, and `can take away` that it may. The other tuples are read with one request per object, once the selection has rested on it and only while the details are shown, and kept until you write a tuple, switch store or press `r`. It shows up to 50 of them, as many as fit; `and more` means the server has further ones. If the read fails it says `could not be read`.
+
+**Assertions.** An assertion belongs to one model version, so a new version starts with none. Where the version you are on has none and the one before has some, `c` copies them. Editing an assertion keeps its condition and context; if a save would drop a condition, it says so first, and you save again to go on.
+
+<span id="tests-in-the-playground"></span>
+
+**Tests.** `t` runs all tests and `T` the selected file. In the playground they run with the open store's model, and each test keeps its own tuples; after the model changes, `t` runs them again. Tests never write to the store. With `ofga model test --playground`, your own files keep running with the model they name. When bare `ofga` starts in a folder with an `ofga.yaml`, or below one, `enter` in Tests opens that folder's tests.
+
+**When the server is out.** What could not be read says so, and `r` tries again; once the server answers, the program loads it by itself. Writes are not sent again. `esc` stops a slow load. A store deleted on the server says `This store is gone from the server` when the program next reads it.
+
+**Forms.** In every add/edit form, `tab` / `↓` and `shift+tab` / `↑` move between fields, `enter` moves to the next field (and submits on the last), `ctrl+s` saves and `esc` cancels. In Tuple Queries `tab` / `↓` and `shift+tab` / `↑` move between fields the same way. `←` / `→` also change a toggle or select field. A field's validation message appears after you leave it or when you submit, never while you are typing in it. In Write Tuple and Add Assertion, the type and relation fields offer completions: `tab` or `→` with the cursor at the end of the text, or `ctrl+n` / `ctrl+p`, as in Tuple Queries below; `tab` then goes on, unless what it took still needs an id. The assertion form hides its context fields until you turn on **Context + tuples**; editing an assertion that has either opens with it on. Changing a profile's API URL or token URL asks for the token or client secret again.
 
 | Key | Context | Action |
 | --- | --- | --- |
-| `tab` / `→` `↓` / `j` / `l` | Sidebar (tab bar) | Move to the next tab |
-| `shift+tab` / `←` `↑` / `k` / `h` | Sidebar (tab bar) | Move to the previous tab |
-| `1`–`9` | Sidebar and panels (not in a text field or a dialog) | Jump straight to a section; `9` is Tests. While you're typing — a form, the DSL editor, an active `/` filter — a digit is just a digit, and dialogs keep their own keys |
-| `enter` | Sidebar (tab bar) | Enter the focused panel |
-| `esc` | Panel | Return focus to the sidebar tabs (closes the resolution tree first if it's open; in the Model tab's benchmark and review views it returns to the graph) |
-| `ctrl+k` | Global | Open the command palette |
+| `↓` / `j` | Sidebar | Move to the next section |
+| `↑` / `k` | Sidebar | Move to the previous section |
+| `1`–`9` | Sidebar and panels (not in a text field or a dialog) | Jump straight to a section and focus its panel; `8` is Tests and `9` is API Logs. While you're typing — a form, the DSL editor, an active `/` filter — a digit is just a digit, and dialogs keep their own keys |
+| `enter` / `l` / `→` | Sidebar | Enter the focused panel |
+| `esc` / `q` | Panel | Back out one layer, ending at the sidebar (closes the resolution tree first if it's open; in the Model section's benchmark and review views it returns to the graph). In a text field, `q` is just a letter |
+| `ctrl+k` | Anywhere but forms, dialogs and the DSL editor | Open the command palette |
 | `ctrl+l` | Global | Redraw the screen (always active, even inside overlays and forms) |
-| `ctrl+g` | Global | Cycle glyph styles: nerdfont / unicode / off (always active, even inside overlays and forms) |
-| `?` | Global | Toggle the keybinding help overlay |
-| `?` / `esc` / `q` / `enter` | Help overlay | Close the overlay |
-| `q` | Sidebar (tab bar) | Quit |
-| `ctrl+c` | Global | Quit immediately (always active, even inside overlays and forms) |
+| `ctrl+g` | Global | Change the icons: nerdfont / unicode / off (always active, even inside overlays and forms) |
+| `ctrl+b` | Anywhere you are not typing | Open or close the sidebar |
+| `?` | Anywhere you are not typing | Open or close Help |
+| `y` | Confirmation dialog | Confirm |
+| `n` / `esc` / `enter` | Confirmation dialog | Cancel (`enter` cancels, so a reflex cannot delete anything). `↑` `↓`, `pgup` `pgdn` and `home` `end` scroll a dialog taller than the box |
+| the ID, then `enter` | Confirmation that asks you to type a store ID | Confirm; `esc` cancels. A wrong ID shows a message. `↑` `↓`, `pgup` `pgdn` and `home` `end` scroll a dialog taller than the box, and typing brings the input back |
+| `enter` / `esc` | Prompts (new test file) and error dialogs | Accept or dismiss. `↑` `↓`, `pgup` `pgdn` and `home` `end` scroll an error dialog taller than the box |
+| `?` / `esc` / `q` / `enter` | Help | Close it |
+| `↑` `↓` / `k` `j`, `pgup` `pgdn` / `b` `f` / `space`, `g` `G` / `home` `end` | Help | Scroll it |
+| `↑` `↓` / `ctrl+p` `ctrl+n` / `shift+tab` `tab`, `pgup` `pgdn`, `enter`, `esc` / `ctrl+k` | Command palette | Choose, page, run, close |
+| `q` | Sidebar | Quit |
+| `ctrl+c` | Global | Quit, from anywhere, overlays and forms included; asks first when the DSL editor has unsaved edits or a new model version is being written, and warns once while another write is on its way |
 | `↑` `↓` | Profiles | Move selection |
 | `/` | Profiles | Filter |
 | `enter` | Profiles | Switch to the selected profile |
@@ -93,95 +199,139 @@ The `?` overlay renders this same list, filtered to the global keys plus whateve
 | `↑` `↓` | Stores | Move selection |
 | `/` | Stores | Filter |
 | `enter` | Stores | Select the store and open its model diagram |
-| `a` | Stores | Add a store |
+| `a` / `n` | Stores | Add a store |
+| `y` | Stores | Copy the selected store's ID |
 | `d` | Stores | Delete the selected store |
-| `r` | Stores | Reload |
+| `r` | Stores | Reload the list and re-read the overviews |
+| `v` | Profiles, Stores, Tuples, Changes, Assertions | Hide or show the details (one setting for all of them, kept until you quit) |
+| `tab` | Profiles, Stores, Tuples, Changes, Assertions | Move to the details and back; in a narrow window, open them |
 | `↑` `↓` / `k` `j` | Model | Scroll the graph |
 | `←` `→` / `h` `l` | Model | Pan the graph |
 | `pgup`/`pgdn`, `b`/`f`, `space` | Model | Page the graph |
 | `g`/`home`, `G`/`end` | Model | Jump to top/bottom |
-| `v` | Model | Toggle weighted-graph / diagram view |
+| `v` | Model | Cost view: toggle between the diagram and the cost view. Its numbers say how many lookups deep a check goes, and `∞` grows with your data, which is normal for nested groups |
 | `tab` / `shift+tab` | Model | Select the next / previous type card |
-| `enter` | Model | Expand or collapse the selected type card |
-| `E` | Model | Expand or collapse every type card |
-| `a` | Model | Draw every line, or only the selected card's (large models start with only the selected card's) |
-| `B` | Model | Benchmark the model on synthesized data |
+| `enter` | Model | Open or close the selected type card |
+| `E` | Model | Open or close every type card |
+| `y` | Model | Copy the model's ID (with the switcher open, the highlighted one) |
+| `a` | Model | Show every edge, or only the selected card's (large models start with only the selected card's) |
+| `B` | Model | Benchmark the model on made-up data |
 | `o` | Model | Review the optimizer's safe rewrites |
 | `e` | Model | Edit the model DSL |
 | `m` | Model | Switch model |
-| `r` | Model | Reload |
+| `r` | Model | Reload. On the latest version it moves to a newer one, and says so |
 | `space` | Model → Optimize review | Accept or reject the rewrite under the cursor |
 | `a` | Model → Optimize review | Accept all rewrites, or clear them |
 | `w` | Model → Optimize review | Open the write dialog |
 | `B` | Model → Optimize review | Benchmark the selection (needs at least one applied rewrite) |
 | `↑` `↓` / `k` `j` | Model → Benchmark | Move through the check rows |
 | `↑` `↓` / `k` `j` | Model → Optimize review | Move through the rewrites and findings |
-| `v` | Model → Benchmark / Optimize review | Leave the view and toggle the graph/weighted view |
-| `esc` | Model → Benchmark | Back to the graph |
-| `esc` | Model → Optimize review | Back to the graph (discards ticks) |
+| `v` | Model → Benchmark / Optimize review | Leave the view and toggle between the diagram and the cost view |
+| `e` `m` `r` `←` `→` `h` `l` | Model → Benchmark / Optimize review | Do nothing; they would act on the hidden graph |
+| `o` | Model → Benchmark | Open the optimize review |
+| `B` | Model → Benchmark | Run the benchmark again |
+| `pgup` `pgdn`, `g` `G` / `home` `end` | Model → Benchmark / Optimize review | Page / jump the rows |
+| `esc` | Model → Benchmark | Stop a running benchmark, else back to the model |
+| `esc` | Model → Optimize review | Back to the model (asks first if you accepted rewrites) |
 | `y` | Model → Optimize write dialog | Write the optimized model |
 | `esc` | Model → Optimize write dialog | Back to the review |
-| `↑` `↓` / `k` `j` | Model → Optimize write dialog | Scroll the diff |
+| `↑` `↓` / `k` `j`, `pgup` `pgdn`, `g` `G` / `home` `end` | Model → Optimize write dialog | Scroll the diff |
 | `↑` `↓` | Tuples | Move selection |
-| `/` | Tuples | Find within the rows already loaded |
-| `f` | Tuples | Filter on the server (`/read`) by user, relation and object |
+| `/` | Tuples | Filter the rows already loaded |
+| `f` | Tuples | Server filter: query `/read` by user, relation and object |
 | `a` | Tuples | Add a tuple |
+| `y` | Tuples | Copy the selected tuple |
+| `c` | Tuples | Check the selected tuple: opens Tuple Queries with its user, relation and object filled in, and runs the check; `esc` goes back to the tuple |
+| `C` | Tuples | List who has access to the selected tuple's object |
 | `d` | Tuples | Delete the selected tuple |
+| `u` | Tuples | Put the last deleted tuple back |
+| `A` | Tuples | Write another tuple like the last |
+| `F` | Tuples | Clear the server filter |
+| `enter` | Tuples, Changes | Hide or show the details; in a narrow window, open them |
 | `r` | Tuples | Reload |
-| `v` | Tuples, Changes, Assertions | Toggle the compact, full-width list view |
 | `↑` `↓` | Changes | Move selection |
 | `/` | Changes | Filter |
 | `r` | Changes | Reload |
-| `i` / `enter` | Tuple Queries | Edit the query |
-| `tab` / `shift+tab` | Tuple Queries | Cycle the query mode forward/back |
-| `m` | Tuple Queries | Browse query modes without entering the form |
-| `h` | Tuple Queries | Rerun a query from recent history |
-| `r` | Tuple Queries | Show the resolution tree for the last check |
-| `ctrl+r` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first |
-| `r` / `esc` | Tuple Queries → resolution tree | Close the resolution tree |
-| `p` | Tuple Queries → resolution tree | Toggle full tree / ACL-path-only view |
+| `y` | Changes | Copy the change's tuple |
+| `c` | Changes | Check the change's tuple: opens Tuple Queries with it filled in and runs the check; `esc` goes back to the change |
+| `i` / `enter` | Tuple Queries | Edit the query: back into the field you were in, or the one an error is about. After an answer it is the User field (Object in list-users). `backspace` also goes back and deletes there, and so does typing a letter that is no command. After an answer, such a letter starts the next question in the first field. `esc` leaves the fields |
+| `ctrl+s` | Tuple Queries | Run the query, from the fields or from outside them. The cursor leaves the fields, so letters are commands |
+| `tab` / `shift+tab` | Tuple Queries (not editing) | `tab` goes to the answer's first button, or with none into the first field. `shift+tab` goes into the last field. On a button they move to the next or previous one, and past the ends into the fields |
+| `tab` / `shift+tab` | Tuple Queries (while editing) | Move to the next / previous field, wrapping. With a completion shown and the cursor at the end of the text, `tab` takes it and goes on; it stays when what it took still needs an id |
+| `↑` `↓` | Tuple Queries (while editing) | Move to the previous / next field; `↑` on the first one goes to the mode tabs. While `Try` questions are offered, `↓` goes to them |
+| `ctrl+u` | Tuple Queries (while editing) | Empty the field (it deletes from the cursor back to the start) |
+| `enter` | Tuple Queries (while editing) | Once every part is filled in, run the query from any field; else move to the next one, and on the last run it. A run takes the cursor out, so keys such as `w` act on the answer. A run that is refused stays in the field at fault. With the context switch off, the last one is `Object` (or `Object type`) and `↓` reaches the switch. With it on and both context fields empty, `enter` goes on into them |
+| `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest the model's types and relations. An empty field lists them faintly where you type; once you type, ghost text completes the word and a line under the field lists the matches when there is more than one. User offers the types a relation takes directly and Object the types that have relations; you can type any other. `→` at end of text accepts ghost (so does `tab` there while a ghost is shown; with no ghost `tab` moves to the next field), `ctrl+n` / `ctrl+p` cycle matches. Relation and Object narrow each other: once one is filled in, the other offers only what the model has for it. The highlighted relation names the types that have it, until the object's type is known. Mid-text `→` still moves cursor. Object ids not suggested |
+| `]` / `[` / `m` | Tuple Queries | Next / previous query mode, wrapping (`m` is next). While editing, `[` and `]` type normally once you have typed something. Every mode asks for user, relation and object in that order (list-users asks for a user type, list-objects for an object type; list-relations has no relation). Values carry over to the field with the same label, and a type field with nothing typed in it takes the type of the user or object |
+| `↑` `↓`, `pgup` `pgdn`, `home` `end` | Tuple Queries | Scroll a long answer (in a list answer `↓` chooses a name instead), or the recent queries. While editing, `pgup` `pgdn` do |
+| `↓` | Tuple Queries, a list answer | Choose a name, then `enter` to see why it is there |
+| `H` | Tuple Queries | Recent queries: rerun one from history |
+| `↑` `↓`, `pgup` `pgdn`, `home` `end` | Model and history pickers (`m`, `H`) | Choose, page, jump |
+| `/` | Model and history pickers (`m`, `H`) | Filter |
+| `enter` | Model and history pickers (`m`, `H`) | Load the model, or rerun the query. On the version already open it only closes the picker |
+| `esc` / `q` | Model and history pickers (`m`, `H`) | Clear a typed filter, else cancel (`q` is a letter while filtering) |
+| `w` | Tuple Queries | Show *why*: the resolution tree for the last check. An allowed check opens on the granting path, and says when not every branch was checked |
+| `y` | Tuple Queries | Copy the check's tuple, or everything a list found |
+| `ctrl+w` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first (this shadows the text field's word delete; `alt+backspace` still deletes a word) |
+| `w` / `esc` | Tuple Queries → resolution tree | Close the resolution tree |
+| `p` | Tuple Queries → resolution tree | On an allowed check, switch between the full tree and the granting path |
 | `←` `→` / `h` `l` | Tuple Queries → resolution tree | Scroll horizontally |
 | `↑` `↓` | Tuple Queries → resolution tree | Move within the tree |
 | `↑` `↓` | Assertions | Move selection |
 | `/` | Assertions | Filter |
-| `enter` | Assertions | Run the assertion and open its resolution |
+| `enter` | Assertions | Run the selected assertion in place; the row and detail show the verdict (`✗ FAIL: expected allowed, got denied`) |
+| `w` | Assertions | Show *why*: run the assertion and open its resolution tree. `w` or `esc` closes the tree and returns to the same assertion |
 | `a` | Assertions | Add an assertion |
 | `e` | Assertions | Edit the selected assertion |
 | `d` | Assertions | Delete the selected assertion |
 | `t` | Assertions | Run all assertions |
+| `c` | Assertions | Copy the previous version's assertions, when this version has none |
 | `r` | Assertions | Reload |
-| `↑` `↓` | API Logs | Select a request |
-| `tab` / `shift+tab` | API Logs | Cycle the detail sub-section (Req/Resp headers/body) |
-| `j` `k` | API Logs | Scroll the detail section |
-| `pgup`/`pgdn`, `b`/`f`, `space` | API Logs | Page the detail section |
-| `←` `→` | API Logs | Scroll the URL |
-| `c` | API Logs | Toggle readable / compact bodies |
-| `x` | API Logs | Clear the log |
-| `wheel` | API Logs | Scroll the list or the detail pane |
+| `↑` `↓` / `j` `k` | API Logs | Select a request |
+| `enter` | API Logs | Show or hide the request's details |
+| `pgup` `pgdn`, `g` `G` / `home` `end` | API Logs | Page / jump the list |
+| `tab` / `shift+tab` | API Logs | Move through the request's parts (Req/Resp headers/body); it opens on Resp Body |
+| `J` `K` | API Logs | Scroll that part |
+| `ctrl+d` / `ctrl+u` | API Logs | Scroll that part half a page down / up |
+| `b`/`f`, `space` | API Logs | Page that part |
+| `←` `→` | API Logs | Scroll the URL. Long request paths show IDs in a short fixed form and keep the end of the path |
+| `v` | API Logs | Toggle pretty / raw bodies (offered on the body sections) |
+| `x` | API Logs | Clear the log (asks first) |
 | `↑` `↓` / `j` `k` | Tests | Move selection |
+| `pgup` `pgdn`, `g` `G` / `home` `end` | Tests | Page / jump |
 | `enter` / `space` | Tests | Expand a file / show the test explanation |
-| `n` | Tests | New test file |
+| `enter` | Tests, before a folder's tests are loaded | Open this folder's tests |
+| `a` / `n` | Tests | New test file |
 | `e` | Tests | Edit the test file |
 | `d` | Tests | Delete the test file |
-| `r` | Tests | Run the suite |
-| `R` | Tests | Run the selected file |
-| `c` | Tests | Toggle the coverage report |
-| `v` | Tests | Toggle the explanation panel |
-| `esc` | Tests | Back to the sidebar |
+| `t` | Tests | Run all tests |
+| `T` | Tests | Run the selected file |
+| `c` | Tests | Toggle the coverage report; the keys that move the selection scroll it |
+| `v` | Tests | Hide or show the details (the explanation) |
 | `ctrl+s` | Model → Edit DSL | Apply the model, from any mode (`:w` does the same in normal mode) |
 | `esc` | Model → Edit DSL | Insert or visual → normal mode; in normal mode, close (confirms first if the buffer has unsaved edits). The editor uses vim keys — see [Editing the model](#editing-the-model) |
+| `tab` `↓` / `shift+tab` `↑`, `enter`, `ctrl+s` | Add/edit forms | Next / previous field, next field (submits on the last), save |
 | `esc` | Add/edit forms (tuple, tuple filter, assertion, profile, store) | Cancel and close the form |
-| click card | Model | Select the type card; click again to expand or collapse it |
-| `wheel` | Model, Tuple Queries → resolution tree, Tests, list sections | Scroll the graph, resolution tree, tree/coverage/detail pane, or move the list selection |
-| sideways `wheel` (touchpad) | Model | Pan the graph left or right |
-| click a tab | Global (sidebar) | Jump to that section |
-| click a footer keycap | Global | Invoke that key's action, as a button |
-| click a list row | List sections (Profiles, Stores, Tuples, Changes, Assertions) | Select that row |
-| click a query mode chip | Tuple Queries | Switch query mode |
-| click the resolution header | Tuple Queries → resolution tree | Toggle full tree / ACL path, or close the tree (mirrors `p` and `r`/`esc`) |
-| click a detail tab | API Logs | Switch the Req/Resp headers/body sub-section |
+| click card | Model | Select the type card; click it again to open it |
+| `wheel` | Anywhere | Scroll what is under the pointer: diagram, tree, list, details or dialog. A list moves its view, not the selection |
+| `shift` + `wheel`, or a sideways `wheel` (touchpad) | Model, Tuple Queries, API Logs | Move what is wider than its pane left or right: the graph, the DSL editor, the resolution tree and the selected request's URL |
+| click a section | Sidebar or rail | Jump to that section and focus it |
+| click the profile, store or model in the breadcrumb | Global (top bar) | Jump to Profiles, Stores or Model |
+| click a key in the status row | Sidebar and panels (not while typing or in a dialog) | Invoke that key's action |
+| click a list row | List sections | Select that row |
+| click the selected row | List sections | Same as `enter`; in Tuples, Changes and on a test with a result it only shows the details; in Tests it folds or unfolds a file |
+| click a button | Title row, details, messages and dialogs | Do what it says |
+| click the command bar | Global | Open the command palette |
+| click `«` / `»` | Sidebar | Close or open the sidebar |
+| click `×` | Details | Put them away |
+| drag a scrollbar | Lists, details | Scroll |
+| drag | Model | Move around the diagram |
+| click a query mode chip, or `‹` `›` | Tuple Queries | Switch query mode; `‹` goes back and `›` on |
+| click the resolution tree's tabs or buttons | Tuple Queries → resolution tree | Full tree or granting path, or close (mirrors `p` and `w`/`esc`) |
+| click a tab in the details | API Logs | Switch between Req/Resp headers and body |
 | click a tree row | Tests | Select that file or test |
-| click outside the dialog | Global (any open dialog) | Dismiss it, same as `esc` |
+| click a test that has not run | Tests | Run its file |
+| click outside the dialog | Any dialog, form, confirmation or overlay | Close it, same as `esc`. A form you have typed in stays open |
 
 The server-side tuple filter (`f`) always needs an object carrying a type — a
 whole type (`document:`) or one object (`document:roadmap`). A bare type on its
@@ -190,8 +340,21 @@ literally, so wildcards (`document:*`) are rejected rather than quietly matching
 nothing, as are usersets (`document:1#viewer`) — the object is an object. The
 user field takes any `type:id` reference, including a userset (`team:eng#member`)
 or a wildcard (`user:*`). Submitting all three fields blank clears the filter and
-re-reads the store, and switching store or profile clears it for you — the types
+re-reads the store, `F` clears it too, and switching store or profile clears it for you — the types
 and ids it names belong to the store it was written for.
+
+## Command palette
+
+`ctrl+k`, or a click on the command bar, opens the palette, a menu titled **Go to or run**. Type to search (letters are found in order, so `tq` finds Tuple Queries), move with `↑` `↓`, and press `enter` or click a row to run it. `esc`, `ctrl+k` or a click beside it closes it. A command that belongs to another section names that section and switches to it first. The rows are grouped:
+
+- **This store**, **This tuple** and so on: what you can do with the selected item, each with its key. These come first.
+- **Go to**: the nine sections.
+- **Do**: the other actions, such as `Add tuple`, `Server filter`, `Run a check`, `Switch model`, `Optimize model` or `Run tests`, and `Open or close the sidebar`, `Help` and `Quit`.
+- **Switch to**: your other profiles and stores.
+- **Types and relations**: once you type, up to eight matching types and relations of the model; choosing one shows it in the Model section.
+- **Tuples**: once you type, matching tuples; choosing one selects it in Tuples. Only tuples already loaded are searched, and the list says when there are more matches than it shows.
+
+Appearance is in **Do** too: `Theme: <name>` switches theme (moving over a row previews it; `esc` restores the previous one, `enter` keeps and saves it; the active theme is marked `✓ current`), `Motion: turn off` / `Motion: turn on` toggles animation, and `Icons: next style` is the same as `ctrl+g`. Theme and motion are saved to `config.toml` (the `theme` and `motion` keys; see [Configuration](../configuration/)).
 
 ## Editing the model
 
@@ -215,24 +378,26 @@ and the editor stays responsive on models thousands of lines long.
 Indentation is two spaces, the DSL's own step: `tab` in insert mode inserts
 two spaces and `>>` `<<` shift by two.
 
+**Applying a model.** A model with errors is not applied; click an error line to go to it. Applying writes a new version, and the old one stays. With an older version open, applying it makes it the newest again. Applying the latest version unchanged writes nothing (`no changes to write`).
+
 ## Benchmark and optimize the model
 
 The Model tab can run the same analysis as [`ofga model optimize`](../model-optimizer/) without leaving the TUI.
 
 <CommandDemo slug="playground-optimize" />
 
-**Benchmark (`B`).** Times the model on a small data set synthesized from the model itself (seed 1, depth 6). Nothing is read from the store, so it is safe on a production profile. It does 20 runs, and the timings are indicative only.
+**Benchmark (`B`).** Times the model on a small set of made-up data built from the model itself (seed 1, depth 6). Nothing is read from the store, so it is safe on a production profile. It does 20 runs, and the timings are indicative only. A row such as "document#can_view for everyone with viewer" asks whether all holders of `viewer` on a document also have `can_view` on it, not about one user. The table lists the most expensive denied checks; those that read no tuple are only counted, under it.
 
 **Review (`o`).** Lists the safe rewrites as a checklist you can tick with `space`, or tick or clear all at once with `a`.
 
 - A row that depends on a rewrite you rejected is dimmed with "depends on a rejected rewrite", and it is not applied. When that makes M applied rewrites differ from K ticked, the header shows "(M apply)".
-- "Worth a look" lists the findings the optimizer cannot rewrite safely; they are read-only, and selecting one shows its cost per user type, where `inf` means the cost grows with your data.
+- "Worth a look" lists the findings the optimizer cannot rewrite safely; they are read-only, and selecting one shows its cost per user type, where `∞` means the cost grows with your data.
 - If the model is blocked, the review shows the reason instead of the checklist, and `w` does nothing.
 - `B` in the review benchmarks the selection, and needs at least one applied rewrite.
 
-**Write (`w`).** Opens a dialog with the diff of the applied rewrites. Write stays disabled until the answer check finishes. Any changed answer blocks the write, while unstable answers only add a note. If the weighted graph can't be built, the dialog shows a warning that the rewrites are proven safe by the rules but not double-checked against answers, and Write is allowed right away. If you are viewing an older model version, the dialog warns that writing makes the optimized copy the latest and drops changes made in newer versions. `y` writes, `esc` goes back to the review, and `↑` `↓` / `j` `k` scroll the diff.
+**Write (`w`).** Opens a dialog with the diff of the applied rewrites. Write stays disabled until the answer check finishes. Any changed answer blocks the write, while unstable answers only add a note. If the weighted graph can't be built, the dialog shows a warning that the rewrites are proven safe by the rules but not double-checked against answers, and Write is allowed right away. If you are viewing an older model version, the dialog warns that writing makes the optimized copy the latest and drops changes made in newer versions. `y` writes, `esc` goes back to the review, and `↑` `↓` / `j` `k`, `pgup` `pgdn` and `g` `G` / `home` `end` scroll the diff.
 
-The write creates a new model version. Older versions stay selectable with `m`.
+The write creates a new model version. Older versions stay selectable with `m`. If you leave the review or quit after accepting rewrites, you are asked before they are dropped.
 
 ## macOS: ⌘K blanks the screen
 

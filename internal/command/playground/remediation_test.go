@@ -10,13 +10,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
-	"github.com/sergiught/openfga-cli/internal/ui/previous/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // brokenConfig returns a *config.Config whose Save always fails: it is loaded
@@ -49,7 +50,7 @@ func brokenConfig(t *testing.T) *config.Config {
 func TestSelectStoreConfigSaveFailureNoFalseSuccess(t *testing.T) {
 	cfg := brokenConfig(t)
 	prev, _ := cfg.Get(cfg.Active)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	m := newModel(context.Background(), a, cl, "", "")
 
@@ -81,7 +82,7 @@ func TestModelLoadedConfigSaveFailureNoFalseSuccess(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set(cfg.Active, config.Profile{APIURL: config.DefaultAPIURL, StoreID: "store-1"})
 	prev, _ := cfg.Get(cfg.Active)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "store-1", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -110,7 +111,7 @@ func TestModelLoadedConfigSaveFailureNoFalseSuccess(t *testing.T) {
 func TestSwitchProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set("other", config.Profile{APIURL: "http://other:8080"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	m := newModel(context.Background(), a, cl, "", "")
 
@@ -132,7 +133,7 @@ func TestSwitchProfileConfigSaveFailureRollsBack(t *testing.T) {
 // created-profile success.
 func TestAddProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -178,7 +179,7 @@ func TestAddProfileConfigSaveFailureRollsBack(t *testing.T) {
 func TestEditProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
 	prev, _ := cfg.Get("default")
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	mdl := newModel(context.Background(), a, cl, "", "")
 	mdl.profileEditName = "default"
@@ -211,7 +212,7 @@ func TestEditProfileConfigSaveFailureRollsBack(t *testing.T) {
 func TestRemoveProfileConfigSaveFailureRollsBack(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set("other", config.Profile{APIURL: "http://other:8080"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -231,7 +232,7 @@ func TestRemoveProfileConfigSaveFailureRollsBack(t *testing.T) {
 	if _, ok := cfg.Get("other"); !ok {
 		t.Fatal("a profile removal whose save failed must roll back (profile must still be present)")
 	}
-	if strings.Contains(mm.status, "removed profile") {
+	if strings.Contains(mm.status, "Removed profile") {
 		t.Fatalf("must not show a removed-profile success status when config save failed, got %q", mm.status)
 	}
 	if levels := mm.toasts.Levels(); len(levels) == 0 || levels[len(levels)-1] != toast.Error {
@@ -257,7 +258,7 @@ func TestCannotRemoveEnvironmentSelectedProfile(t *testing.T) {
 	if _, ok := cfg.Get("prod"); !ok {
 		t.Fatal("the effective active profile was removed")
 	}
-	if !strings.Contains(mm.status, "cannot remove the active profile") {
+	if !strings.Contains(mm.status, "Can't remove the active profile") {
 		t.Fatalf("status = %q, want active-profile refusal", mm.status)
 	}
 }
@@ -269,7 +270,7 @@ func TestCannotRemoveEnvironmentSelectedProfile(t *testing.T) {
 func TestStoreDeletedConfigCleanupFailureIsAdditive(t *testing.T) {
 	cfg := brokenConfig(t)
 	cfg.Set(cfg.Active, config.Profile{APIURL: config.DefaultAPIURL, StoreID: "store-1"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "store-1", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -381,7 +382,7 @@ func TestStaleResponseStillFreesLoadSlot(t *testing.T) {
 // single begin covered all four, so whichever landed first stopped the
 // spinner while its siblings were still in flight.
 func TestSelectStoreConcurrentLoadsKeepSpinnerOn(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	m := newModel(context.Background(), a, cl, "", "")
 	// Isolate this assertion from whatever Init()'s own startup budget left
@@ -406,21 +407,20 @@ func TestSelectStoreConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 	}
 }
 
-// The Assertions "enter" handler fires two concurrent commands (the
+// The Assertions "w" handler fires two concurrent commands (the
 // assertion's own Check and its resolution tree) under a single keypress;
 // each needs its own begin so the first landing can't stop the spinner while
 // the other is still in flight.
 func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("7"))     // Assertions section
-	m, _ = m.Update(key("enter")) // descend into the panel
+	m, _ = m.Update(key("7")) // Assertions section
 
 	// Isolate this assertion from newTestModel's own setup.
 	mm := m.(Model)
 	mm.pendingLoads, mm.loading = 0, false
 	m = mm
 
-	m, _ = m.Update(key("enter")) // run + resolve the selected assertion
+	m, _ = m.Update(key("w")) // run + resolve the selected assertion
 	mm = m.(Model)
 	if mm.pendingLoads != 2 || !mm.loading {
 		t.Fatalf("running+resolving an assertion should begin 2 concurrent loads, got pendingLoads=%d loading=%v", mm.pendingLoads, mm.loading)
@@ -438,28 +438,10 @@ func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 
 // --- Item 3: reduced motion disables the entrance animation too ---
 
-func TestReducedMotionDisablesEntranceAnimation(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
-	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("OFGA_REDUCED_MOTION", "")
-	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
-
-	cl, _ := openfga.NewClient("http://localhost:8080")
-	a := cli.New(log.New(io.Discard), config.New(), "test")
-	m := newModel(context.Background(), a, cl, "", "")
-
-	if m.entering {
-		t.Fatal("reduced motion must disable the entrance animation, not just ambient drift")
-	}
-	if m.entranceFrac != 0 {
-		t.Fatalf("entranceFrac = %v, want 0 when reduced motion skips the entrance animation", m.entranceFrac)
-	}
-}
-
 // --- Item 4: Stores empty-state CTA (advertises n, handler only took a) ---
 
 func TestStoresEmptyStateNKeyOpensCreateForm(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	var m tea.Model = newModel(context.Background(), a, cl, "", "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
@@ -518,7 +500,7 @@ func TestOnEnterSectionChangesLazyLoadUsesBeginLoad(t *testing.T) {
 	// The lazy load's own response lands first: the spinner must stay on
 	// because the unrelated load is still pending.
 	var tm tea.Model = mm
-	tm, _ = tm.Update(changesLoadedMsg{storeID: "store-1", gen: mm.changesGen, changes: []openfga.TupleChange{}})
+	tm, _ = tm.Update(changesLoadedMsg{storeID: "store-1", gen: mm.changesGen, feed: changeFeed{changes: []openfga.TupleChange{}}})
 	if !tm.(Model).loading {
 		t.Fatal("spinner must stay on: the unrelated load begun before entering Changes is still pending")
 	}
@@ -684,7 +666,7 @@ func TestStaleStoresLoadAfterReconnectDropped(t *testing.T) {
 	configtest.Isolate(t)
 	cfg := config.New()
 	cfg.Set("other", config.Profile{APIURL: "http://other:8080"})
-	cl, _ := openfga.NewClient("http://localhost:8080")
+	cl := offlineClient()
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	m := newModel(context.Background(), a, cl, "", "")
 	oldStoresGen := m.storesGen
@@ -744,14 +726,14 @@ func TestStaleChangesReloadDropped(t *testing.T) {
 	newGen := m.changesGen
 
 	newChanges := []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:new", Relation: "owner", Object: "document:z"}, Operation: "TUPLE_OPERATION_WRITE"}}
-	tm, _ := m.Update(changesLoadedMsg{storeID: "store-1", gen: newGen, changes: newChanges})
+	tm, _ := m.Update(changesLoadedMsg{storeID: "store-1", gen: newGen, feed: changeFeed{changes: newChanges}})
 	mm := tm.(Model)
 	if len(mm.changes) != 1 || mm.changes[0].TupleKey.User != "user:new" {
 		t.Fatalf("the newer changes response should have applied, got %+v", mm.changes)
 	}
 
 	oldChanges := []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:old", Relation: "owner", Object: "document:z"}, Operation: "TUPLE_OPERATION_WRITE"}}
-	tm2, _ := mm.Update(changesLoadedMsg{storeID: "store-1", gen: oldGen, changes: oldChanges})
+	tm2, _ := mm.Update(changesLoadedMsg{storeID: "store-1", gen: oldGen, feed: changeFeed{changes: oldChanges}})
 	mm2 := tm2.(Model)
 	if len(mm2.changes) != 1 || mm2.changes[0].TupleKey.User != "user:new" {
 		t.Fatalf("a stale changes response (gen %d) must not overwrite the newer one, got %+v", oldGen, mm2.changes)
@@ -954,7 +936,7 @@ func TestStoreListSanitizesTerminalControls(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a selected store")
 	}
-	if strings.Contains(item.TitleText, attack) || strings.ContainsAny(item.TitleText, "\x1b\x07") {
+	if plain := ansi.Strip(item.TitleText); strings.Contains(plain, attack) || strings.ContainsAny(plain, "\x1b\x07") {
 		t.Fatalf("store title retained terminal controls: %q", item.TitleText)
 	}
 	if item.ID != "store-1" {
