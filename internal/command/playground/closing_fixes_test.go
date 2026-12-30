@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/go-openfga/openfga"
+
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 
@@ -33,6 +35,54 @@ func TestAQueryIsCalledOffWhenItsStoreGoes(t *testing.T) {
 			m.queryReq, m.queryCancel = context.WithCancel(context.Background())
 			sent := m.queryReq
 			leave(&m)
+			assert.ErrorIs(t, sent.Err(), context.Canceled)
+		})
+	}
+}
+
+// Nothing waits for a request whose answer would be dropped, and esc no longer
+// reaches it, so it is called off with the question.
+func TestADroppedQuestionIsCalledOff(t *testing.T) {
+	configtest.Isolate(t)
+	for name, drop := range map[string]func(*Model){
+		"a tuple was written": func(m *Model) { m.dropAnswers() },
+		"another model":       func(m *Model) { m.clearResourcePending() },
+		"a question not sent": func(m *Model) { m.setQueryError("fill in the user") },
+		"an assertion explained": func(m *Model) {
+			m.section = secAssertions
+			nm, _, _ := assertionsKeys(*m, key("w"))
+			*m = nm.(Model)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel().(Model)
+			m.setAssertions([]openfga.Assertion{{TupleKey: openfga.CheckRequestTupleKey{User: "user:a", Relation: "viewer", Object: "doc:1"}}})
+			m.populateAssertions()
+			_ = m.sendQuery("check", [3]string{"user:a", "viewer", "doc:1"}, nil, queryCtx{})
+			sent := m.queryReq
+			require.NoError(t, sent.Err())
+			drop(&m)
+			assert.Zero(t, m.queryPendingGen)
+			assert.ErrorIs(t, sent.Err(), context.Canceled)
+		})
+	}
+}
+
+// A run of the assertions sends a request for each, so one that is given up stops.
+func TestADroppedAssertionRunIsCalledOff(t *testing.T) {
+	configtest.Isolate(t)
+	for name, drop := range map[string]func(*Model){
+		"a tuple was written":    func(m *Model) { m.dropAnswers() },
+		"the assertions changed": func(m *Model) { m.setAssertions(nil) },
+		"another run":            func(m *Model) { m.beginAssertRun(-1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel().(Model)
+			m.setAssertions([]openfga.Assertion{{}})
+			m.beginAssertRun(-1)
+			sent := m.assertReq
+			require.NoError(t, sent.Err())
+			drop(&m)
 			assert.ErrorIs(t, sent.Err(), context.Canceled)
 		})
 	}

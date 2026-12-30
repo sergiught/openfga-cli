@@ -86,6 +86,20 @@ func (m Model) queryStop() {
 	}
 }
 
+// dropQuery gives up the question that is out. Its request goes too: esc no
+// longer reaches it.
+func (m *Model) dropQuery() {
+	m.queryStop()
+	m.queryPendingGen = 0
+}
+
+// assertStop cancels the assertion run that is out.
+func (m Model) assertStop() {
+	if m.assertCancel != nil {
+		m.assertCancel()
+	}
+}
+
 // shownRows is how much the open section already shows while it loads.
 func (m Model) shownRows() int {
 	switch m.section {
@@ -121,7 +135,6 @@ func (m Model) escStops() bool {
 func (m *Model) stopWaiting() tea.Cmd {
 	sec := m.section
 	if sec == secQuery {
-		m.queryStop()
 		m.setQueryError("You stopped waiting")
 		m.status = ""
 		return nil

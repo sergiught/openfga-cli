@@ -226,7 +226,8 @@ func (m *Model) dropAnswers() {
 		m.hasResult = true
 	}
 	m.queryGen++
-	m.queryPendingGen = 0
+	m.dropQuery()
+	m.assertStop()
 	m.assertGen++
 	m.assertExplain = false
 	for i := range m.history {
@@ -1863,7 +1864,7 @@ func (m *Model) setQueryMode(i int) {
 func (m *Model) setQueryError(msg string) {
 	m.queryGen++ // an earlier run's answer must not replace the error
 	m.noteUnanswered(queryModes[m.qmode])
-	m.queryPendingGen = 0
+	m.dropQuery()
 	if m.qmode == 0 {
 		m.cancelWhy()
 	}
@@ -2022,7 +2023,7 @@ func (m *Model) clearResourcePending() {
 	m.modelApplying = false
 	m.tupleMutating = false
 	m.assertionsWriting = false
-	m.queryPendingGen = 0
+	m.dropQuery()
 	if !m.storeCreating && !m.storeDeleting {
 		m.mutationStatus = ""
 	}

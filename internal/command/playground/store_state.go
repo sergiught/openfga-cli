@@ -192,6 +192,8 @@ type storeState struct {
 	// Assertions: the run whose answer is awaited, 0 with none, and the row it
 	// is for, -1 for all of them.
 	assertRunGen, assertRunIdx int
+	assertReq                  context.Context
+	assertCancel               context.CancelFunc
 	// Tuples: the last deleted tuple, for u to write back; where each loaded
 	// tuple is; and what the table's columns and ages were built from.
 	deletedTuple *openfga.TupleKey

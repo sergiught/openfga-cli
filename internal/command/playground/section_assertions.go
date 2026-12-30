@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"context"
 	"slices"
 
 	"image/color"
@@ -170,6 +171,7 @@ func (v verdict) look() (sign, word string, c color.Color) {
 func (m *Model) setAssertions(set []openfga.Assertion) tea.Cmd {
 	var said tea.Cmd
 	if !reflect.DeepEqual(m.assertions, set) {
+		m.assertStop()
 		m.assertGen++
 		m.assertExplain = false
 		if m.assertRunGen != 0 && set != nil {
@@ -184,6 +186,8 @@ func (m *Model) setAssertions(set []openfga.Assertion) tea.Cmd {
 // beginAssertRun starts a run of row i, or of every row with -1, which
 // supersedes any run still on its way.
 func (m *Model) beginAssertRun(i int) {
+	m.assertStop()
+	m.assertReq, m.assertCancel = context.WithCancel(m.reqCtx)
 	m.assertGen++
 	m.assertRunGen, m.assertRunIdx = m.assertGen, i
 	m.populateAssertions()
@@ -424,7 +428,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.beginAssertRun(it.Index)
 			m.assertExplain = false
 			m.status = "running assertion…"
-			return handled(m, runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, m.assertions[it.Index], m.assertGen))
+			return handled(m, runOneAssertionCmd(m.assertReq, m.client, m.storeID, m.assertModelID, it.Index, m.assertions[it.Index], m.assertGen))
 		}
 		return handled(m, nil)
 	case "w":
@@ -457,11 +461,11 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.beginLoad()
 			m.beginLoad()
 			m.beginAssertRun(it.Index)
-			m.queryPendingGen = 0
+			m.dropQuery()
 			m.status = "resolving assertion…"
 			why := m.startWhy(m.assertModelID, u, rel, obj, qc)
 			return handled(m, tea.Batch(
-				runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, a, m.assertGen),
+				runOneAssertionCmd(m.assertReq, m.client, m.storeID, m.assertModelID, it.Index, a, m.assertGen),
 				why,
 			))
 		}
@@ -474,7 +478,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.beginLoad()
 		m.beginAssertRun(-1)
 		m.status = "running assertions…"
-		return handled(m, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen))
+		return handled(m, runAssertionsCmd(m.assertReq, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen))
 	case "r":
 		if m.sectionLoading(secAssertions) {
 			return handled(m, nil)
