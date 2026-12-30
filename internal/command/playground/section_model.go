@@ -476,7 +476,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, cmd)
 		}
 		m.editorOpen, m.editorPanned = true, false
-		kept, waits := m.editorKept[m.storeID]
+		kept, waits := m.editorKept[keptKey{m.profile, m.storeID}]
 		// An optimizer write sends none of the editor's text.
 		writing := m.modelApplying && m.editorApplyRev != 0
 		switch {
@@ -496,7 +496,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				m.editor.SetValue(kept.text)
 			}
 			m.editorErr, m.editorErrRev = kept.why, m.editor.Revision()
-			delete(m.editorKept, m.storeID)
+			delete(m.editorKept, keptKey{m.profile, m.storeID})
 			m.reflowEditorScroll()
 		case m.modelDSL != "":
 			m.editorErr, m.editorTop = "", 0

@@ -1,6 +1,7 @@
 package playground
 
-// keptKey names a store as one profile sees it.
+// keptKey names a store as one profile sees it: two servers may hold a store of
+// the same ID. A profile whose address was put right keeps what it had.
 type keptKey struct{ profile, storeID string }
 
 // keptQuestion is what Tuple Queries and the tuple filters held when a store

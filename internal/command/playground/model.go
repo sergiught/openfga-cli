@@ -307,7 +307,7 @@ type Model struct {
 	clock *motion.Clock
 
 	// editorKept is text that was not applied and waits for e, by store.
-	editorKept map[string]keptText
+	editorKept map[keptKey]keptText
 	// editorSent is what the last write sent from the editor, which may have
 	// been reloaded since.
 	editorSent string

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 )
@@ -142,4 +143,39 @@ func TestAFailedAssertionDeleteSaysItMayHaveArrived(t *testing.T) {
 	assert.Contains(t, failed.formErr, maybeArrived)
 	copied := feed(t, m, assertionsWrittenMsg{origin: origin, modelID: m.assertModelID, copying: true, err: netErr("read")})
 	assert.Equal(t, copyFailedWords(netErr("read")), copied.formErr)
+}
+
+// Two servers may hold a store of one ID: the text of one is not offered in the
+// other.
+func TestTheKeptTextStaysWithItsProfile(t *testing.T) {
+	for name, late := range map[string]bool{"answered before the switch": false, "answered after it": true} {
+		t.Run(name, func(t *testing.T) {
+			m, origin := writingModel(t)
+			sent, home, store, address := m.editor.Value(), m.profile, m.storeID, m.apiURL
+			closed, _ := m.closeEditor(true)
+			m = closed.(Model)
+			refused := modelAppliedMsg{origin: origin, sent: sent, err: errors.New("refused by the server")}
+			to := func(profile, url string) {
+				_ = m.activateResolved(config.Resolved{Profile: profile, APIURL: url, StoreID: store}, m.client, "switched")
+				m = press(t, openModel(t, panelOf(m, secModel), "model-1"), "e")
+				require.True(t, m.editorOpen, seen(m))
+			}
+			if !late {
+				m = feed(t, m, refused)
+			}
+			to("production", "http://production")
+			if late {
+				closed, _ = m.closeEditor(true)
+				m = feed(t, closed.(Model), refused)
+				assert.Contains(t, toastWords(m), "Your text is kept: e opens it in that store.")
+				m = press(t, m, "e")
+			}
+			assert.NotEqual(t, sent, m.editor.Value(), "another server's text")
+			closed, _ = m.closeEditor(true)
+			m = closed.(Model)
+
+			to(home, address)
+			assert.Equal(t, sent, m.editor.Value())
+		})
+	}
 }
