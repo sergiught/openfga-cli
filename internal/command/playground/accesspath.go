@@ -111,6 +111,7 @@ type pathVerdict struct {
 	// wildcard says the way down ends in the wildcard's tuple, not the user's.
 	wildcard bool
 	link     pathLink // to the userset above, until its hop takes it
+	open     bool     // still being searched
 }
 
 type pathTuple struct{ found, conditioned bool }
@@ -125,7 +126,8 @@ type pathSearch struct {
 
 	// What was asked once already, by userset or by tuple.
 	visited map[string]pathVerdict
-	checked map[string]bool
+	checked map[string]pathTruth
+	loops   int // how often the search came back to a userset still open
 	tuples  map[[3]string]pathTuple
 	// wildcarded holds the usersets that list the user's wildcard.
 	wildcarded map[string]bool
@@ -141,7 +143,7 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 		pathClient: c, user: user, left: budget,
 		conditions: c.model == nil || c.model.HasConditions(),
 		visited:    map[string]pathVerdict{},
-		checked:    map[string]bool{},
+		checked:    map[string]pathTruth{},
 		tuples:     map[[3]string]pathTuple{},
 		wildcarded: map[string]bool{},
 		targets:    map[*fga.ResNode]string{},
@@ -266,19 +268,29 @@ func (s *pathSearch) link(user, rel, obj string) pathTruth {
 }
 
 // holds asks whether the user is in the userset ref, once.
-func (s *pathSearch) holds(ref, obj, rel string) bool {
+func (s *pathSearch) holds(ref, obj, rel string) pathTruth {
 	// One already visited, or being visited, is known to hold.
 	if _, ok := s.visited[ref]; ok {
-		return true
+		return pathYes
 	}
-	allowed, ok := s.checked[ref]
+	truth, ok := s.checked[ref]
 	if ok || !s.spend() {
-		return allowed
+		return truth
 	}
 	allowed, err := s.check(s.user, rel, obj)
-	s.failed = err != nil
-	s.checked[ref] = allowed
-	return allowed
+	var refused *openfga.ValidationError
+	switch {
+	case errors.As(err, &refused):
+		// Asking again gets the same answer: a condition on the way lacks a
+		// parameter that the whole check could do without.
+		truth = pathMaybe
+	case err != nil:
+		s.failed = true
+	case allowed:
+		truth = pathYes
+	}
+	s.checked[ref] = truth
+	return truth
 }
 
 // visit finds the way to the user under object#relation, which is known to
@@ -289,10 +301,15 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 		return pathVerdict{truth: pathYes, drawn: true}
 	}
 	if v, ok := s.visited[ref]; ok {
+		if v.open {
+			s.loops++
+			v.open = false
+		}
 		return v
 	}
+	loops := s.loops
 	// While it is being searched it holds, with nothing to draw.
-	s.visited[ref] = pathVerdict{truth: pathYes}
+	s.visited[ref] = pathVerdict{truth: pathYes, open: true}
 	v := pathVerdict{truth: pathYes}
 	own := s.tuple(s.user, rel, obj)
 	typ, _, _ := strings.Cut(obj, ":")
@@ -325,6 +342,12 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 	}
 	v.need, v.link = nil, pathLink{}
 	s.visited[ref] = v
+	// Nothing to draw may be only because the search came through a userset it
+	// had left open. From elsewhere there can be a way.
+	if !v.drawn && s.loops > loops {
+		delete(s.visited, ref)
+		s.checked[ref] = pathYes
+	}
 	return v
 }
 
@@ -540,8 +563,20 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 // the tuple that joins it to the object; a computed relation has none.
 func (s *pathSearch) follow(ref, link, linkRel, linkObj string, walk bool) pathVerdict {
 	obj, rel, ok := strings.Cut(ref, "#")
-	if !ok || s.stopped() || (ref != s.user && !s.holds(ref, obj, rel)) {
+	if !ok || s.stopped() {
 		return pathVerdict{}
+	}
+	if s.model != nil {
+		// A parent of a type without the relation gives nothing, and the server
+		// refuses to be asked about it.
+		if _, ok := s.model.Rule(typeOf(obj), rel); !ok {
+			return pathVerdict{}
+		}
+	}
+	if ref != s.user {
+		if held := s.holds(ref, obj, rel); held != pathYes {
+			return pathVerdict{truth: held}
+		}
 	}
 	truth := pathYes
 	if link != "" {

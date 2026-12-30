@@ -42,6 +42,10 @@ type facts struct {
 	// reach asks only whether there is a way at all: nothing is taken away and
 	// every condition holds.
 	reach bool
+	// given is the context of the question while a tuple is tried out. A tuple
+	// whose condition lacks a parameter then makes "no" a "maybe": the server
+	// refuses the check when it needs that one.
+	given map[string]any
 	left  int
 	seen  map[string]bool
 	// takenAway is denial.takenAway, as cause finds it.
@@ -195,7 +199,7 @@ func (f *facts) judge(user, object, relation string, rule openfga.Userset) pathT
 				v = max(v, f.link(k))
 			case strings.Contains(k.User, "#"):
 				group, member, _ := strings.Cut(k.User, "#")
-				v = max(v, min(f.link(k), f.eval(user, group, member)))
+				v = max(v, f.through(k, f.eval(user, group, member)))
 			}
 		}
 		return v
@@ -204,7 +208,7 @@ func (f *facts) judge(user, object, relation string, rule openfga.Userset) pathT
 	case rule.TupleToUserset != nil:
 		v := absent
 		for _, k := range f.rows[object+"#"+rule.TupleToUserset.Tupleset.Relation] {
-			v = max(v, min(f.link(k), f.eval(user, k.User, rule.TupleToUserset.ComputedUserset.Relation)))
+			v = max(v, f.through(k, f.eval(user, k.User, rule.TupleToUserset.ComputedUserset.Relation)))
 		}
 		return v
 	case rule.Union != nil:
@@ -241,6 +245,14 @@ func (f *facts) link(k openfga.TupleKey) pathTruth {
 		return pathMaybe
 	}
 	return pathYes
+}
+
+// through is what a userset or a parent is worth over the tuple k that joins it.
+func (f *facts) through(k openfga.TupleKey, held pathTruth) pathTruth {
+	if held == pathNo && f.given != nil && k.Condition != nil && f.m.graph.Lacks(*k.Condition, f.given) {
+		return pathMaybe
+	}
+	return min(f.link(k), held)
 }
 
 // branch is one rule that would be enough on its own, and the relation of the
@@ -639,6 +651,11 @@ func (f *facts) missing(user, object, relation string, qc queryCtx) *openfga.Tup
 		}
 	}
 	follow(relation)
+	f.given = qc.context
+	if f.given == nil {
+		f.given = map[string]any{}
+	}
+	defer func() { f.given = nil }()
 	for _, rel := range rels {
 		// A stored tuple can't be written again, even one the model no longer takes.
 		stored := slices.ContainsFunc(f.m.tuples, func(t openfga.Tuple) bool {

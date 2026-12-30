@@ -37,15 +37,15 @@ func startSandbox(t *testing.T) *sandbox.Session {
 	return session
 }
 
-// offerServer is the embedded server with a store of deniedDSL holding keys.
-func offerServer(t *testing.T, keys ...openfga.TupleKey) (*openfga.Client, string, openfga.AuthorizationModel) {
+// offerServer is the embedded server with a store of the model dsl holding keys.
+func offerServer(t *testing.T, dsl string, keys ...openfga.TupleKey) (*openfga.Client, string, openfga.AuthorizationModel) {
 	t.Helper()
 	ctx := t.Context()
 	cl, err := openfga.NewClient(startSandbox(t).Endpoint())
 	require.NoError(t, err)
 	st, err := cl.Stores.Create(ctx, &openfga.CreateStoreRequest{Name: "offer"})
 	require.NoError(t, err)
-	js, err := transformer.TransformDSLToJSON(deniedDSL)
+	js, err := transformer.TransformDSLToJSON(dsl)
 	require.NoError(t, err)
 	var req openfga.WriteAuthorizationModelRequest
 	require.NoError(t, json.Unmarshal([]byte(js), &req))
@@ -68,7 +68,7 @@ func offerAsked(t *testing.T, w, h int, q [3]string, qc queryCtx, keys ...openfg
 	t.Helper()
 	m := sizedModel(t, w, h)
 	m.client, m.storeID, m.modelID = nil, "", ""
-	cl, store, am := offerServer(t, keys...)
+	cl, store, am := offerServer(t, deniedDSL, keys...)
 	m.client, m.storeID, m.modelID = cl, store, am.ID
 	m.graph, m.modelDSL = fga.ParseModel(&am), deniedDSL
 	m.tuples, m.tuplesLoaded = nil, true
@@ -105,6 +105,12 @@ func TestTheOfferedTupleAllowsTheCheckOnARealServer(t *testing.T) {
 	held := func(rel string) openfga.TupleKey { return key3("user:anne", rel, "document:1") }
 	timed := held("timed")
 	timed.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
+	bans := key3("team:a#member", "banned", "document:1")
+	bans.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
+	bansNow := bans
+	bansNow.Condition = &openfga.RelationshipCondition{
+		Name: "temporal_access", Context: map[string]any{"current_time": "2022-01-01T00:00:00Z"},
+	}
 	for name, c := range map[string]struct {
 		q     [3]string
 		qc    queryCtx
@@ -120,7 +126,14 @@ func TestTheOfferedTupleAllowsTheCheckOnARealServer(t *testing.T) {
 		}, offer: "reader"},
 		"under but not":    {q: anne("viewer"), keys: []openfga.TupleKey{key3("user:bob", "banned", "document:1")}, offer: "viewer"},
 		"taken by but not": {q: anne("viewer"), keys: []openfga.TupleKey{held("viewer"), held("banned")}},
-		"the other side":   {q: anne("can_publish"), keys: []openfga.TupleKey{held("editor")}, offer: "approved"},
+		// The server refuses a check whose "but not" needs a parameter it lacks.
+		"but not lacks a parameter": {q: anne("viewer"), keys: []openfga.TupleKey{bans}},
+		"but not has its parameter from the question": {
+			q: anne("viewer"), keys: []openfga.TupleKey{bans}, offer: "viewer",
+			qc: queryCtx{context: map[string]any{"current_time": "2022-01-01T00:00:00Z"}},
+		},
+		"but not has its parameter from the tuple": {q: anne("viewer"), keys: []openfga.TupleKey{bansNow}, offer: "viewer"},
+		"the other side": {q: anne("can_publish"), keys: []openfga.TupleKey{held("editor")}, offer: "approved"},
 		"its condition false": {
 			q: anne("timed"), keys: []openfga.TupleKey{timed},
 			qc: queryCtx{context: map[string]any{"current_time": "2024-01-01T00:00:00Z"}},
