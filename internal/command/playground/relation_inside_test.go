@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
@@ -257,9 +259,54 @@ func TestAShorterWindowKeepsTheKeysOnARowOfThePanel(t *testing.T) {
 	m = press(t, m, "enter")
 	assert.NotEqual(t, "doc#base", relationShown(m), "↵ goes there")
 
-	// With no row left to choose, the keys go back to the card.
+	// The least there is: one row and how many more there are.
 	m = resizedTo(press(t, m, "backspace"), 141, 10)
-	require.Empty(t, m.leads())
-	assert.False(t, m.rel.inside)
-	assert.NotContains(t, statusRow(m), "go there")
+	require.Equal(t, []string{"doc#use00"}, m.leads())
+	assert.Equal(t, 0, m.rel.at)
+	assert.Contains(t, seen(press(t, m, "end")), "39 more")
+}
+
+func TestTheKeysReachWhatUsesARelationInASmallWindow(t *testing.T) {
+	m := press(t, githubOpen(t, 80, 24), "enter")
+	m.graphSel, m.rel.rel = "repo", "triager"
+	m = press(t, m, "right")
+	for range m.leads() {
+		m = press(t, m, "down")
+	}
+	assert.Contains(t, seen(m), "Used by")
+	assert.Equal(t, "repo#reader", relationShown(press(t, m, "enter")))
+}
+
+func TestTheHelpSaysWhatTheArrowsDoInsideThePanel(t *testing.T) {
+	m := press(t, githubOpen(t, 141, 38), "enter")
+	help := func() string { return ansi.Strip(m.helpBody()) }
+	const walk, choose = "walk the card's relations", "choose a row of the panel"
+	assert.Contains(t, help(), walk)
+	assert.NotContains(t, help(), choose)
+	m = press(t, m, "right")
+	require.True(t, m.rel.inside)
+	assert.NotContains(t, help(), walk)
+	assert.Contains(t, help(), choose)
+}
+
+// Another program can turn the Definition tab on: a save here reads its value.
+func TestADefinitionTabFromAnotherProgramHasNoRowsToChoose(t *testing.T) {
+	m := githubOpen(t, 141, 38)
+	configtest.Isolate(t)
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	m.cli.Config = cfg
+	m = pressAll(t, m, "enter", "right")
+	require.True(t, m.rel.inside)
+
+	other, err := config.Load()
+	require.NoError(t, err)
+	other.Definition = "open"
+	require.NoError(t, other.Save())
+	m = press(t, m, "ctrl+b")
+	require.True(t, m.cli.Config.DefinitionShown())
+	assert.NotContains(t, seen(m), "↑↓ choose")
+	was := m.rel.rel
+	m = press(t, m, "down")
+	assert.NotEqual(t, was, m.rel.rel, "down does not walk the card")
 }

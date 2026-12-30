@@ -349,7 +349,8 @@ func (m Model) relationAt(b fga.CardBounds, d *dragState) string {
 func modelActions() []action {
 	return []action{
 		detailTab,
-		{help: [2]string{"↑↓ k/j", "walk the card's relations"}, when: Model.relationOpen},
+		{help: [2]string{"↑↓ k/j", "walk the card's relations"}, when: func(m Model) bool { return m.relationOpen() && !m.rel.inside }},
+		{help: [2]string{"↑↓ k/j", "choose a row of the panel"}, when: func(m Model) bool { return m.relationOpen() && m.rel.inside }},
 		{help: [2]string{"pgup/pgdn b/f/space", "scroll the open relation"}, when: Model.relationOpen},
 		graphRows("↑↓ k/j", "scroll", func(m Model) bool { return !m.relationOpen() && graphTall(m.graphVP) }),
 		graphRows("←→ h/l", "pan", func(m Model) bool { return !m.relationOpen() && graphWide(m.graphVP) }),

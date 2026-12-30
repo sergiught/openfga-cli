@@ -89,11 +89,11 @@ type doc
 	}, plainRows(rows)[2:])
 	assert.Equal(t, []string{"team#member", "doc#approved"}, leads(rows))
 
-	// What is taken away from the tuple follows its last source.
+	// What is taken away is taken from every source, so it has its own row.
 	e := fga.Explanation{Type: "doc", Relation: "v", Weight: 1, Needs: 2, Steps: []fga.Step{{
 		Sources: []fga.Source{{Type: "user"}, {Type: "team", Relation: "member"}}, Except: "banned",
 	}}}
-	assert.Equal(t, []string{"└ ← user", "    team#member except banned"}, plainRows(relationRows(e, 42, 0, -1))[3:])
+	assert.Equal(t, []string{"└ ← user", "    team#member", "    except banned"}, plainRows(relationRows(e, 42, 0, -1))[3:])
 }
 
 func TestRelationRowsWrapALongStep(t *testing.T) {

@@ -182,7 +182,9 @@ type doc
     define but: a or (b but not c)
 `
 	rows := func(relation string) []string {
-		return plainRows(relationRows(explainRelation(t, dsl, "doc", relation), 42, 0, -1))[2:]
+		e := explainRelation(t, dsl, "doc", relation)
+		e.UsedBy = nil
+		return plainRows(relationRows(e, 42, 0, -1))[2:]
 	}
 	assert.Equal(t, []string{
 		"It needs both",
@@ -277,8 +279,34 @@ func TestRelationRowsListWhoUsesTheRelation(t *testing.T) {
 	assert.Equal(t, []string{"◦ cheap, 1 lookup", "", "Used by", "  folder#owner", "  r0", "  6 more"}, plainRows(at(6)))
 	assert.Equal(t, []string{"folder#owner", "doc#r0"}, leads(at(6)))
 	assert.Len(t, at(30), 11)
-	assert.Equal(t, []string{"◦ cheap, 1 lookup"}, plainRows(at(1)))
-	assert.Equal(t, []string{"◦ cheap, 1 lookup"}, plainRows(at(3)))
+	// With no room left it is under the fold, where the panel scrolls to.
+	least := []string{"◦ cheap, 1 lookup", "", "Used by", "  folder#owner", "  7 more"}
+	assert.Equal(t, least, plainRows(at(1)))
+	assert.Equal(t, least, plainRows(at(3)))
+	e.UsedBy = e.UsedBy[:1]
+	assert.Equal(t, least[:4], plainRows(at(1)))
+}
+
+func TestRelationRowsTakeAnExceptFromEverySource(t *testing.T) {
+	e := explainRelation(t, `model
+  schema 1.1
+type user
+type employee
+type group
+  relations
+    define member: [user]
+    define a: [user]
+    define b: [user]
+    define g: ([user, group#member, employee:*] but not b) or a
+`, "group", "g")
+	assert.Equal(t, []string{
+		"It comes with",
+		"├ ← user",
+		"│   group#member",
+		"│   every employee",
+		"│   except b",
+		"└ = a                                 user",
+	}, plainRows(relationRows(e, 42, 30, -1))[2:8])
 }
 
 func TestRelationRowsMakeNamesSafeToShow(t *testing.T) {

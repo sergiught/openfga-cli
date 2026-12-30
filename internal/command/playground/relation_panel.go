@@ -260,6 +260,7 @@ func (s *relationSheet) step(step fga.Step, branch, under string, never bool) {
 
 	var head []string
 	var to string
+	split := false           // the sources take a row each, so no row of theirs is all of them
 	var items, rest []string // rest are whole rows that follow
 	switch {
 	case step.Relation != "":
@@ -305,6 +306,7 @@ func (s *relationSheet) step(step fga.Step, branch, under string, never bool) {
 			}
 			break
 		}
+		split = len(sources) > 1
 		for i, source := range sources { // one to a row, under the name
 			if i > 0 {
 				s.add(to, head...)
@@ -318,7 +320,7 @@ func (s *relationSheet) step(step fga.Step, branch, under string, never bool) {
 
 	if step.Except != "" {
 		text := "except " + safeText(step.Except)
-		if last := len(head) - 1; lipgloss.Width(head[last])+1+lipgloss.Width(text) <= s.w {
+		if last := len(head) - 1; !split && lipgloss.Width(head[last])+1+lipgloss.Width(text) <= s.w {
 			head[last] += " " + paint(style.Amber, text)
 		} else {
 			for line := range strings.SplitSeq(style.WrapID(text, max(s.w/2, s.w-lipgloss.Width(under))), "\n") {
@@ -342,12 +344,13 @@ func needsWords(n int) string {
 }
 
 // usedBy lists the relations built on this one in the rows that are left, the
-// last of them saying how many more there are.
+// last of them saying how many more there are. With none left it takes two, which
+// the panel scrolls to.
 func (s *relationSheet) usedBy(users []fga.RelationRef, height int) {
-	room := height - len(s.rows) - 2 // the blank row and the heading
-	if len(users) == 0 || room < 1 {
+	if len(users) == 0 {
 		return
 	}
+	room := max(2, height-len(s.rows)-2) // less the blank row and the heading
 	s.heading("Used by", style.Faintc)
 	shown := users
 	if len(users) > room {

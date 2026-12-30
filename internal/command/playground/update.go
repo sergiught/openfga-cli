@@ -100,6 +100,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m2.section != before.section {
 		m2.drag = nil
 	}
+	// The Definition tab has no rows to choose from. It also opens when a save
+	// reads what another program wrote.
+	if m2.cli.Config.DefinitionShown() {
+		m2.rel.inside = false
+	}
 	m2.followPanelItem()
 	tc := m2.playTransitions(before)
 	lay := m2.showGraph()

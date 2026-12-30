@@ -117,7 +117,6 @@ func (m *Model) showDefinition(on bool) tea.Cmd {
 	m.cli.Config.Definition = "closed"
 	if on {
 		m.cli.Config.Definition = "open"
-		m.rel.inside = false // it has no rows to choose from
 	}
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
