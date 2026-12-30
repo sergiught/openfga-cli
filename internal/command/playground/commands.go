@@ -160,6 +160,7 @@ type mutationOrigin struct {
 	connGen int
 	gen     int
 	profile string
+	server  string // its address
 	storeID string
 	modelID string
 	// storeName is for saying where a write went once the store has been left.

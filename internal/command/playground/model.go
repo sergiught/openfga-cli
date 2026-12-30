@@ -2619,6 +2619,7 @@ func (m Model) mutationOrigin(storeID, modelID string, gen ...int) mutationOrigi
 		connGen:   m.connGen,
 		gen:       mutationGen,
 		profile:   m.profile,
+		server:    m.apiURL,
 		storeID:   storeID,
 		modelID:   modelID,
 	}

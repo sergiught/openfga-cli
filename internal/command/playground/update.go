@@ -582,7 +582,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case modelAppliedMsg:
 		m.endLoad()
-		if msg.err == nil {
+		if msg.err == nil && msg.origin.server == m.apiURL {
 			m.dropOverview(msg.origin.storeID)
 		}
 		if m.staleMutation(msg.origin, m.modelApplyGen) {
@@ -1155,7 +1155,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tupleWrittenMsg:
 		m.endLoad()
-		if msg.err == nil {
+		// Another server's store may have the same ID.
+		if msg.err == nil && msg.origin.server == m.apiURL {
 			m.dropOverview(msg.origin.storeID)
 			// The tuples changed even when the reply is otherwise out of date, as
 			// after a model switch.

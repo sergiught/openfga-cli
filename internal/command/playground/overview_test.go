@@ -377,7 +377,7 @@ func TestOverviewIsCachedUntilTheStoreChanges(t *testing.T) {
 		t.Fatalf("reselecting a cached store sent %d requests", got-before)
 	}
 
-	origin := mutationOrigin{storeID: "s0"}
+	origin := m.mutationOrigin("s0", "")
 	for name, msg := range map[string]tea.Msg{
 		"tuple write": tupleWrittenMsg{origin: origin},
 		"model write": modelAppliedMsg{origin: origin},

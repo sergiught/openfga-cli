@@ -12,7 +12,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/stretchr/testify/assert"
 
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
@@ -439,5 +441,34 @@ func TestWriteAnotherKeepsTheCondition(t *testing.T) {
 	want := []string{"", "reader", "repo:ofga", "recent", `{"current_time":"2026-01-01T00:00:00Z"}`}
 	if m.formKind != formWriteTuple || !slices.Equal(m.form.Values(), want) || m.form.FocusedLabel() != "User" {
 		t.Fatalf("values %q\n%s", m.form.Values(), ansi.Strip(m.viewString()))
+	}
+}
+
+// A tuple written to a server that was left says nothing about the store with
+// the same ID on the server in use. Over the same server it does.
+func TestALateWriteOnlyDropsWhatItsServerAnswered(t *testing.T) {
+	for name, tc := range map[string]struct {
+		url  func(was string) string
+		kept bool
+	}{
+		"another server":                  {func(string) string { return "http://production" }, true},
+		"another profile of the same one": {func(was string) string { return was }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, origin := writingModel(t)
+			_ = m.activateResolved(config.Resolved{Profile: "production", APIURL: tc.url(m.apiURL), StoreID: m.storeID}, m.client, "switched")
+			m.queryGen++
+			m.queryPendingGen = m.queryGen
+			asked := m.queryGen
+			m.overviews = map[string]*storeOverview{m.storeID: {}}
+
+			wrote := feed(t, m, tupleWrittenMsg{origin: origin, key: ownerTuple("user:bob")})
+			assert.Equal(t, tc.kept, wrote.queryPendingGen == asked, "the question in flight")
+			assert.Equal(t, tc.kept, wrote.overviews[m.storeID] != nil, "the overview")
+
+			m.overviews = map[string]*storeOverview{m.storeID: {}}
+			applied := feed(t, m, modelAppliedMsg{origin: origin, modelID: "model-2"})
+			assert.Equal(t, tc.kept, applied.overviews[m.storeID] != nil, "the overview after a model write")
+		})
 	}
 }
