@@ -40,7 +40,7 @@ Enter Sleep 3s
 Type "2" Sleep 2500ms
 Type "3" Sleep 2500ms
 
-# Apply: select every listed event, plan them, and stop at the plan.
+# Apply: select the first four events, plan them, and stop at the plan.
 Type "4" Sleep 2s
 Space Sleep 400ms
 Down Space Sleep 400ms

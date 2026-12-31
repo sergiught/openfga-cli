@@ -52,6 +52,8 @@ Escape Sleep 500ms
 Type "8" Sleep 1500ms
 Type "t" Sleep 3500ms
 
-# Browsing and checking change nothing, so quitting asks nothing.
+# Leave the panel, then quit. Browsing and checking change nothing, so quitting
+# asks nothing.
+Escape Sleep 500ms
 Type "q"
 Sleep 2s

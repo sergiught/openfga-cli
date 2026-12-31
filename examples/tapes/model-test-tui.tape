@@ -4,6 +4,7 @@
 # with the workspace's world so you can drill into every result.
 # Regenerate: make demo && make gifs && make demo-down
 Output examples/model-test-tui.gif
+Output docs/site/src/assets/model-test-tui.gif
 
 Require ofga
 

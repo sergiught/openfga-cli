@@ -30,7 +30,8 @@ Show
 # flag-prompt fallback used in non-interactive shells. The keystrokes below:
 # accept the default API URL, pick "OAuth2 client credentials" (two above "None",
 # where the auth-method picker starts) and fill in the demo stack's real creds so the
-# connection test passes green, then skip store/model.
+# connection test passes green, then pick a store, keep its latest model, and
+# stop at the review.
 Sleep 500ms
 Type "ofga init" Sleep 400ms Enter
 Sleep 1.2s
