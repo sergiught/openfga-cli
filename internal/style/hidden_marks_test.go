@@ -61,18 +61,28 @@ func TestEveryUnseenCharacterIsMarkedInAName(t *testing.T) {
 // Each character is judged by what is around it, which must not mean reading the
 // whole text again for each.
 func TestALongRunIsCleanedInLinearTime(t *testing.T) {
+	took := func(clean func(string) string, in string) time.Duration {
+		start := time.Now()
+		clean(in)
+		return time.Since(start)
+	}
 	for _, r := range []rune{0x200E, 0x034F, 0x200D, 0xFE0F, 0xE0061} {
-		in := strings.Repeat(string(r), 20_000)
+		short, long := strings.Repeat(string(r), 1_000), strings.Repeat(string(r), 16_000)
 		for name, clean := range map[string]func(string) string{
 			"SanitizeTerminal":        style.SanitizeTerminal,
 			"SanitizeTerminalKeepSGR": style.SanitizeTerminalKeepSGR,
 			"MarkTyped":               func(s string) string { return style.MarkTyped("", s, "") },
 		} {
-			start := time.Now()
-			clean(in)
-			// Well under a second. Reading it all each time took 9 seconds for U+200E.
-			if d := time.Since(start); d > 5*time.Second {
-				t.Errorf("%s of 20,000 %U took %v", name, r, d)
+			// 16 times the text takes about 16 times as long, on any machine. Reading
+			// it all for each character would take 256 times as long.
+			var growth time.Duration
+			for range 3 { // a busy machine can be late once
+				if growth = took(clean, long) / max(took(clean, short), 1); growth <= 64 {
+					break
+				}
+			}
+			if growth > 64 {
+				t.Errorf("%s of 16 times as many %U took %d times as long", name, r, growth)
 			}
 		}
 	}
