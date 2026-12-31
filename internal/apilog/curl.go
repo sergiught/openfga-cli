@@ -2,7 +2,6 @@ package apilog
 
 import (
 	"errors"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,22 +14,14 @@ func Curl(e Entry) (string, error) {
 	if e.ReqCut {
 		return "", errors.New("the request body is too long to keep whole")
 	}
-	var parts []string
-	address, userinfo := e.URL, ""
-	if u, err := url.Parse(e.URL); err == nil && u.User != nil {
-		// curl asks for no password where the colon ends the value.
-		userinfo = `"$USERNAME:"`
-		if _, ok := u.User.Password(); ok {
-			userinfo = shellQuote(u.User.Username()) + `:"$PASSWORD"`
-		}
-		u.User = nil
-		address = u.String()
+	if e.URL == HiddenURL {
+		return "", errors.New("the address is hidden, as it may hold a password")
 	}
-	// The query's mask is written as it reads everywhere else.
-	address = strings.ReplaceAll(address, url.QueryEscape("******"), "******")
-	parts = append(parts, "curl -X "+e.Method+" "+shellQuote(address))
-	if userinfo != "" {
-		parts = append(parts, "-u "+userinfo)
+	address := strings.Replace(e.URL, "//xxxxx@", "//", 1)
+	parts := []string{"curl -X " + e.Method + " " + shellQuote(address)}
+	inAddress := address != e.URL
+	if inAddress {
+		parts = append(parts, `-u "$USERNAME:$PASSWORD"`)
 	}
 	names := make([]string, 0, len(e.ReqHeaders))
 	for name := range e.ReqHeaders {
@@ -40,7 +31,7 @@ func Curl(e Entry) (string, error) {
 	for _, name := range names {
 		for _, v := range e.ReqHeaders[name] {
 			switch {
-			case name == "Authorization" && userinfo != "":
+			case name == "Authorization" && inAddress:
 				// -u makes it.
 			case name == "Authorization":
 				parts = append(parts, `-H "Authorization: Bearer $TOKEN"`)
@@ -66,18 +57,13 @@ var maskedInBody = func() *regexp.Regexp {
 	return regexp.MustCompile(`(?i)(?:"` + field + `":"|(?:^|&)` + field + `=)\*{6}`)
 }()
 
-// Masked names what was masked in e's query and body. Curl has nowhere to take
+// Masked names what was masked in e's address and body. Curl has nowhere to take
 // those values from, so the user has to fill them in.
 func Masked(e Entry) []string {
 	var names []string
-	if u, err := url.Parse(e.URL); err == nil {
-		for name, values := range u.Query() {
-			if slices.Contains(values, "******") {
-				names = append(names, name)
-			}
-		}
+	if strings.Contains(e.URL, "******") {
+		names = append(names, "the address")
 	}
-	slices.Sort(names)
 	for _, m := range maskedInBody.FindAllSubmatch(e.ReqBody, -1) {
 		if name := string(m[1]) + string(m[2]); !slices.Contains(names, name) {
 			names = append(names, name)

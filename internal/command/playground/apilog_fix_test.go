@@ -94,13 +94,13 @@ func TestAPILogClearForgetsAWaitingRequest(t *testing.T) {
 
 // The log masks secrets in the query and body, and the copy has the same holes.
 func TestAPILogCopyNamesWhatWasMasked(t *testing.T) {
-	e := request("POST", "/stores/1/write?token=******", 200)
-	e.URL = "http://localhost:8080/stores/1/write?token=%2A%2A%2A%2A%2A%2A"
+	e := request("POST", "/stores/1/write?******", 200)
+	e.URL = "http://localhost:8080/stores/1/write?******"
 	e.ReqBody = []byte(`{"client_secret":"******"}`)
 	m := keyed(t, logged(t, 150, 42, e), "y")
-	assert.Equal(t, "copied the request as curl: put your own values for token, client_secret where it reads ******.", m.status)
+	assert.Equal(t, "copied the request as curl: put your own values for the address, client_secret where it reads ******.", m.status)
 	text, _ := m.copyText()
-	assert.Contains(t, text, "?token=******'")
+	assert.Contains(t, text, "write?******'")
 }
 
 // A waiting request is not one of the finished ones the log keeps.

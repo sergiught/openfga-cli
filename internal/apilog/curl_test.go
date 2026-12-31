@@ -59,30 +59,34 @@ func TestCurlRunsInAShell(t *testing.T) {
 	assert.Equal(t, "$HOME", got.URL.Query().Get("a"))
 }
 
-func TestCurlKeepsAPasswordOut(t *testing.T) {
-	cmd, err := Curl(Entry{
-		Method:     "GET",
-		URL:        "http://me:%2A%2A%2A%2A%2A%2A@api.test/stores",
-		ReqHeaders: http.Header{"Authorization": {"Bearer ***redacted***"}},
-	})
+// The capture does not tell a user with a password from a token alone.
+func TestCurlAsksForTheUserAndPasswordOfTheAddress(t *testing.T) {
+	for _, address := range []string{"http://ann:s3cret@api.test/stores", "http://t0ken@api.test/stores"} {
+		u, err := url.Parse(address)
+		require.NoError(t, err)
+		cmd, err := Curl(Entry{
+			Method:     "GET",
+			URL:        RedactURL(u),
+			ReqHeaders: http.Header{"Authorization": {"Bearer ***redacted***"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "curl -X GET 'http://api.test/stores' \\\n  -u \"$USERNAME:$PASSWORD\"", cmd)
+	}
+}
+
+func TestCurlRefusesAHiddenAddress(t *testing.T) {
+	_, err := Curl(Entry{Method: "GET", URL: HiddenURL})
+	assert.Error(t, err)
+}
+
+func TestMaskedNamesTheAddressAndTheFields(t *testing.T) {
+	u, err := url.Parse("http://api.test/stores?page_size=5&key=s3cret")
 	require.NoError(t, err)
-	assert.Equal(t, "curl -X GET 'http://api.test/stores' \\\n  -u 'me':\"$PASSWORD\"", cmd)
+	assert.Equal(t, []string{"the address", "client_secret"}, Masked(Entry{URL: RedactURL(u), ReqBody: []byte(`{"client_secret":"******"}`)}))
+	assert.Empty(t, Masked(Entry{URL: "http://api.test/stores?page_size=5"}))
 }
 
 func TestCurlRefusesACutBody(t *testing.T) {
 	_, err := Curl(Entry{Method: "POST", URL: "http://api.test/x", ReqCut: true})
 	assert.Error(t, err)
-}
-
-// A token given as the user of a URL is a secret like a password.
-func TestAUserWithoutAPasswordIsASecret(t *testing.T) {
-	u, err := url.Parse("http://tok3n@localhost:8080/stores")
-	require.NoError(t, err)
-	masked := RedactURL(u)
-	assert.NotContains(t, masked, "tok3n")
-	cmd, err := Curl(Entry{Method: "GET", URL: masked, ReqHeaders: http.Header{"Authorization": {"Bearer ***redacted***"}}})
-	require.NoError(t, err)
-	assert.Contains(t, cmd, `-u "$USERNAME:"`)
-	assert.NotContains(t, cmd, "******")
-	assert.NotContains(t, cmd, "Bearer")
 }
