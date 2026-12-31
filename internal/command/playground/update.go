@@ -415,7 +415,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Hoisted for the same reason as the Stores-section enter handler:
 			// selectStore's mutations (including the reqCtx renewal) must be
 			// sequenced before m is read as the return value.
-			first := m.stores[0]
+			first := m.firstStore()
 			cmd := m.selectStore(first)
 			m.storesList.SelectID(first.ID)
 			if deletedOpen {
@@ -1060,6 +1060,75 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		reload := m.loadAssertions(msg.modelID)
 		return m, tea.Batch(m.toasts.Push(level, m.status), dropped, reload)
 
+	case assertionSavedMsg:
+		m.endLoad()
+		origin := msg.origin
+		var sent *saveDraft
+		if m.saveSent != nil && m.saveSent.gen == origin.gen {
+			sent = m.saveSent
+			origin.modelID = sent.openModel
+			if msg.err == nil {
+				m.saveSent = nil
+			}
+		}
+		left := m.staleMutation(origin, m.assertionWriteGen)
+		m.writeEnded(&m.assertionsWriting, left)
+		if left {
+			if msg.same || (msg.opposite && msg.err == nil) {
+				return m, nil // nothing was written
+			}
+			cmd := m.lateAssertionWrite(msg.origin, msg.err)
+			return m, cmd
+		}
+		m.mutationStatus = ""
+		if msg.err != nil {
+			if sent != nil {
+				m.heard(msg.err)
+				if cmd, ok := m.reopenSaveAssertion(*sent, msg.err); ok {
+					return m, cmd
+				}
+			}
+			return m, m.toastWriteErr("save the assertion", msg.err)
+		}
+		m.heard(nil)
+		if msg.same {
+			m.status = "already saved as an assertion"
+			return m, m.toasts.Push(toast.Info, m.status)
+		}
+		expects := func(allowed bool) string {
+			if allowed {
+				return "allowed"
+			}
+			return "denied"
+		}
+		level := toast.Success
+		m.status = "saved as an assertion: expects " + expects(msg.asked.Expectation)
+		if msg.opposite {
+			level = toast.Error
+			m.status = "an assertion for this check expects " + expects(!msg.asked.Expectation) + "; change it in Assertions"
+		}
+		cmd := m.toasts.Push(level, m.status)
+		// An answer without a model was saved to the latest, which may not be
+		// the one whose assertions are on screen.
+		if m.modelID != "" && msg.modelID != m.modelID {
+			return m, cmd
+		}
+		k := msg.asked.TupleKey
+		m.pendingAssertionSelect = safeText(k.User) + " " + safeText(k.Relation) + " " + safeText(k.Object)
+		if !msg.opposite {
+			m.toasts.Drop("assertions-result") // the result described the set before this one
+			// What was written is the list from here on, as after any write.
+			cmd = tea.Batch(cmd, m.setAssertions(addedInOrder(msg.assertions, m.assertOrder)))
+			m.assertOrder, m.assertModelID, m.assertionsLoaded = m.assertions, msg.modelID, true
+			m.assertResults, m.assertSummary = nil, ""
+			m.populateAssertions()
+		}
+		// Reload, so that Assertions has the row.
+		m.beginLoad()
+		m.assertLoadGen++
+		reload := m.loadAssertions(msg.modelID)
+		return m, tea.Batch(cmd, reload)
+
 	case resolutionMsg:
 		// resolutionMsg is dispatched with either m.modelID (Tuple
 		// Queries) or m.assertModelID (Assertions), so its own
@@ -1290,6 +1359,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil && msg.mode != "" {
 			m.noteUnanswered(msg.mode)
 		}
+		// An error from before sending, such as a refused token, has none.
+		msg.logged = msg.gen != 0 && m.recorder != nil && m.recorder.Tagged(msg.gen)
 		// Before the result is stored, so it is stored as being searched.
 		pathCmd := m.startPath(&msg)
 		parked := false
@@ -1501,6 +1572,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				nm, cmd := m.advanceQueryForm(msg)
 				return nm, tea.Batch(edit, cmd)
 			}
+		}
+		if paste, ok := msg.(tea.PasteMsg); ok && m.section == secAPILogs && m.apiLogFiltering {
+			m.setAPILogFilter(m.apiLogFilter + list.OneLine(paste.Content))
+			return m, nil
 		}
 		// What the list asked for itself comes back here: the blink of its
 		// filter's cursor and what ctrl+v read from the clipboard.
@@ -1860,6 +1935,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		m.leaveFields()
 	}
 	if m.section == secQuery && m.editing {
+		if msg.String() == "ctrl+o" && m.answerHasRequest() {
+			return openAnswerRequest(m)
+		}
 		if key := msg.String(); m.actsUntouched(key) {
 			switch key {
 			case "?":
@@ -1894,6 +1972,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m.handleHistoryPicker(msg)
 	}
 
+	if m.section == secAPILogs && m.apiLogFiltering {
+		return m.apiLogFilterKey(msg), nil
+	}
 	// While a list is filtering, route everything to it.
 	if lst := m.activeList(); lst != nil && lst.SettingFilter() {
 		// bubbles drops a find with no hit on enter. In a cut list it stays,
@@ -1947,6 +2028,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// is section-specific logic. The query resolution view is a sub-mode, so Esc
 	// closes it first (layered).
 	if key == "esc" {
+		// Before the panel: on a narrow window ctrl+o itself opened it.
+		if m.requestShown() {
+			return m.backToAnswer()
+		}
 		if m.relationOpen() {
 			m.panelFocus = false
 			cmd := m.closeRelation()
@@ -1960,6 +2045,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		}
 		if m.detailShown() {
 			m.detailFull = false
+			return m, nil
+		}
+		if m.section == secAPILogs && m.apiLogFilter != "" {
+			m.setAPILogFilter("")
 			return m, nil
 		}
 		if m.section == secModel && benchRunning(m) {
@@ -2196,7 +2285,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
 	m.resFromAssert, m.resTyped, m.tryAt, m.checkedFrom = false, false, 0, secProfiles
-	m.walk = nil
+	m.walk, m.queryBack = nil, nil
 	m.qbtn = ""
 	if to != secModel {
 		m.stopOptimizer()

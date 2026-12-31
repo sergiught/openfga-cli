@@ -124,7 +124,11 @@ jobs:
         env:
           OFGA_E2E_REQUIRE_KEYRING: '1'
         # Some packages take longer here than Go's default timeout of ten minutes.
-        run: go test -race -timeout 30m ./...
+        # The playground is nine times slower with -race and took over 30 minutes.
+        # The ubuntu job looks for its races; they do not depend on the OS.
+        run: |
+          go list ./... | grep -v '/internal/command/playground$' | xargs go test -race -timeout 30m
+          go test -timeout 30m ./internal/command/playground
 
   lint:
     runs-on: ubuntu-latest

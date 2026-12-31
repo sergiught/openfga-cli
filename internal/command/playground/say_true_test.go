@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
@@ -129,6 +130,24 @@ func TestHelpGroupsShareColumns(t *testing.T) {
 				}
 			}
 			assert.Len(t, startsOf(global), columns, "section %v at %v\n%s", sec, size, body)
+		}
+	}
+}
+
+// The key is not parted from what it does, wherever the message wraps, and still
+// reads as a key.
+func TestFirstMessageKeepsTheHelpKeyWithItsWords(t *testing.T) {
+	on, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Primary).Render("x"), "x")
+	for _, size := range [][2]int{{141, 38}, {80, 24}, {60, 16}} {
+		// A notice ahead of the message moves the wrap one cell at a time.
+		m := hinted(t, size[0], size[1], SandboxOptions{}, samples)
+		for n := range 20 {
+			m.toasts.Drop(hintToast)
+			m.hintDue, m.hintNotice = true, "Kept"+strings.Repeat("!", n)
+			m.firstRunNotice(nil)
+			said := strings.ReplaceAll(ansi.Strip(m.toasts.View()), "\u00a0", " ")
+			assert.Contains(t, said, "? for help.", "at %v after %d", size, n)
+			assert.Contains(t, m.toasts.View(), on+"?", "at %v after %d: the key is lit", size, n)
 		}
 	}
 }

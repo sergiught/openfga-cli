@@ -235,6 +235,18 @@ func TestCtrlCWarnsOfAWriteThatWasLeft(t *testing.T) {
 				return assertionsWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.assertionWriteGen), modelID: m.modelID}
 			},
 		},
+		"saved check": {
+			func(m *Model) { m.assertionsWriting = true },
+			func(m Model) tea.Msg {
+				return assertionSavedMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.assertionWriteGen), modelID: m.modelID}
+			},
+		},
+		"saved check, there already": {
+			func(m *Model) { m.assertionsWriting = true },
+			func(m Model) tea.Msg {
+				return assertionSavedMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.assertionWriteGen), modelID: m.modelID, same: true}
+			},
+		},
 		"store create": {
 			func(m *Model) { m.storeCreating = true },
 			func(m Model) tea.Msg {

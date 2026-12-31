@@ -67,7 +67,7 @@ var sectionIdeas = [...]string{
 	secTestResults: "A test file holds its own tuples and the answers it expects from them. " +
 		"The tests run inside this program and never write to your store.",
 	secAPILogs: "These are the requests this program sent to the server, each with the reply it got. " +
-		"Use them to see what happened behind a screen.",
+		"Use them to see what happened behind a screen, or to copy one as a curl command.",
 }
 
 // helpWords are OpenFGA's words, each with the one meaning the program gives it.

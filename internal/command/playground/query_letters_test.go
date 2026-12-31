@@ -219,6 +219,11 @@ func TestTheContextSwitchNamesTheKeysThatActThere(t *testing.T) {
 	assert.Contains(t, tail, "? help", view)
 	assert.NotContains(t, hints, "after esc")
 
+	// A short window draws no buttons, so the row names saving.
+	short := onSwitch(t, atRest(t, 150, 14, "check"))
+	assert.Contains(t, footer(short), "a save assertion", seen(short))
+	assert.NotContains(t, footer(short), "after esc")
+
 	denied := onSwitch(t, deniedAnne(t, 40, 12))
 	assert.Contains(t, footer(denied), "t write tuple", seen(denied))
 	assert.NotContains(t, footer(denied), "after esc")

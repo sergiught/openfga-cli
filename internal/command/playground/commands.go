@@ -184,6 +184,19 @@ type assertionsWrittenMsg struct {
 	err             error
 }
 
+// assertionSavedMsg reports the outcome of saving a check's answer as an
+// assertion.
+type assertionSavedMsg struct {
+	origin  mutationOrigin
+	modelID string
+	asked   openfga.Assertion // what was to be saved
+	// same and opposite say the question was asserted already, so nothing was
+	// written: with that expectation, or with the other one.
+	same, opposite bool
+	assertions     []openfga.Assertion // the set written, asked last
+	err            error
+}
+
 // resolutionMsg carries the parsed Expand (userset) tree for a check.
 type resolutionMsg struct {
 	storeID string // store the load ran against, to drop a stale response
@@ -243,15 +256,16 @@ type queryResultMsg struct {
 	modelID string // model the query ran against, to drop a stale response
 	gen     int    // request generation, to drop a response superseded by a
 	// newer query submission or rerun against the same store/model
-	title string
-	lines []string
-	ok    bool
-	badge bool
-	err   error
-	ms    int64     // latency of the query, from command build to result
-	vals  [3]string // the three field values the query ran with, in form order
-	mode  string    // mode the query ran under (from queryModes)
-	qctx  queryCtx  // ABAC context + contextual tuples the query ran with (for history rerun)
+	logged bool // a request for this answer was in the API log when it came
+	title  string
+	lines  []string
+	ok     bool
+	badge  bool
+	err    error
+	ms     int64     // latency of the query, from command build to result
+	vals   [3]string // the three field values the query ran with, in form order
+	mode   string    // mode the query ran under (from queryModes)
+	qctx   queryCtx  // ABAC context + contextual tuples the query ran with (for history rerun)
 	// What grants an allowed check, kept with its verdict.
 	path    *accessPath
 	finding bool // the search for it is running
@@ -723,6 +737,49 @@ func addAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOri
 			return assertionsWrittenMsg{origin: origin, modelID: id, err: err}
 		}
 		return assertionsWrittenMsg{origin: origin, modelID: id, added: set}
+	}
+}
+
+// saveAssertionCmd adds a to the assertions of origin's model, unless one asks
+// the same question already. A write replaces the whole set, so it is read
+// first.
+func saveAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, a openfga.Assertion) tea.Cmd {
+	return func() tea.Msg {
+		out := assertionSavedMsg{origin: origin, modelID: origin.modelID, asked: a}
+		if out.modelID == "" {
+			m, err := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(origin.storeID))
+			if err != nil {
+				out.err = err
+				return out
+			}
+			out.modelID = m.ID
+		}
+		res, err := cl.Assertions.Read(ctx, out.modelID, openfga.WithStore(origin.storeID))
+		if err != nil {
+			out.err = err
+			return out
+		}
+		asked, opposite := assertionQuestion(a), false
+		for _, have := range res.Assertions {
+			if assertionQuestion(have) != asked {
+				continue
+			}
+			if have.Expectation == a.Expectation {
+				out.same = true
+				return out
+			}
+			opposite = true
+		}
+		if opposite {
+			out.opposite = true
+			return out
+		}
+		set := append(res.Assertions, a)
+		req := &openfga.WriteAssertionsRequest{Assertions: set}
+		if out.err = cl.Assertions.Write(ctx, out.modelID, req, openfga.WithStore(origin.storeID)); out.err == nil {
+			out.assertions = set
+		}
+		return out
 	}
 }
 

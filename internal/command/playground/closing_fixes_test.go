@@ -150,13 +150,29 @@ func TestHelpFromTheSidebarSaysHowToGetASectionsKeys(t *testing.T) {
 		require.Equal(t, shell.FocusSidebar, m.focus, sec)
 		front, _ := m.helpRows()
 		body := ansi.Strip(m.helpBody())
-		if sec == "Tuple Queries" || sec == "API Logs" {
+		if sec == "Tuple Queries" {
 			assert.Contains(t, body, "open the section for its keys")
 			continue
 		}
 		assert.NotContains(t, body, "open the section for its keys", sec)
 		assert.Greater(t, len(front), 1, "%s: ? lists next to nothing", sec)
 	}
+}
+
+// Under "but not", a reason says whether the arm took the grant away.
+func TestAFailedTestSaysWhetherButNotBlocked(t *testing.T) {
+	leaf := func(label string, result bool) *modeltest.ExplainNode {
+		return &modeltest.ExplainNode{Label: label, Result: result}
+	}
+	node := &modeltest.ExplainNode{Label: "document:1#viewer", Reason: "exclusion", Children: []*modeltest.ExplainNode{
+		leaf("editor", true), leaf("banned", true), leaf("muted", false),
+	}}
+	out := ansi.Strip(whyFailed(modeltest.AssertionResult{
+		Kind: "check", Expected: true, Got: false, Explain: &modeltest.Explain{Tree: node},
+	}))
+	assert.Contains(t, out, "editor [allowed]")
+	assert.Contains(t, out, "banned [blocks]")
+	assert.Contains(t, out, "muted [doesn't block]")
 }
 
 // Before a run the note on the model has no result to stand beside.

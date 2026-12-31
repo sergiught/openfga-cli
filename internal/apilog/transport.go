@@ -273,8 +273,12 @@ func redactHeaders(h http.Header, configured []string) http.Header {
 		return http.Header{}
 	}
 
-	if _, ok := c["Authorization"]; ok {
-		c.Set("Authorization", "Bearer ***redacted***")
+	if v, ok := c["Authorization"]; ok {
+		scheme := "Bearer"
+		if len(v) > 0 && strings.HasPrefix(v[0], "Basic ") {
+			scheme = "Basic" // Go's own, from a user and password in the address
+		}
+		c.Set("Authorization", scheme+" ***redacted***")
 	}
 	names := []string{
 		"Proxy-Authorization",

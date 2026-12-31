@@ -49,6 +49,9 @@ func (m *Model) firstRunNotice(msg tea.Msg) tea.Cmd {
 	case len(m.stores) == 0:
 		text, keys = "This is a sandbox with no stores. Press 2 to add one, "+helpHint, []string{"2", "?"}
 	}
+	if m.hintNotice != "" {
+		text = m.hintNotice + " " + text
+	}
 	cmd := m.pushHint(icons.ASCII(text))
 	// A bare digit in a sentence does not read as a key without its colour.
 	m.toasts.Light(hintToast, keys...)

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -72,9 +73,10 @@ func TestARunFreesTheLetterKeys(t *testing.T) {
 		return m
 	}
 	view := seen(free())
-	for _, hint := range []string{"w why", "y copy", "m mode"} {
+	for _, hint := range []string{"w why", "a save assertion", "y copy", "m mode"} {
 		assert.Contains(t, view, hint)
 	}
+	assert.Equal(t, formWriteAssertion, press(t, free(), "a").formKind)
 	assert.NotEqual(t, free().resGen, press(t, free(), "w").resGen)
 	assert.Equal(t, 1, press(t, free(), "m").qmode)
 	assert.True(t, press(t, free(), "H").historyPicking)
@@ -228,7 +230,162 @@ func TestLettersStayInTheFieldsUntilTheTreeLands(t *testing.T) {
 	}
 }
 
-const whyID = "do:action:Why it was answered this way"
+// onButton presses tab until the button id has the keys, and says which had them
+// on the way.
+func onButton(t *testing.T, m Model, id, tab string) (Model, []string) {
+	t.Helper()
+	var passed []string
+	for range 12 {
+		seen(m)
+		m = press(t, m, tab)
+		if m.qbtn != "" {
+			passed = append(passed, m.qbtn)
+		}
+		if m.qbtn == id {
+			return m, passed
+		}
+	}
+	t.Fatalf("%s never had the keys, only %v", id, passed)
+	return m, nil
+}
+
+const (
+	whyID  = "do:action:Why it was answered this way"
+	saveID = "do:action:Save as assertion"
+)
+
+func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{150, 42}, {100, 30}} {
+		from := func() Model {
+			m := inMode(t, size[0], size[1], "check", buttonQueries["check"]...)
+			m = press(t, press(t, m, "i"), "ctrl+s")
+			return reply(t, m, answerFor("check"))
+		}
+		typing := func() Model { return press(t, from(), "i") }
+		m := from()
+		view := seen(m)
+		require.False(t, m.editing)
+		assert.Contains(t, view, "Save assertion", "%v", size)
+		assert.Subset(t, regionIDs(m), []string{runID, whyID, saveID}, "%v", size)
+
+		// Typed letters go to the field, so no button marks one as its key.
+		for _, b := range typing().checkButtons() {
+			assert.Empty(t, b.Key, b.Label)
+		}
+		for _, b := range m.checkButtons() {
+			assert.NotEmpty(t, b.Key, b.Label)
+		}
+
+		save, passed := onButton(t, typing(), saveID, "tab")
+		assert.Equal(t, []string{runID, whyID, saveID}, passed, "%v", size)
+		assert.False(t, save.editing)
+		assert.Contains(t, seen(save), "↵ press", "%v", size)
+		assert.Contains(t, seen(save), "esc done", "%v", size)
+		for _, b := range save.checkButtons() {
+			assert.NotEmpty(t, b.Key, b.Label)
+		}
+		next := press(t, save, "tab")
+		assert.Empty(t, next.qbtn)
+		assert.True(t, next.editing)
+		assert.Zero(t, next.qform.FocusedIndex())
+		back := press(t, next, "shift+tab")
+		assert.Equal(t, saveID, back.qbtn)
+		back, _ = onButton(t, back, runID, "shift+tab")
+		back = press(t, back, "shift+tab")
+		assert.Empty(t, back.qbtn)
+		assert.Equal(t, len(back.qform.Values())-1, back.qform.FocusedIndex())
+
+		for _, key := range []string{"enter", "space"} {
+			save, _ := onButton(t, from(), saveID, "tab")
+			saved := press(t, save, key)
+			assert.Equal(t, formWriteAssertion, saved.formKind, "%v %s", size, key)
+			assert.False(t, saved.editing, "the form has the keys")
+			assert.Empty(t, saved.qbtn)
+
+			why, _ := onButton(t, from(), whyID, "tab")
+			asked := press(t, why, key)
+			assert.NotEqual(t, why.resGen, asked.resGen, "%v %s", size, key)
+			assert.False(t, asked.editing)
+
+			run, _ := onButton(t, typing(), runID, "tab")
+			ran := press(t, run, key)
+			assert.NotZero(t, ran.queryPendingGen, "%v %s", size, key)
+			assert.False(t, ran.editing)
+		}
+
+		// On a button a command is a command.
+		on, _ := onButton(t, from(), whyID, "tab")
+		assert.Equal(t, formWriteAssertion, press(t, on, "a").formKind)
+		assert.NotEqual(t, on.resGen, press(t, on, "w").resGen)
+		assert.Equal(t, secAssertions, press(t, on, "7").section)
+
+		typed, _ := onButton(t, typing(), saveID, "tab")
+		typed = press(t, typed, "x")
+		assert.True(t, typed.editing)
+		assert.Empty(t, typed.qbtn)
+		// The answer is to the question in the fields, so this starts the next.
+		assert.Zero(t, typed.qform.FocusedIndex())
+		assert.Equal(t, "x", typed.qform.Values()[0])
+
+		left, _ := onButton(t, from(), saveID, "tab")
+		left = press(t, left, "esc")
+		assert.False(t, left.editing)
+		assert.Empty(t, left.qbtn)
+		assert.Equal(t, shell.FocusPanel, left.focus)
+
+		clicked := clickID(t, from(), saveID)
+		assert.Equal(t, formWriteAssertion, clicked.formKind, "%v", size)
+		assert.False(t, clicked.assertionsWriting, "%v", size)
+		clicked = clickID(t, typing(), saveID)
+		assert.Equal(t, formWriteAssertion, clicked.formKind, "%v", size)
+		assert.False(t, clicked.assertionsWriting, "%v", size)
+	}
+
+	// A list has nothing to press but Run.
+	m := askedFromField(t, "list-objects")
+	assert.NotContains(t, regionIDs(m), saveID)
+	assert.NotContains(t, regionIDs(m), whyID)
+}
+
+// Where the buttons do not fit, the footer still says how to save, and saves on
+// a click.
+func TestSaveIsInTheFooterWhereItsButtonDoesNotFit(t *testing.T) {
+	m := inMode(t, 150, 10, "check", buttonQueries["check"]...)
+	m = press(t, press(t, m, "i"), "ctrl+s")
+	m = reply(t, m, answerFor("check"))
+	view := seen(m)
+	require.NotContains(t, regionIDs(m), saveID)
+	assert.Contains(t, view, "ALLOWED")
+	assert.Contains(t, view, "a save assertion")
+	assert.NotContains(t, view, "after esc")
+	typing := press(t, m, "i")
+	assert.Contains(t, seen(typing), "a save assertion after esc")
+	clicked := clickID(t, typing, "key:a")
+	assert.Equal(t, formWriteAssertion, clicked.formKind)
+	assert.False(t, clicked.assertionsWriting)
+	back := press(t, clicked, "esc")
+	assert.Equal(t, formNone, back.formKind)
+	assert.True(t, back.queryWhyReady(), "the answer stays")
+}
+
+func TestAPressThatOpensNothingKeepsTheCaret(t *testing.T) {
+	m := inMode(t, 150, 42, "check", buttonQueries["check"]...)
+	m = press(t, press(t, m, "i"), "ctrl+s")
+	m = press(t, reply(t, m, answerFor("check")), "i")
+	x, y := regionAt(t, m, "do:action:"+saveAction)
+	m.guard = hit.Repeat{}
+	below := pressAt(t, m, x, y+2)
+	assert.True(t, below.editing)
+	assert.False(t, press(t, below, "a").assertionsWriting)
+
+	help := fieldType(t, press(t, m, "ctrl+k"), "Help")
+	help = press(t, help, "enter")
+	require.True(t, help.helpOpen)
+	closed := press(t, help, "esc")
+	assert.False(t, closed.helpOpen)
+	assert.True(t, closed.editing)
+}
 
 func TestAPasteWhileTheFieldsAreLeftGoesIntoThem(t *testing.T) {
 	m := atSize(t, 150, 42)

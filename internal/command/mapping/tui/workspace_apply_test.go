@@ -391,7 +391,8 @@ func (h *wsHarness) loadEvents(path string) {
 func (h *wsHarness) settleApply() {
 	h.t.Helper()
 	for range 20 {
-		h.run()
+		// A plan or an apply cut off by the round's deadline is gone for good.
+		h.runWithin(time.Minute)
 		if h.w.applyCancel == nil {
 			return
 		}

@@ -168,6 +168,49 @@ func TestStoreFormStaysOpenOnARefusal(t *testing.T) {
 	}
 }
 
+func TestAWriteThatEndsAfterAStoreSwitchIsReported(t *testing.T) {
+	configtest.Isolate(t)
+	key := openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:budget"}
+	refused := &openfga.ErrorResponse{Response: &http.Response{StatusCode: http.StatusForbidden}, Code: "forbidden", Message: "not yours"}
+	for name, tc := range map[string]struct {
+		msg  func(o mutationOrigin) tea.Msg
+		want []string
+	}{
+		"written": {func(o mutationOrigin) tea.Msg { return tupleWrittenMsg{origin: o, key: key} },
+			[]string{"Tuple written in store demo", "user:anne owner document:budget"}},
+		"deleted": {func(o mutationOrigin) tea.Msg { return tupleWrittenMsg{origin: o, key: key, deleted: true} },
+			[]string{"Tuple deleted in store demo"}},
+		"refused": {func(o mutationOrigin) tea.Msg { return tupleWrittenMsg{origin: o, key: key, err: refused} },
+			[]string{"Could not write tuple user:anne owner document:budget in store demo", "not yours"}},
+		"sent": {func(o mutationOrigin) tea.Msg { return tupleWrittenMsg{origin: o, key: key, err: netErr("read")} },
+			[]string{"store demo", "may or may not have arrived"}},
+		"assertions": {func(o mutationOrigin) tea.Msg { return assertionsWrittenMsg{origin: o} },
+			[]string{"Assertions saved in store demo"}},
+		"assertions refused": {func(o mutationOrigin) tea.Msg { return assertionsWrittenMsg{origin: o, err: refused} },
+			[]string{"Could not save the assertions in store demo", "not yours"}},
+		"saved check refused": {func(o mutationOrigin) tea.Msg { return assertionSavedMsg{origin: o, err: refused} },
+			[]string{"Could not save the assertions in store demo", "not yours"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel().(Model)
+			m.storeName = "demo"
+			m.tupleMutationGen, m.assertionWriteGen = 1, 1
+			origin := m.mutationOrigin(m.storeID, m.modelID, 1)
+			_ = m.selectStore(openfga.Store{ID: "store-2", Name: "other"})
+			nm, cmd := m.Update(tc.msg(origin))
+			if cmd == nil {
+				t.Fatal("nothing was said")
+			}
+			got := toastText(nm.(Model))
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("the view lacks %q:\n%s", want, ansi.Strip(nm.(Model).viewString()))
+				}
+			}
+		})
+	}
+}
+
 // After a model switch the store is still open, and its list is read again.
 func TestALateWriteToTheOpenStoreReloads(t *testing.T) {
 	configtest.Isolate(t)
@@ -470,5 +513,18 @@ func TestALateWriteOnlyDropsWhatItsServerAnswered(t *testing.T) {
 			applied := feed(t, m, modelAppliedMsg{origin: origin, modelID: "model-2"})
 			assert.Equal(t, tc.kept, applied.overviews[m.storeID] != nil, "the overview after a model write")
 		})
+	}
+}
+
+// A check that was asserted the other way already wrote nothing.
+func TestALateOppositeSaveSaysNothing(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	m.assertionWriteGen = 1
+	origin := m.mutationOrigin(m.storeID, m.modelID, 1)
+	_ = m.selectStore(openfga.Store{ID: "store-2", Name: "other"})
+	if _, cmd := m.Update(assertionSavedMsg{origin: origin, opposite: true}); cmd != nil {
+		nm, _ := m.Update(assertionSavedMsg{origin: origin, opposite: true})
+		t.Fatalf("toasts = %q", toastText(nm.(Model)))
 	}
 }

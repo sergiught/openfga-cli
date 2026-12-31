@@ -15,14 +15,19 @@ import (
 // m.qbtn is the one that is highlighted, with no caret drawn, and the fields
 // keep the last one used.
 
-// checkButtons are "Why" and "Write tuple", as far as they work now.
+// saveHint is the status row's word for saving where the button does not fit.
+// Its key types while the fields have it, so the hint says to leave them.
+const saveHint = "a save assertion after esc"
+
+// checkButtons are "Why", "Write tuple" and "Save assertion", as far as they
+// work now.
 func (m Model) checkButtons() []widget.Button {
 	if !m.queryWhyReady() {
 		return nil
 	}
 	var out []widget.Button
 	for _, a := range queryActions() {
-		if (a.name == whyAction || a.name == writeAction) && a.when(m) {
+		if (a.name == whyAction || a.name == writeAction || a.name == saveAction) && a.when(m) {
 			b := a.button()
 			if m.caretDrawn() {
 				// Its letter goes to the field now, so it is not marked as a key.

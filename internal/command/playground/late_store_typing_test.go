@@ -5,14 +5,20 @@ import (
 	"testing"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 )
 
 // A store whose creation is answered while something is being typed leaves the
 // typing alone: the letters that follow must not act as commands.
 func TestAStoreCreatedLateDoesNotEndTheTyping(t *testing.T) {
-	for _, s := range []section{secProfiles, secStores, secTuples, secChanges, secAssertions, secQuery} {
+	for _, s := range []section{secProfiles, secStores, secTuples, secChanges, secAssertions, secAPILogs, secQuery} {
 		m := sectionOf(sizedModel(t, 130, 34), s)
+		m.recorder = apilog.NewRecorder(apiLogHistory)
+		m.recorder.Add(request("GET", "/stores", 200))
 		start, want := "/", "/ de"
+		if s == secAPILogs {
+			want = "Filter: de"
+		}
 		if s == secQuery {
 			start, want = "enter", "de"
 		}

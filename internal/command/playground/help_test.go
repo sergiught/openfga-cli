@@ -147,7 +147,7 @@ func fieldText(m Model) string {
 	if lst := m.activeList(); lst != nil {
 		out = append(out, lst.Model.FilterValue())
 	}
-	return strings.Join(append(out, m.wb.newPromptInput), "\x00")
+	return strings.Join(append(out, m.apiLogFilter, m.wb.newPromptInput), "\x00")
 }
 
 // typedIn is whether all that k did to the fields is to be typed into one.
@@ -257,9 +257,8 @@ var onOnePage = map[string]struct {
 	size [2]int
 	keys []string
 }{
-	"empty Profiles":  {[2]int{40, 12}, []string{`"up" (move)`, `"down" (move)`, `"ctrl+d" (half a page in a list)`, `"ctrl+u" (half a page in a list)`}},
-	"API Logs":        {[2]int{150, 42}, []string{`"wheel" (scroll list or body)`}},
-	"detail API Logs": {[2]int{40, 12}, []string{`"wheel" (scroll list or body)`}},
+	"empty Profiles": {[2]int{40, 12}, []string{`"up" (move)`, `"down" (move)`, `"ctrl+d" (half a page in a list)`, `"ctrl+u" (half a page in a list)`}},
+	"API Logs":       {[2]int{150, 42}, []string{`"wheel" (scroll list or body)`}},
 	// The model graph opens at its right end here: pan is listed, for the way
 	// back, and there is nothing further right.
 	"Model": {[2]int{40, 12}, []string{`"right" (pan)`, `"l" (pan)`}},

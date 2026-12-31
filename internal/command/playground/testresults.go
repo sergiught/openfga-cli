@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strconv"
@@ -238,11 +237,11 @@ func (m *Model) scrollCoverage(rows int) {
 }
 
 // testResultDetail renders a single test result's detail pane: for a failed
-// test, each failed assertion's subject and why-explanation; for a passed test,
-// a success line.
+// test, each failed assertion's subject and why it failed; for
+// a passed test, what it checked.
 func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 	if r.Passed {
-		return safeText(r.Name), style.Success.Render(testPassMark() + " passed")
+		return safeText(r.Name), whatPassed(r)
 	}
 
 	var b strings.Builder
@@ -253,10 +252,8 @@ func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 		if a.Passed {
 			continue
 		}
-		b.WriteString(style.Failure.Render(testFailMark()+" "+safeText(a.Subject)) + "\n")
-		var buf bytes.Buffer
-		modeltest.RenderExplain(&buf, a)
-		b.WriteString(safeMultiline(strings.TrimRight(buf.String(), "\n")) + "\n\n")
+		b.WriteString(style.Failure.Render(testFailMark()) + " " + paintSubject(a) + "\n")
+		b.WriteString(whyFailed(a) + "\n\n")
 	}
 	if b.Len() == 0 {
 		// A failed test with no per-assertion detail (shouldn't normally happen).

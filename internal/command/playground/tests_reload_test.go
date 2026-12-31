@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 
@@ -193,6 +194,45 @@ func TestNewTestStartsFromTheModel(t *testing.T) {
 	m = ran(t, m, testFileEditedMsg{path: path, created: true})
 	if _, name := m.selectedTest(); name != "mine/my-test" || len(m.wb.results) != 1 || !m.wb.results[0].Passed {
 		t.Fatalf("selected %q, results %+v", name, m.wb.results)
+	}
+}
+
+func TestAFailedTestSaysWhy(t *testing.T) {
+	root := copyDocsWorkspace(t)
+	writeFile(t, filepath.Join(root, "tests", "documents.test.yaml"), "tests:\n  - name: wrong\n    tuples:\n      - {user: user:anne, relation: owner, object: document:1}\n    check:\n      - user: user:anne\n        object: document:1\n        assertions: {viewer: false}\n")
+	m := sized(t, seedWorkbenchModel(t, root), 150, 42)
+	m = ran(t, m, key("t"))
+	m = feed(t, m, key("down"))
+	panel := testsSidePanel(m, 36, 40)
+	body := ansi.Strip(panel.Body)
+	said := strings.Index(body, "expected denied, got allowed")
+	if said < 0 || strings.Index(body, "viewer [") < said {
+		t.Fatalf("the answer should come above its reason:\n%s", body)
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if lipgloss.Width(line) > 36 {
+			t.Errorf("line wider than the panel: %q", line)
+		}
+	}
+}
+
+func TestAReasonWrapsUnderItsBranch(t *testing.T) {
+	got := ansi.Strip(hangTree("├─ one two three four five six seven\n└─ last", 16))
+	want := "├─ one two three\n│  four five six\n│  seven\n└─ last"
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestAPassedTestSaysWhatItChecked(t *testing.T) {
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	m = ran(t, m, key("t"))
+	m = feed(t, m, key("down"))
+	body := ansi.Strip(testsSidePanel(m, 60, 40).Body)
+	for _, want := range []string{"passed", "user:anne owner document:1: allowed", "user:anne viewer document:1: allowed"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q:\n%s", want, body)
+		}
 	}
 }
 
