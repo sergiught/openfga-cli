@@ -27,8 +27,9 @@ const (
 // a session writes, and nobody holds its lock. Anything it cannot prove stays.
 // A changed database is first kept beside its own session's save, for that
 // save's TakeKept to report. It returns the changes it could not keep, which
-// stay where they are.
-func RemoveDead(root string) []Stuck { return removeDead(root) }
+// stay where they are. The folder of opening, the database this start is about
+// to read, waits for a later one.
+func RemoveDead(root, opening string) []Stuck { return removeDead(root, opening) }
 
 // Stuck is where the changes of a dead session are when they could not be kept.
 type Stuck struct {
@@ -38,7 +39,7 @@ type Stuck struct {
 	Folder bool
 }
 
-func removeDead(root string) (stuck []Stuck) {
+func removeDead(root, opening string) (stuck []Stuck) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil
@@ -46,6 +47,9 @@ func removeDead(root string) (stuck []Stuck) {
 	for _, e := range entries {
 		dir := filepath.Join(root, e.Name())
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), scratchPrefix) || !ownedByMe(dir) {
+			continue
+		}
+		if sameFile(filepath.Join(dir, "playground.db"), opening) {
 			continue
 		}
 		release, dead := claimScratch(dir)
@@ -60,6 +64,12 @@ func removeDead(root string) (stuck []Stuck) {
 		release()
 	}
 	return stuck
+}
+
+func sameFile(a, b string) bool {
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }
 
 // keepChanges keeps a changed database of the dead session in dir. It returns

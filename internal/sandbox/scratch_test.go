@@ -61,7 +61,7 @@ func TestRemoveDeadTakesOnlyWhatIsProvablyDead(t *testing.T) {
 	}
 	keep["behind a link"] = linked
 
-	removeDead(root)
+	removeDead(root, "")
 
 	if _, err := os.Stat(dead); !os.IsNotExist(err) {
 		t.Errorf("the dead folder is still there: %v", err)
@@ -80,7 +80,7 @@ func TestARunningSessionIsNeverRemoved(t *testing.T) {
 	if filepath.Dir(s.scratch) != root {
 		t.Fatalf("scratch %s is not under %s", s.scratch, root)
 	}
-	removeDead(root)
+	removeDead(root, "")
 	if _, err := os.Stat(s.scratchDB); err != nil {
 		t.Fatalf("removed under a running session: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestAKilledSessionsChangesBecomeAKeptCopy(t *testing.T) {
 		t.Fatalf("the writes are not in the write-ahead log, so this proves nothing: %v", err)
 	}
 
-	RemoveDead(root)
+	RemoveDead(root, "")
 
 	got := TakeKept(saved)
 	if len(got) != 1 || filepath.Dir(got[0]) != filepath.Dir(saved) {
@@ -132,7 +132,7 @@ func TestAKilledSessionWithNoChangeIsRemoved(t *testing.T) {
 	root := t.TempDir()
 	dir := killed(t, s, root)
 
-	RemoveDead(root)
+	RemoveDead(root, "")
 
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the folder is still there: %v", err)
@@ -156,14 +156,14 @@ func TestAKilledSessionThatCannotBeMovedStays(t *testing.T) {
 	}
 	mark(saved)
 
-	RemoveDead(root)
+	RemoveDead(root, "")
 
 	if _, err := os.Stat(filepath.Join(dir, "playground.db")); err != nil {
 		t.Skipf("this file system takes longer names: %v", err)
 	}
 	saved = filepath.Join(t.TempDir(), "playground.db")
 	mark(saved)
-	RemoveDead(root)
+	RemoveDead(root, "")
 	if got := TakeKept(saved); len(got) != 1 {
 		t.Fatalf("the next start did not try again: %q", got)
 	}
@@ -178,7 +178,7 @@ func TestAKilledSessionsCopyStaysWithItsOwnSave(t *testing.T) {
 	root := t.TempDir()
 	dir := killed(t, s, root)
 
-	RemoveDead(root)
+	RemoveDead(root, "")
 
 	if got := TakeKept(b); len(got) != 0 {
 		t.Fatalf("the other playground is told %q", got)
@@ -205,7 +205,7 @@ func TestAKilledSessionWhoseSaveDirectoryIsGoneStays(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	RemoveDead(root)
+	RemoveDead(root, "")
 
 	if _, err := os.Stat(filepath.Join(dir, "playground.db")); err != nil {
 		t.Fatalf("removed: %v", err)
@@ -253,7 +253,7 @@ func TestTheNamedDatabaseOfAStuckFolderHoldsTheChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stuck := RemoveDead(root)
+	stuck := RemoveDead(root, "")
 
 	if len(stuck) != 1 {
 		t.Fatalf("stuck = %v", stuck)
@@ -301,7 +301,7 @@ func TestAKeepInAFolderThatTakesNothingIsTriedAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		root := filepath.Dir(s.scratch)
-		stuck := removeDead(root)
+		stuck := removeDead(root, "")
 		if _, err := os.Stat(s.scratchDB); err != nil {
 			t.Fatalf("marked %v: the changes are gone: %v", marked, err)
 		}
@@ -314,9 +314,41 @@ func TestAKeepInAFolderThatTakesNothingIsTriedAgain(t *testing.T) {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		removeDead(root)
+		removeDead(root, "")
 		if got := TakeKept(saved); marked && len(got) != 1 {
 			t.Fatalf("kept %q once the folder was back", got)
 		}
+	}
+}
+
+// The message of an interrupted run names this database, so it is opened by that
+// path, and must not be tidied away by the very start that opens it.
+func TestADeadSessionsDatabaseStaysForTheStartThatOpensIt(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "playground.db")
+	s := startSession(t, Options{SavedPath: saved})
+	createStore(t, s, "mine")
+	root := t.TempDir()
+	db := filepath.Join(killed(t, s, root), "playground.db")
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(root, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, opening := range []string{db, filepath.Join(link, rel)} {
+		RemoveDead(root, opening)
+		if _, ok := storeIDs(t, startSession(t, Options{SavedPath: opening}))["mine"]; !ok {
+			t.Fatalf("opening %s does not show the changes", opening)
+		}
+	}
+	if got := TakeKept(saved); len(got) != 0 {
+		t.Fatalf("kept %q while it was being opened", got)
+	}
+	RemoveDead(root, saved)
+	if got := TakeKept(saved); len(got) != 1 {
+		t.Fatalf("a later start kept %q, want one copy", got)
 	}
 }

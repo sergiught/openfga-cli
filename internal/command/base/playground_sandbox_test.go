@@ -377,8 +377,7 @@ func TestAnInterruptedPlaygroundStillReportsAFailedStop(t *testing.T) {
 	}
 }
 
-// An ended run says "canceled" and nothing else, so where the changes are has to
-// be said before.
+// Of an ended run's error, only a partial result is shown beside "canceled".
 func TestAnInterruptedPlaygroundSaysWhereChangesItCouldNotKeepAre(t *testing.T) {
 	stuck := errors.New("your changes are kept in /tmp/scratch.db")
 	for name, f := range map[string]*fakeSession{
@@ -393,9 +392,13 @@ func TestAnInterruptedPlaygroundSaysWhereChangesItCouldNotKeepAre(t *testing.T) 
 			}
 			f.onSave = func() error { cancel(); return stuck }
 			var out bytes.Buffer
-			_ = finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil)
-			if strings.Count(out.String(), stuck.Error()) != 1 {
-				t.Fatalf("out = %q, want where the changes are", out.String())
+			err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil)
+			var partial *clierr.PartialResult
+			if !errors.As(err, &partial) || partial.Error() != stuck.Error() {
+				t.Fatalf("err = %v, want a partial result saying where the changes are", err)
+			}
+			if strings.Contains(out.String(), stuck.Error()) {
+				t.Fatalf("out = %q, which says it a second time", out.String())
 			}
 		})
 	}

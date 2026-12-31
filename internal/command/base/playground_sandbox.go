@@ -45,7 +45,7 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 		return err
 	}
 	_, _ = fmt.Fprintln(os.Stderr, "Starting playground…")
-	for _, left := range sandbox.RemoveDead(os.TempDir()) {
+	for _, left := range sandbox.RemoveDead(os.TempDir(), path) {
 		where := "They are in"
 		if left.Folder {
 			where = "Copy this whole folder:"
@@ -150,10 +150,8 @@ func finishSandbox(ctx context.Context, s sandboxSession, in io.Reader, out io.W
 				_, _ = fmt.Fprintln(out, "Your playground changes were kept in "+path)
 			}
 		}
-		if saveErr != nil && ctx.Err() != nil {
-			// After a signal the program itself only says "canceled".
-			_, _ = fmt.Fprintln(out, saveErr)
-		}
+		// It says where the changes are, which "canceled" alone would hide.
+		saveErr = clierr.WithPartialResult(saveErr)
 	}
 	return errors.Join(playgroundCanceled(ctx, runErr), stopErr, saveErr, s.Close())
 }
