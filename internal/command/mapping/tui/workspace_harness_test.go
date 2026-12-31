@@ -131,19 +131,23 @@ func (h *wsHarness) view() string { return plain(h.w.View()) }
 // blink) is dropped, and so is a command still running after the round's
 // deadline: settleDebounce stands in for the one that matters.
 func (h *wsHarness) run() {
-	cmds := h.cmds
-	h.cmds = nil
 	// Long enough for a slow machine under -race, short of checkDelay. That
 	// makes a debounce tick unlikely inside a round, not impossible: a slow
-	// round can still let one through, which is why the loop below drops it.
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	// round can still let one through, which is why runWithin drops it.
+	h.runWithin(200 * time.Millisecond)
+}
+
+func (h *wsHarness) runWithin(limit time.Duration) {
+	cmds := h.cmds
+	h.cmds = nil
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	for _, msg := range collect(ctx, cmds) {
 		if _, ok := msg.(tea.QuitMsg); ok {
 			h.quit = true
 			continue
 		}
-		// run drops debounceMsg: a slow round (the race detector) can outlast
+		// debounceMsg is dropped: a slow round (the race detector) can outlast
 		// checkDelay and let a tick through, and a test that did not ask for
 		// it must not see one. Tests settle the debounce themselves.
 		if _, ok := msg.(debounceMsg); ok {
