@@ -47,9 +47,14 @@ type fakeSession struct {
 	path                   string
 	closeErr               error
 	kept                   int
+	keepErr                error
+	onSave                 func() error
 }
 
-func (f *fakeSession) Keep() (string, error) { f.kept++; return "/data/playground-kept.db", nil }
+func (f *fakeSession) Keep() (string, error) {
+	f.kept++
+	return "/data/playground-kept.db", f.keepErr
+}
 
 func (f *fakeSession) Stop() error {
 	f.stopped++
@@ -59,6 +64,9 @@ func (f *fakeSession) Stop() error {
 func (f *fakeSession) Dirty() bool { return f.dirty }
 func (f *fakeSession) Save() error {
 	f.saved++
+	if f.onSave != nil {
+		return f.onSave()
+	}
 	return os.WriteFile(f.path, []byte("new"), 0o600)
 }
 func (f *fakeSession) Close() error { f.closed++; return f.closeErr }
@@ -366,6 +374,30 @@ func TestAnInterruptedPlaygroundStillReportsAFailedStop(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "canceled") || !strings.Contains(err.Error(), "disk full") {
 		t.Errorf("err = %v, want both the interruption and the failure", err)
+	}
+}
+
+// An ended run says "canceled" and nothing else, so where the changes are has to
+// be said before.
+func TestAnInterruptedPlaygroundSaysWhereChangesItCouldNotKeepAre(t *testing.T) {
+	stuck := errors.New("your changes are kept in /tmp/scratch.db")
+	for name, f := range map[string]*fakeSession{
+		"before the question":  {dirty: true, keepErr: stuck},
+		"while the save works": {dirty: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if f.keepErr != nil {
+				cancel()
+			}
+			f.onSave = func() error { cancel(); return stuck }
+			var out bytes.Buffer
+			_ = finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil)
+			if strings.Count(out.String(), stuck.Error()) != 1 {
+				t.Fatalf("out = %q, want where the changes are", out.String())
+			}
+		})
 	}
 }
 

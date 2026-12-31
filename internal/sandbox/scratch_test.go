@@ -274,3 +274,49 @@ func TestOpeningADatabaseTakesItsWriteAheadLog(t *testing.T) {
 		t.Fatal("the store in the -wal is gone")
 	}
 }
+
+// A copy and the note about it both need the save's folder. Where it takes
+// neither, the next start is the one that can still tell.
+func TestAKeepInAFolderThatTakesNothingIsTriedAgain(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	saved := filepath.Join(dir, "playground.db")
+	for _, marked := range []bool{true, false} {
+		s := startSession(t, Options{SavedPath: saved})
+		createStore(t, s, "mine")
+		if !marked { // the temporary folder was full
+			if err := os.Remove(filepath.Join(s.scratch, dirtyFile)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Keep(); err == nil {
+			t.Fatal("kept in a folder that is a file")
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		root := filepath.Dir(s.scratch)
+		stuck := removeDead(root)
+		if _, err := os.Stat(s.scratchDB); err != nil {
+			t.Fatalf("marked %v: the changes are gone: %v", marked, err)
+		}
+		if marked && (len(stuck) != 1 || stuck[0].Path != s.scratchDB) {
+			t.Fatalf("the next start says %v, want %s", stuck, s.scratchDB)
+		}
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		removeDead(root)
+		if got := TakeKept(saved); marked && len(got) != 1 {
+			t.Fatalf("kept %q once the folder was back", got)
+		}
+	}
+}

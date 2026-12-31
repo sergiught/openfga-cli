@@ -24,9 +24,14 @@ func (s *Session) Keep() (string, error) {
 	}
 	path, err := s.keep()
 	if err != nil {
-		s.keepScratch()
-		// The terminal may be gone: the next start says where they are.
-		noteKept(s.savedPath, s.scratchDB)
+		// The terminal may be gone: the next start says where they are, from the
+		// note, or else as a dead session's. Without its marker the folder would
+		// pass for one with nothing in it.
+		_, unmarked := os.Stat(s.ds.marker)
+		if noteKept(s.savedPath, s.scratchDB) || unmarked != nil {
+			s.keepScratch()
+		}
+		s.saveFailed = true
 		return "", fmt.Errorf("%w\nyour changes are kept in %s", err, s.scratchDB)
 	}
 	s.closed = true
@@ -74,17 +79,19 @@ func keepDatabase(db, savedPath string) (string, error) {
 		_ = os.Remove(path) //nolint:gosec // the path is from our own marker, in our own folder
 		return "", err
 	}
-	noteKept(savedPath, path)
+	// A note that cannot be written only costs the reminder.
+	_ = noteKept(savedPath, path)
 	return path, nil
 }
 
-// noteKept adds path to what TakeKept reports. A note that cannot be written
-// only costs the reminder.
-func noteKept(savedPath, path string) {
-	if f, err := os.OpenFile(keptNote(savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil { //nolint:gosec // the path is from our own marker, in our own folder
-		_, _ = fmt.Fprintln(f, path)
-		_ = f.Close()
+// noteKept adds path to what TakeKept reports, and returns whether it could.
+func noteKept(savedPath, path string) bool {
+	f, err := os.OpenFile(keptNote(savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the path is from our own marker, in our own folder
+	if err != nil {
+		return false
 	}
+	_, err = fmt.Fprintln(f, path)
+	return errors.Join(err, f.Close()) == nil
 }
 
 // TakeKept returns the databases kept since the last call, oldest first, that
