@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,18 +60,30 @@ func TestCurlRunsInAShell(t *testing.T) {
 	assert.Equal(t, "$HOME", got.URL.Query().Get("a"))
 }
 
-// The capture does not tell a user with a password from a token alone.
-func TestCurlAsksForTheUserAndPasswordOfTheAddress(t *testing.T) {
-	for _, address := range []string{"http://ann:s3cret@api.test/stores", "http://t0ken@api.test/stores"} {
-		u, err := url.Parse(address)
-		require.NoError(t, err)
-		cmd, err := Curl(Entry{
-			Method:     "GET",
-			URL:        RedactURL(u),
-			ReqHeaders: http.Header{"Authorization": {"Bearer ***redacted***"}},
+// Go sends the user and password of an address only where no token is set.
+func TestCurlSignsInAsTheRequestDid(t *testing.T) {
+	for _, tc := range []struct{ name, token, want string }{
+		{"by the address", "", `-u "$API_USER:$API_PASSWORD"`},
+		{"by a token, whatever the address holds", "t0ken", `-H "Authorization: Bearer $TOKEN"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.NotFoundHandler())
+			defer srv.Close()
+			rec := NewRecorder(1)
+			req, err := http.NewRequest(http.MethodGet, strings.Replace(srv.URL, "//", "//ann:s3cret@", 1)+"/stores", nil)
+			require.NoError(t, err)
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			client := http.Client{Transport: Transport(http.DefaultTransport, rec, srv.URL, nil)}
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			cmd, err := Curl(rec.All()[0])
+			require.NoError(t, err)
+			assert.Equal(t, "curl -X GET '"+srv.URL+"/stores' \\\n  "+tc.want, cmd)
 		})
-		require.NoError(t, err)
-		assert.Equal(t, "curl -X GET 'http://api.test/stores' \\\n  -u \"$USERNAME:$PASSWORD\"", cmd)
 	}
 }
 

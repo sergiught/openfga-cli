@@ -17,12 +17,7 @@ func Curl(e Entry) (string, error) {
 	if e.URL == HiddenURL {
 		return "", errors.New("the address is hidden, as it may hold a password")
 	}
-	address := strings.Replace(e.URL, "//xxxxx@", "//", 1)
-	parts := []string{"curl -X " + e.Method + " " + shellQuote(address)}
-	inAddress := address != e.URL
-	if inAddress {
-		parts = append(parts, `-u "$USERNAME:$PASSWORD"`)
-	}
+	parts := []string{"curl -X " + e.Method + " " + shellQuote(strings.Replace(e.URL, "//xxxxx@", "//", 1))}
 	names := make([]string, 0, len(e.ReqHeaders))
 	for name := range e.ReqHeaders {
 		names = append(names, name)
@@ -31,8 +26,9 @@ func Curl(e Entry) (string, error) {
 	for _, name := range names {
 		for _, v := range e.ReqHeaders[name] {
 			switch {
-			case name == "Authorization" && inAddress:
-				// -u makes it.
+			case name == "Authorization" && strings.HasPrefix(v, "Basic "):
+				// Not $USERNAME: zsh has its own and ignores a new value.
+				parts = append(parts, `-u "$API_USER:$API_PASSWORD"`)
 			case name == "Authorization":
 				parts = append(parts, `-H "Authorization: Bearer $TOKEN"`)
 			case v == "******":
