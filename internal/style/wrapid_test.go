@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The wrap under WrapID counts a word's closing separator a cell too late, so
-// prose with "word:" at the edge came out wider than asked and was cut.
+// The wrap under WrapID has both let a word's closing separator overrun the
+// width and left it alone on the next line, when the word ends at the edge.
 func TestWrapIDNeverExceedsTheWidth(t *testing.T) {
 	for _, sep := range []string{":", ",", "/", "#"} {
 		for n := 1; n <= 20; n++ {
@@ -29,5 +29,24 @@ func TestWrapIDNeverExceedsTheWidth(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Wide characters overrun a wrap narrower than they are.
+func TestWrapIDFitsWideCharacters(t *testing.T) {
+	for _, text := range []string{"字 漢,//@#.b漢", "字bbab@@@(aa", "漢b字a-#  漢c@,#: ba漢ba bb漢b"} {
+		for width := 2; width <= 12; width++ {
+			if got := WrapID(text, width); lipgloss.Width(got) > width {
+				t.Errorf("WrapID(%q, %d) is %d wide:\n%s", text, width, lipgloss.Width(got), got)
+			}
+		}
+	}
+}
+
+// A word no width can wrap without a lone separator keeps the width asked for.
+func TestWrapIDKeepsTheWidthWhenNoneHelps(t *testing.T) {
+	word := strings.Repeat("a", 12)
+	if got, want := WrapID(word+":", 4), "aaaa\naaaa\naaaa\n:"; got != want {
+		t.Fatalf("WrapID = %q, want %q", got, want)
 	}
 }

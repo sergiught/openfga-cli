@@ -495,13 +495,29 @@ const wrapBreaks = "/#@:,"
 // WrapID wraps s to width cells, preferring to break an identifier after one of
 // its separators (/ # @ : ,) and never cutting it mid-word unless it must.
 func WrapID(s string, width int) string {
-	// The wrap underneath can count a closing separator a cell too late, so ask
-	// for less until every line fits.
+	// A word that exactly fills a line leaves its closing separator alone on the
+	// next one, so ask for less until none is, if any width manages that.
 	out := lipgloss.Wrap(s, width, wrapBreaks)
-	for w := width - 1; w > 0 && lipgloss.Width(out) > width; w-- {
-		out = lipgloss.Wrap(s, w, wrapBreaks)
+	if !loneSeparator(out) {
+		return out
+	}
+	for w := width - 1; w > 0; w-- {
+		// Too narrow for a wide character, a wrap overruns even width.
+		if try := lipgloss.Wrap(s, w, wrapBreaks); !loneSeparator(try) && lipgloss.Width(try) <= width {
+			return try
+		}
 	}
 	return out
+}
+
+// loneSeparator is whether a line of s holds separators and nothing else.
+func loneSeparator(s string) bool {
+	for line := range strings.SplitSeq(ansi.Strip(s), "\n") {
+		if line = strings.TrimSpace(line); line != "" && strings.Trim(line, wrapBreaks) == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // CutMiddle cuts s to w cells with a "…" in its middle: names often differ only
