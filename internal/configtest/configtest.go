@@ -35,7 +35,8 @@ var connectionEnv = []string{
 //
 // It also clears the agent-mode variables (see agentmode.EnvVars) and the
 // connection variables (connectionEnv), so a developer's exported
-// OPENFGA_API_URL or OPENFGA_STORE_ID cannot leak into a test.
+// OPENFGA_API_URL or OPENFGA_STORE_ID cannot leak into a test, and NO_COLOR, so
+// theirs does not strip the colours a test looks for.
 func Isolate(t *testing.T) string {
 	t.Helper()
 	return isolate(t.TempDir(), t.Setenv)
@@ -72,5 +73,6 @@ func isolate(dir string, setenv func(key, value string)) string {
 	for _, k := range connectionEnv {
 		setenv(k, "")
 	}
+	setenv("NO_COLOR", "")
 	return path
 }
