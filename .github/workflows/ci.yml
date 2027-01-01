@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +56,43 @@ jobs:
       # keep fresh here.
       - name: verify third-party licenses are allowed
         run: go run ./tools/licensegen
+      # Skipped under the race detector, which makes it ten times slower.
+      - name: press every region and help key of the playground
+        run: go test -count=1 -run '^TestEvery(Region|KeyTheHelpListsWorks)' ./internal/command/playground
+
+  # The playground's tests take the longest by far, and mostly use one core, so
+  # two jobs share them: what one runs, the other skips.
+  test-playground:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [run, skip]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A key of their own: with the default one, the first job to finish saves
+          # the cache, and none of the fast ones builds for the race detector.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/ci.yml
+      - name: test
+        run: go test -race -timeout 30m -${{ matrix.half }} '^Test[A-L]' ./internal/command/playground
+
+  test-others:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A key of their own: with the default one, the first job to finish saves
+          # the cache, and none of the fast ones builds for the race detector.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/ci.yml
       # The profiles e2e tests run the real binary, which stores secrets in the
       # OS keyring and refuses to fall back to plaintext. Headless runners have
       # no Secret Service, so provide gnome-keyring under a private D-Bus session.
@@ -78,11 +115,22 @@ jobs:
           export XDG_DATA_HOME="$(mktemp -d)" XDG_RUNTIME_DIR="$(mktemp -d)"
           dbus-run-session -- bash -c '
             echo "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
-            go test -race -timeout 30m ./...
+            go list ./... | grep -v "/internal/command/playground\$" | xargs go test -race -timeout 30m
           '
-      # Skipped under the race detector, which makes it ten times slower.
-      - name: press every region and help key of the playground
-        run: go test -count=1 -run '^TestEvery(Region|KeyTheHelpListsWorks)' ./internal/command/playground
+
+  # The check that main's branch protection requires. It always runs, because
+  # GitHub counts a skipped job as passed.
+  test:
+    if: always()
+    needs: [checks, test-playground, test-others]
+    runs-on: ubuntu-latest
+    steps:
+      - name: every part passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   lint:
     runs-on: ubuntu-latest
