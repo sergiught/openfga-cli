@@ -66,11 +66,17 @@ func offerServer(t *testing.T, dsl string, keys ...openfga.TupleKey) (*openfga.C
 // and shows the answer.
 func offerAsked(t *testing.T, w, h int, q [3]string, qc queryCtx, keys ...openfga.TupleKey) Model {
 	t.Helper()
+	return offerAskedOf(t, deniedDSL, w, h, q, qc, keys...)
+}
+
+// offerAskedOf is offerAsked with a model of its own.
+func offerAskedOf(t *testing.T, dsl string, w, h int, q [3]string, qc queryCtx, keys ...openfga.TupleKey) Model {
+	t.Helper()
 	m := sizedModel(t, w, h)
 	m.client, m.storeID, m.modelID = nil, "", ""
-	cl, store, am := offerServer(t, deniedDSL, keys...)
+	cl, store, am := offerServer(t, dsl, keys...)
 	m.client, m.storeID, m.modelID = cl, store, am.ID
-	m.graph, m.modelDSL = fga.ParseModel(&am), deniedDSL
+	m.graph, m.modelDSL = fga.ParseModel(&am), dsl
 	m.tuples, m.tuplesLoaded = nil, true
 	for _, k := range keys {
 		m.tuples = append(m.tuples, openfga.Tuple{Key: k})
@@ -162,6 +168,100 @@ func TestTheOfferedTupleAllowsTheCheckOnARealServer(t *testing.T) {
 			assert.Contains(t, ansi.Strip(m.queryBody()), "ALLOWED")
 			require.Len(t, m.history, len(before))
 			assert.True(t, m.history[0].ok)
+		})
+	}
+}
+
+// The server passes over a tuple that lacks a condition's parameter when
+// another of its kind on the same relation has no condition, and refuses the
+// check otherwise.
+func TestTheOfferKnowsWhichTupleTheServerPassesOver(t *testing.T) {
+	t.Parallel()
+	const dsl = `model
+  schema 1.1
+
+type user
+
+type team
+  relations
+    define member: [user]
+
+type group
+  relations
+    define member: [user]
+
+type folder
+  relations
+    define blocked: [user]
+
+type document
+  relations
+    define parent: [folder, folder with ca]
+    define banned: [team#member, team#member with ca, group#member]
+    define muted: [user]
+    define allowed: [team#member, team#member with ca]
+    define viewer: [user] but not banned
+    define quiet: [user] but not (banned or muted)
+    define loud: [user] but not (muted and banned)
+    define both: [user] and allowed
+    define seen: [user] but not blocked from parent
+
+condition ca(x: int) {
+  x > 0
+}`
+	k := func(user, rel string) openfga.TupleKey { return key3(user, rel, "document:1") }
+	with := func(key openfga.TupleKey, context map[string]any) openfga.TupleKey {
+		key.Condition = &openfga.RelationshipCondition{Name: "ca", Context: context}
+		return key
+	}
+	lacks := with(k("team:a#member", "banned"), nil)
+	plain := k("team:b#member", "banned")
+	grants := with(k("team:a#member", "allowed"), nil)
+	parent := with(k("folder:a", "parent"), nil)
+	inA := key3("user:anne", "member", "team:a")
+	inB := key3("user:anne", "member", "team:b")
+	muted := k("user:anne", "muted")
+	for name, c := range map[string]struct {
+		rel   string
+		keys  []openfga.TupleKey
+		offer bool
+	}{
+		"beside a plain group":     {"viewer", []openfga.TupleKey{lacks, plain}, true},
+		"user in the passed group": {"viewer", []openfga.TupleKey{lacks, plain, inA}, true},
+		"user in the plain group":  {"viewer", []openfga.TupleKey{lacks, plain, inB}, false},
+		"alone":                    {"viewer", []openfga.TupleKey{lacks}, false},
+		"two of them":              {"viewer", []openfga.TupleKey{lacks, with(k("team:c#member", "banned"), nil)}, false},
+		"beside a false condition": {"viewer", []openfga.TupleKey{lacks, with(plain, map[string]any{"x": 0})}, false},
+		"beside another type":      {"viewer", []openfga.TupleKey{lacks, k("group:g#member", "banned")}, false},
+		"under or":                 {"quiet", []openfga.TupleKey{lacks, plain}, true},
+		"under or, alone":          {"quiet", []openfga.TupleKey{lacks}, false},
+		"under and":                {"loud", []openfga.TupleKey{lacks, plain, muted}, true},
+		"under and, alone":         {"loud", []openfga.TupleKey{lacks, muted}, false},
+		"a side of and":            {"both", []openfga.TupleKey{grants, k("team:b#member", "allowed"), inB}, true},
+		"a side of and, passed":    {"both", []openfga.TupleKey{grants, k("team:b#member", "allowed"), inA}, false},
+		"a parent":                 {"seen", []openfga.TupleKey{parent, k("folder:b", "parent")}, true},
+		"a parent alone":           {"seen", []openfga.TupleKey{parent}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := [3]string{"user:anne", c.rel, "document:1"}
+			m := offerAskedOf(t, dsl, 150, 45, q, queryCtx{}, c.keys...)
+			require.False(t, m.result.ok)
+			if !c.offer {
+				assert.NotContains(t, offerFlat(m), offerWords)
+				// The server would not have allowed it.
+				require.NoError(t, m.client.Tuples.Write(t.Context(), &openfga.WriteRequest{
+					Writes: &openfga.WriteRequestTuples{TupleKeys: []openfga.TupleKey{k(q[0], c.rel)}},
+				}, openfga.WithStore(m.storeID), openfga.WithAuthorizationModel(m.modelID)))
+				res, err := m.client.Relationships.Check(t.Context(), &openfga.CheckRequest{
+					TupleKey:             openfga.CheckRequestTupleKey{User: q[0], Relation: c.rel, Object: q[2]},
+					AuthorizationModelID: m.modelID,
+				}, openfga.WithStore(m.storeID))
+				assert.True(t, err != nil || !res.Allowed)
+				return
+			}
+			require.Contains(t, offerFlat(m), offerWords+" "+strings.Join(q[:], " "))
+			m = offerAnswered(t, press(t, m, "t"), "ctrl+s")
+			assert.True(t, m.result.ok, seen(m))
 		})
 	}
 }
