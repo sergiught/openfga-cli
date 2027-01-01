@@ -5,17 +5,17 @@ go 1.27.5
 require (
 	cel.dev/cel-go v0.33.5
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.4.1
-	charm.land/lipgloss/v2 v2.1.1
+	charm.land/bubbletea/v2 v2.5.0
+	charm.land/lipgloss/v2 v2.1.2
 	charm.land/log/v2 v2.0.1
 	github.com/BurntSushi/toml v1.6.0
 	github.com/antlr4-go/antlr/v4 v4.13.1
 	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/aymanbagabas/go-udiff v0.4.2
-	github.com/bmatcuk/doublestar/v4 v4.10.7
+	github.com/bmatcuk/doublestar/v4 v4.10.9
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/harmonica v0.2.0
-	github.com/charmbracelet/x/ansi v0.12.2
+	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/expr-lang/expr v1.18.2
 	github.com/fsnotify/fsnotify v1.10.1
@@ -24,7 +24,7 @@ require (
 	github.com/grpc-ecosystem/go-grpc-middleware v1.4.0
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.35.0
 	github.com/invopop/jsonschema v0.14.0
-	github.com/itchyny/gojq v0.12.21
+	github.com/itchyny/gojq v0.12.22
 	github.com/lucasb-eyer/go-colorful v1.5.0
 	github.com/muesli/go-app-paths v0.2.2
 	github.com/oklog/ulid/v2 v2.1.2
@@ -66,7 +66,7 @@ require (
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94 // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229074204-f495e02b24d4 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
