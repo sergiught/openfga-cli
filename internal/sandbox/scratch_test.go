@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // deadScratch is a scratch folder as a killed process leaves it: the lock file
@@ -370,9 +371,10 @@ func TestAnotherStartLeavesADatabaseOpenByItsPathAlone(t *testing.T) {
 	if err := os.Symlink(filepath.Dir(db), link); err != nil {
 		t.Fatal(err)
 	}
+	// The first opens it while the session that made it still runs.
+	kill := holdScratch(filepath.Dir(db))
 	first := startSession(t, Options{SavedPath: filepath.Join(link, "playground.db")})
-	second := startSession(t, Options{SavedPath: db})
-	createStore(t, second, "more")
+	kill()
 	left := func(when string) {
 		t.Helper()
 		RemoveDead(root, "")
@@ -384,6 +386,9 @@ func TestAnotherStartLeavesADatabaseOpenByItsPathAlone(t *testing.T) {
 		}
 	}
 
+	left("the first open")
+	second := startSession(t, Options{SavedPath: db})
+	createStore(t, second, "more")
 	left("both open")
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
@@ -408,4 +413,30 @@ func TestAnotherStartLeavesADatabaseOpenByItsPathAlone(t *testing.T) {
 			t.Errorf("%s lost the saved store", path)
 		}
 	}
+}
+
+// A database must not be read while another start is tidying its folder away.
+func TestOpeningADeadSessionsDatabaseWaitsForItsTidying(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), scratchPrefix+"killed")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	holdScratch(dir)()
+	tidied, dead := claimScratch(dir)
+	if !dead {
+		t.Fatal("the folder is still in use")
+	}
+	opened := make(chan func())
+	go func() { opened <- holdOpened(filepath.Join(dir, "playground.db")) }()
+	select {
+	case <-opened:
+		t.Fatal("it did not wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	tidied()
+	release := <-opened
+	if _, dead := claimScratch(dir); dead {
+		t.Fatal("the open database's folder was claimed")
+	}
+	release()
 }
