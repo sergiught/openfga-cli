@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"image"
 	"image/color"
 	"strconv"
 	"strings"
@@ -16,13 +17,18 @@ import (
 // InDialog reports whether screen cell (x, y) is inside the currently-open
 // dialog box. It mirrors the centering used when the dialog layer is drawn.
 func (s *Shell) InDialog(x, y int) bool {
+	return image.Pt(x, y).In(s.dialogBox())
+}
+
+// dialogBox is the screen cells of the open dialog, none without one.
+func (s *Shell) dialogBox() image.Rectangle {
 	if s.dialogTitle == "" && s.dialogBody == "" {
-		return false
+		return image.Rectangle{}
 	}
 	dlg := s.renderDialog()
-	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
-	dx, dy := s.dialogOrigin(dw, dh)
-	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
+	w, h := lipgloss.Width(dlg), lipgloss.Height(dlg)
+	x, y := s.dialogOrigin(w, h)
+	return image.Rect(x, y, x+w, y+h)
 }
 
 // DialogBodyOrigin is the screen cell the open dialog's body starts on, for

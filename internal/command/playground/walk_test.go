@@ -23,6 +23,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
@@ -310,10 +311,11 @@ func look(t *testing.T, m Model, name string) string {
 	t.Helper()
 	view := m.View().Content
 	assert.NotRegexp(t, walkMarker, view, "%s: a marker is left", name)
+	plain := ansi.Strip(view)
 	for i, l := range strings.Split(view, "\n") {
-		assert.LessOrEqualf(t, ansi.StringWidth(l), m.width, "%s: row %d:\n%s", name, i, ansi.Strip(view))
+		assert.LessOrEqualf(t, ansi.StringWidth(l), m.width, "%s: row %d:\n%s", name, i, plain)
 	}
-	return ansi.Strip(view)
+	return plain
 }
 
 // state is what a press can change without showing it at once.
@@ -632,9 +634,7 @@ var walkSizes = [][2]int{{150, 42}, {110, 30}, {80, 24}, {70, 24}, {40, 10}}
 // changes no text, so one size shows it; glyphs off changes widths, so it is
 // also walked at the smallest.
 func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
-	if underRace {
-		t.Skip("the race detector makes it ten times slower and has nothing to find in it: it runs in a step of its own")
-	}
+	racetest.SkipSweep(t)
 	configtest.Isolate(t)
 	// A screen still moving is not the same screen twice. A theme preview asks
 	// motion.Auto again, so the environment says it too.

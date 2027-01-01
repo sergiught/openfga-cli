@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/racetest"
 )
 
 // docModel is a "doc" type with these rules, next to "user".
@@ -348,7 +350,7 @@ func TestExplainALongChainIsFast(t *testing.T) {
 		start := time.Now()
 		e := explain(t, g, "doc", "r1")
 		limit := 200 * time.Millisecond
-		if underRace {
+		if racetest.Enabled {
 			limit *= 10
 		}
 		assert.Less(t, time.Since(start), limit, last)
@@ -423,7 +425,7 @@ func TestExplainTheStressModelIsFast(t *testing.T) {
 		}
 	}
 	limit := 10 * time.Second
-	if underRace {
+	if racetest.Enabled {
 		limit *= 10 // the detector makes everything several times slower
 	}
 	assert.Less(t, time.Since(start), limit)

@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
@@ -133,6 +134,7 @@ func mostFedType(g Graph) string {
 }
 
 func TestLinesKeepToTheRules(t *testing.T) {
+	racetest.SkipSweep(t)
 	for name, g := range routeGraphs(t) {
 		selected := mostFedType(g)
 		for _, width := range []int{60, 100, 138, 180} {
@@ -163,6 +165,7 @@ func TestLinesKeepToTheRules(t *testing.T) {
 }
 
 func TestNoLineIsLeftOut(t *testing.T) {
+	racetest.SkipSweep(t)
 	graphs := routeGraphs(t)
 	graphs["stress"] = ParseModel(stressModel(t))
 	for name, g := range graphs {
@@ -305,6 +308,7 @@ func TestTheSelectedCardsLinesAreBright(t *testing.T) {
 }
 
 func TestDrawingTwiceGivesTheSameBytes(t *testing.T) {
+	racetest.SkipSweep(t)
 	for name, g := range routeGraphs(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

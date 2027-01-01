@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/stretchr/testify/require"
 )
 
 // esc on "Name the file" goes back one step, to the recipe the user accepted,
@@ -110,19 +111,25 @@ func TestMappingHelpPagesByScreenAndIsWideWhenSmall(t *testing.T) {
 	seen := map[string]bool{}
 	// The screen stays visible, dimmed, around the box, so read each row
 	// only between the box's edges.
-	collect := func() {
-		rows := strings.Split(h.view(), "\n")
-		x0, x1 := -1, -1
-		for x := range 60 { // the box is centred, so the middle row crosses it
-			if h.w.sh.InDialog(x, len(rows)/2) {
-				if x0 < 0 {
-					x0 = x
-				}
-				x1 = x + 1
+	// The box stays where it is while it scrolls.
+	h.view()
+	x0, x1 := -1, -1
+	for x := range 60 { // it is centred, so the middle row crosses it
+		if h.w.sh.InDialog(x, 8) {
+			if x0 < 0 {
+				x0 = x
 			}
+			x1 = x + 1
 		}
-		for y, row := range rows {
-			if x0 >= 0 && h.w.sh.InDialog(x0, y) {
+	}
+	require.NotEqual(t, -1, x0)
+	var inBox [16]bool
+	for y := range inBox {
+		inBox[y] = h.w.sh.InDialog(x0, y)
+	}
+	collect := func() {
+		for y, row := range strings.Split(h.view(), "\n") {
+			if inBox[y] {
 				row = ansi.Cut(row, x0, x1)
 			}
 			seen[strings.TrimSpace(strings.Trim(strings.TrimSpace(row), "│┃"))] = true

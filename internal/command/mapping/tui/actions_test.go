@@ -11,6 +11,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/racetest"
 )
 
 // openIn is a loaded workspace of a size, brought to where a test starts.
@@ -86,6 +88,7 @@ func TestAFormHasNoPalette(t *testing.T) {
 
 // An action does the same from its key, its palette row and its button.
 func TestEveryActionIsTheSameByKeyPaletteAndClick(t *testing.T) {
+	racetest.SkipSweep(t)
 	size := [2]int{150, 42}
 	for name, open := range places {
 		t.Run(name, func(t *testing.T) {

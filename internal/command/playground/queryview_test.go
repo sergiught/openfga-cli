@@ -19,6 +19,7 @@ import (
 	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -227,6 +228,7 @@ func TestWideQueryLongObjectStaysInThePane(t *testing.T) {
 }
 
 func TestQueryBodyFitsEverySize(t *testing.T) {
+	racetest.SkipSweep(t)
 	t.Parallel()
 	base := atSize(t, 140, 34)
 	rows := make([]string, 1000)

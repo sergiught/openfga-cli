@@ -6,10 +6,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/racetest"
 )
 
 // Choosing whose lines are drawn moves no card, however the diagram is reached.
 func TestFocusingOnATypeKeepsEveryCardInPlace(t *testing.T) {
+	racetest.SkipSweep(t)
 	graphs := routeGraphs(t)
 	graphs["stress"] = ParseModel(stressModel(t))
 	for name, g := range graphs {

@@ -1,0 +1,43 @@
+name: go
+description: Install Go and restore the compiled code of one kind of job
+
+inputs:
+  cache:
+    description: >-
+      The kind of job. Each compiles differently (for the race detector, for
+      macOS, ...), so each has a cache of its own.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      id: go
+      with:
+        go-version-file: go.mod
+        cache: false
+    # A cache is never updated, only replaced, so the week in the key keeps it
+    # close to the code. Every commit would be closer, but the repository has
+    # 10 GB for all of them.
+    - id: key
+      shell: bash
+      run: |
+        echo "prefix=go-${{ inputs.cache }}-${{ steps.go.outputs.go-version }}-" >> "$GITHUB_OUTPUT"
+        echo "rest=${{ hashFiles('go.sum') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+    # Pull requests only read: a cache they save is of no use to any other.
+    - if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.prefix }}${{ steps.key.outputs.rest }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+    - if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.prefix }}${{ steps.key.outputs.rest }}
+        restore-keys: ${{ steps.key.outputs.prefix }}

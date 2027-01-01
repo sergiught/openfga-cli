@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
@@ -32,6 +33,7 @@ var walkFolder = regexp.MustCompile(`/\d{3}\b`)
 // does what the key does. It is pressed at the first size that has it; every
 // size is checked for markers, rows and width.
 func TestEveryRegionOfTheWizardAnswers(t *testing.T) {
+	racetest.SkipSweep(t)
 	steps := lookSteps()
 	steps = append(steps, lookStep{"asking", func(t *testing.T, w, h int) *wizardModel {
 		m := changedReview(t)

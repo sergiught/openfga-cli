@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
@@ -296,9 +297,7 @@ func withLongLists(states map[string]walkState) map[string]walkState {
 
 // Every key ? lists does something where the person is.
 func TestEveryKeyTheHelpListsWorksThere(t *testing.T) {
-	if underRace {
-		t.Skip("ten times slower under the race detector, which make test and CI run it without")
-	}
+	racetest.SkipSweep(t)
 	configtest.Isolate(t)
 	defer icons.Apply(icons.Current())
 	states := withLongLists(walkStates(t))
@@ -325,9 +324,7 @@ func TestEveryKeyTheHelpListsWorksThere(t *testing.T) {
 
 // Beside the list, where there is room for both, the same holds.
 func TestEveryKeyTheHelpListsWorksBesideThePanel(t *testing.T) {
-	if underRace {
-		t.Skip("ten times slower under the race detector, which make test and CI run it without")
-	}
+	racetest.SkipSweep(t)
 	configtest.Isolate(t)
 	defer icons.Apply(icons.Current())
 	states := walkStates(t)

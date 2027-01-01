@@ -23,9 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
+          cache: checks
       - name: verify formatting
         run: |
           unformatted=$(gofmt -l $(git ls-files '*.go' | grep -v '^vendor/'))
@@ -36,9 +36,6 @@ jobs:
         run: go vet ./...
       - name: build
         run: go build ./...
-      # The tests run on Linux only, but the releases are for macOS too.
-      - name: verify the code compiles for macOS
-        run: GOOS=darwin go vet ./...
       - name: verify modules are tidy
         run: |
           go mod tidy
@@ -56,43 +53,93 @@ jobs:
       # keep fresh here.
       - name: verify third-party licenses are allowed
         run: go run ./tools/licensegen
-      # Skipped under the race detector, which makes it ten times slower.
-      - name: press every region and help key of the playground
-        run: go test -count=1 -run '^TestEvery(Region|KeyTheHelpListsWorks)' ./internal/command/playground
 
-  # The playground's tests take the longest by far, and mostly use one core, so
-  # two jobs share them: what one runs, the other skips.
-  test-playground:
+  # The tests run on Linux only, but the releases are for macOS too.
+  macos-compiles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go
+        with:
+          cache: macos
+      - name: vet for macOS
+        run: GOOS=darwin go vet ./...
+
+  # Every test, without the race detector. The playground's take the longest, and
+  # mostly run one at a time, so here and below more jobs share them: what one
+  # runs, the last one skips.
+  #
+  # TestProfilesLifecycle skips itself here, for want of a keyring. It has one in
+  # race-commands, and is the same test there: it runs the built program, which
+  # never has the detector.
+  tests:
+    name: tests (${{ matrix.name }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        half: [run, skip]
+        include:
+          # It needs little memory, so collecting garbage less often is a fifth
+          # faster. Other tests need gigabytes, and would run out.
+          - name: playground regions
+            cache: tests-playground
+            run: GOGC=400 go test -count=1 -run '^TestEveryRegion' ./internal/command/playground
+          - name: playground
+            cache: tests-playground
+            run: go test -count=1 -skip '^TestEveryRegion' ./internal/command/playground
+          - name: other packages
+            cache: tests
+            run: go list ./... | grep -v '/internal/command/playground$' | xargs go test -count=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          # A key of their own: with the default one, the first job to finish saves
-          # the cache, and none of the fast ones builds for the race detector.
-          cache-dependency-path: |
-            go.sum
-            .github/workflows/ci.yml
+          cache: ${{ matrix.cache }}
       - name: test
-        run: go test -race -timeout 30m -${{ matrix.half }} '^Test[A-L]' ./internal/command/playground
+        shell: bash # with pipefail
+        run: ${{ matrix.run }}
 
-  test-others:
+  # The same tests with the race detector, but for those that racetest.SkipSweep
+  # leaves out.
+  race:
+    name: race (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: playground A
+            cache: race-playground
+            run: go test -race -count=1 -timeout 30m -run '^TestA' ./internal/command/playground
+          - name: playground B-L
+            cache: race-playground
+            run: go test -race -count=1 -timeout 30m -run '^Test[B-L]' ./internal/command/playground
+          - name: playground M-R
+            cache: race-playground
+            run: go test -race -count=1 -timeout 30m -run '^Test[M-R]' ./internal/command/playground
+          - name: playground rest
+            cache: race-playground
+            run: go test -race -count=1 -timeout 30m -skip '^Test[A-R]' ./internal/command/playground
+          - name: outside internal/command
+            cache: race
+            run: go list ./... | grep -v '/internal/command/' | xargs go test -race -count=1 -timeout 30m
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go
+        with:
+          cache: ${{ matrix.cache }}
+      - name: test
+        shell: bash # with pipefail
+        run: ${{ matrix.run }}
+
+  race-commands:
+    name: race (internal/command)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          # A key of their own: with the default one, the first job to finish saves
-          # the cache, and none of the fast ones builds for the race detector.
-          cache-dependency-path: |
-            go.sum
-            .github/workflows/ci.yml
+          cache: race-commands
       # The profiles e2e tests run the real binary, which stores secrets in the
       # OS keyring and refuses to fall back to plaintext. Headless runners have
       # no Secret Service, so provide gnome-keyring under a private D-Bus session.
@@ -116,14 +163,15 @@ jobs:
           dbus-run-session -- bash -c '
             echo "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
             set -o pipefail
-            go list ./... | grep -v "/internal/command/playground\$" | xargs go test -race -timeout 30m
+            go list ./... | grep "/internal/command/" | grep -v "/internal/command/playground\$" |
+              xargs go test -race -count=1 -timeout 30m
           '
 
   # The check that main's branch protection requires. It always runs, because
   # GitHub counts a skipped job as passed.
   test:
     if: always()
-    needs: [checks, test-playground, test-others]
+    needs: [checks, macos-compiles, tests, race, race-commands]
     runs-on: ubuntu-latest
     steps:
       - name: every part passed

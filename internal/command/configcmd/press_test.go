@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
@@ -412,6 +413,7 @@ var markerRe = regexp.MustCompile(`\x1b\[\d{4,}`)
 
 // Every screen keeps its way back and stays inside the window, with no marker.
 func TestWizardButtonsAtEverySize(t *testing.T) {
+	racetest.SkipSweep(t)
 	steps := lookSteps()
 	steps = append(steps, lookStep{"asking", func(t *testing.T, w, h int) *wizardModel {
 		m := changedReview(t)

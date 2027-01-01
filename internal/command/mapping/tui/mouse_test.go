@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -893,6 +894,7 @@ func hintKey(name string) tea.KeyPressMsg {
 
 // A pressed hint leaves the screen as its key would.
 func TestEveryHintOnScreenPressesAKey(t *testing.T) {
+	racetest.SkipSweep(t)
 	t.Parallel()
 	for name, open := range map[string]func(*wsHarness){
 		"rules":        func(*wsHarness) {},

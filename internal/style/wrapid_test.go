@@ -7,11 +7,14 @@ import (
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/racetest"
 )
 
 // The wrap under WrapID has both let a word's closing separator overrun the
 // width and left it alone on the next line, when the word ends at the edge.
 func TestWrapIDNeverExceedsTheWidth(t *testing.T) {
+	racetest.SkipSweep(t)
 	for _, sep := range []string{":", ",", "/", "#"} {
 		for n := 1; n <= 20; n++ {
 			for m := 1; m <= 20; m++ {

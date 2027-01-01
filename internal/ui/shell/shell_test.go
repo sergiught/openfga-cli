@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"image"
 	"image/color"
 	"regexp"
 	"slices"
@@ -513,22 +515,10 @@ func TestDialogProgressGeometryStable(t *testing.T) {
 	s := motionShell(100, 30)
 	s.SetDialog("Pick", "one\ntwo")
 	s.SetDialogProgress(1)
-	var a []bool
-	for y := 0; y < 30; y++ {
-		for x := 0; x < 100; x++ {
-			a = append(a, s.InDialog(x, y))
-		}
-	}
+	settled := s.dialogBox()
+	require.False(t, settled.Empty())
 	s.SetDialogProgress(0.2)
-	i := 0
-	for y := 0; y < 30; y++ {
-		for x := 0; x < 100; x++ {
-			if s.InDialog(x, y) != a[i] {
-				t.Fatalf("InDialog(%d,%d) changed with progress", x, y)
-			}
-			i++
-		}
-	}
+	require.Equal(t, settled, s.dialogBox(), "the box moved with progress")
 }
 
 func TestViewSizeStableMidAnimation(t *testing.T) {
@@ -1203,12 +1193,9 @@ func TestDialogPaintsNoShadowRectangle(t *testing.T) {
 	painted := func(row string) int { return ansi.StringWidth(row) - len(unpaintedCells(row)) }
 	bare := strings.Split(s.View(), "\n")
 	s.SetDialog("Pick", "one\ntwo")
+	box := s.dialogBox()
 	for y, ln := range strings.Split(s.View(), "\n") {
-		inBox := false
-		for x := 0; x < 100 && !inBox; x++ {
-			inBox = s.InDialog(x, y)
-		}
-		if !inBox && painted(ln) != painted(bare[y]) {
+		if inBox := y >= box.Min.Y && y < box.Max.Y; !inBox && painted(ln) != painted(bare[y]) {
 			t.Fatalf("row %d outside the dialog has %d painted cells, %d without it", y, painted(ln), painted(bare[y]))
 		}
 	}
@@ -1786,10 +1773,11 @@ func TestDialogHasSolidSurface(t *testing.T) {
 	s := dialogShell(150, 40)
 	// Stripped view: no underlying text inside the box.
 	lines := strings.Split(stripAnsi(s.View()), "\n")
+	box := s.dialogBox()
 	for y, ln := range lines {
 		r := []rune(ln)
 		for x := 0; x < len(r); x++ {
-			if s.InDialog(x, y) && strings.ContainsRune("XYZ", r[x]) {
+			if image.Pt(x, y).In(box) && strings.ContainsRune("XYZ", r[x]) {
 				t.Fatalf("row %d col %d: underlying text bleeds through the dialog: %q", y, x, ln)
 			}
 		}
