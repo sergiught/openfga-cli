@@ -27,6 +27,21 @@ func holdScratch(dir string) (release func()) {
 	return func() { _ = f.Close() }
 }
 
+// shareScratch holds dir's lock, if it has one, together with whoever else has
+// dir's database open: claimScratch fails until the last of them lets go. The
+// lock of a running session cannot be shared, and needs no help.
+func shareScratch(dir string) (release func()) {
+	f, err := os.OpenFile(filepath.Join(dir, ownerFile), os.O_RDWR|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return func() {}
+	}
+	if unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB) != nil {
+		_ = f.Close()
+		return func() {}
+	}
+	return func() { _ = f.Close() }
+}
+
 // claimScratch takes dir's lock if the session that made it is gone.
 func claimScratch(dir string) (release func(), dead bool) {
 	f, err := os.OpenFile(filepath.Join(dir, ownerFile), os.O_RDWR|unix.O_NOFOLLOW, 0)

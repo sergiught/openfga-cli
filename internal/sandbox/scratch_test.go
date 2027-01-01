@@ -340,8 +340,12 @@ func TestADeadSessionsDatabaseStaysForTheStartThatOpensIt(t *testing.T) {
 	}
 	for _, opening := range []string{db, filepath.Join(link, rel)} {
 		RemoveDead(root, opening)
-		if _, ok := storeIDs(t, startSession(t, Options{SavedPath: opening}))["mine"]; !ok {
+		s := startSession(t, Options{SavedPath: opening})
+		if _, ok := storeIDs(t, s)["mine"]; !ok {
 			t.Fatalf("opening %s does not show the changes", opening)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if got := TakeKept(saved); len(got) != 0 {
@@ -350,5 +354,58 @@ func TestADeadSessionsDatabaseStaysForTheStartThatOpensIt(t *testing.T) {
 	RemoveDead(root, saved)
 	if got := TakeKept(saved); len(got) != 1 {
 		t.Fatalf("a later start kept %q, want one copy", got)
+	}
+}
+
+// Another playground can start while a dead session's database is open by its
+// path. Its tidying must leave that folder alone, or the save is refused.
+func TestAnotherStartLeavesADatabaseOpenByItsPathAlone(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "playground.db")
+	s := startSession(t, Options{SavedPath: saved})
+	createStore(t, s, "mine")
+	root := t.TempDir()
+	db := filepath.Join(killed(t, s, root), "playground.db")
+	// A link to the folder, under a name that does not look like one.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(db), link); err != nil {
+		t.Fatal(err)
+	}
+	first := startSession(t, Options{SavedPath: filepath.Join(link, "playground.db")})
+	second := startSession(t, Options{SavedPath: db})
+	createStore(t, second, "more")
+	left := func(when string) {
+		t.Helper()
+		RemoveDead(root, "")
+		if got := TakeKept(saved); len(got) != 0 {
+			t.Errorf("%s: another start kept %q", when, got)
+		}
+		if fi, err := os.Stat(db + "-wal"); err != nil || fi.Size() == 0 {
+			t.Errorf("%s: another start folded the log: %v", when, err)
+		}
+	}
+
+	left("both open")
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	left("one still open")
+	if err := second.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	// With nobody in it, a later start keeps the dead session's changes.
+	RemoveDead(root, "")
+	got := TakeKept(saved)
+	if len(got) != 1 {
+		t.Fatalf("a later start kept %q, want one copy", got)
+	}
+	for _, path := range []string{got[0], db} {
+		ids := storeIDs(t, startSession(t, Options{SavedPath: path}))
+		if _, ok := ids["mine"]; !ok {
+			t.Errorf("%s lost the dead session's store", path)
+		}
+		if _, ok := ids["more"]; !ok {
+			t.Errorf("%s lost the saved store", path)
+		}
 	}
 }

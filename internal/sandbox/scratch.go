@@ -66,6 +66,18 @@ func removeDead(root, opening string) (stuck []Stuck) {
 	return stuck
 }
 
+// holdOpened marks the scratch folder that holds the database at savedPath, if
+// one does, as in use until release is called: a dead session's database can be
+// opened by its path, and another start must not tidy it away meanwhile.
+func holdOpened(savedPath string) (release func()) {
+	path, err := filepath.Abs(savedPath)
+	dir := filepath.Dir(realFile(path))
+	if err != nil || !strings.HasPrefix(filepath.Base(dir), scratchPrefix) {
+		return func() {}
+	}
+	return shareScratch(dir)
+}
+
 func sameFile(a, b string) bool {
 	fa, errA := os.Stat(a)
 	fb, errB := os.Stat(b)
