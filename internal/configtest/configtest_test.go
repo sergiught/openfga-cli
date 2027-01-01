@@ -27,3 +27,11 @@ func TestIsolateClearsConnectionEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestIsolateClearsNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	Isolate(t)
+	if v := os.Getenv("NO_COLOR"); v != "" {
+		t.Errorf("NO_COLOR = %q after Isolate, want empty", v)
+	}
+}
