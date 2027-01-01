@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
@@ -320,6 +321,7 @@ func walkStates(t *testing.T) map[string]func(t *testing.T, size [2]int) *wsHarn
 }
 
 func TestEveryRegionOfMappingsAnswers(t *testing.T) {
+	racetest.SkipSweep(t)
 	states := walkStates(t)
 	var done sync.Map
 	kinds(t, func(t *testing.T, size [2]int) {

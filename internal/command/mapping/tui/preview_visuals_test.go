@@ -8,6 +8,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
@@ -121,6 +122,7 @@ func TestPreviewKeepsRefusedTuples(t *testing.T) {
 }
 
 func TestPreviewTuplesNeverOverflow(t *testing.T) {
+	racetest.SkipSweep(t)
 	t.Parallel()
 	doc := sampleDoc(map[string]any{"type": "a"})
 	doc.Rules[0].Tuples = []mapping.Tuple{

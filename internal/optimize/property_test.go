@@ -14,6 +14,7 @@ import (
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 )
 
 const defaultSeed = 1
@@ -36,6 +37,7 @@ func countRelations(m *openfgav1.AuthorizationModel) int {
 }
 
 func TestProperty_RewritePreservesCheck(t *testing.T) {
+	racetest.SkipSweep(t)
 	if testing.Short() {
 		t.Skip("property test is slow")
 	}
@@ -295,6 +297,7 @@ func dropUnstable(rw *RewriteResult, before, after map[checkKey]answer, beforeUn
 }
 
 func TestProperty_RewriteSubsetPreservesCheck(t *testing.T) {
+	racetest.SkipSweep(t)
 	if testing.Short() {
 		t.Skip("property test is slow")
 	}

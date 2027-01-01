@@ -1299,12 +1299,16 @@ func (q *bucketQueue) push(n aStarNode) {
 }
 
 func (q *bucketQueue) pop() aStarNode {
-	for len(q.buckets[q.cur]) == 0 {
-		q.cur++
+	// Local variables: under the race detector, going through the fields took
+	// longer than the rest of the search.
+	buckets, cur := q.buckets, q.cur
+	for len(buckets[cur]) == 0 {
+		cur++
 	}
-	b := q.buckets[q.cur]
+	q.cur = cur
+	b := buckets[cur]
 	n := b[len(b)-1]
-	q.buckets[q.cur] = b[:len(b)-1]
+	buckets[cur] = b[:len(b)-1]
 	q.n--
 	return n
 }

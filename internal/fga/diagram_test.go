@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
@@ -259,7 +260,7 @@ func TestRenderDiagramWithWrapsTallCards(t *testing.T) {
 // renderLimit is how long one render may take. It is far more than a render
 // needs, because rendering can take longer on a busy machine.
 func renderLimit() time.Duration {
-	if underRace {
+	if racetest.Enabled {
 		return 50 * time.Second // the detector makes everything several times slower
 	}
 	return 5 * time.Second

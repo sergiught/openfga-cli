@@ -4,24 +4,9 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// buildOfgaBinary compiles the real `ofga` binary into t.TempDir() so these
-// tests exercise the actual classic-CLI output path end to end (cobra's
-// writers, the colorprofile wrapping, the baked banner) rather than calling
-// internal functions directly.
-func buildOfgaBinary(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "ofga")
-	cmd := exec.Command("go", "build", "-o", bin, "github.com/sergiught/openfga-cli/cmd/ofga")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build ofga binary: %v\n%s", err, out)
-	}
-	return bin
-}
 
 // TestClassicCLIByteParity is the branch-review regression test: lipgloss v2
 // always emits full-fidelity truecolor ANSI, so downsampling must happen at
@@ -30,7 +15,7 @@ func buildOfgaBinary(t *testing.T) string {
 // forcing color must still be honored, proving the writers aren't just
 // stripping everything unconditionally.
 func TestClassicCLIByteParity(t *testing.T) {
-	bin := buildOfgaBinary(t)
+	bin := ofgaBin(t)
 	// The ambient NO_COLOR/TERM would change what the "no env overrides" and
 	// forced-color cases measure, so start from a known terminal type.
 	var baseEnv []string

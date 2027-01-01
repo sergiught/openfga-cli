@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
@@ -156,6 +157,7 @@ func TestEveryActionIsInThePaletteAndTheHelp(t *testing.T) {
 }
 
 func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
+	racetest.SkipSweep(t)
 	t.Parallel()
 	var buttons, rows atomic.Int32
 	var visited sync.Map

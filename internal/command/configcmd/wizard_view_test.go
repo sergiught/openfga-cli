@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/racetest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
@@ -185,6 +186,7 @@ func TestWizardKeepsTheLogoWhenNarrow(t *testing.T) {
 }
 
 func TestWizardLogoGivesWay(t *testing.T) {
+	racetest.SkipSweep(t)
 	t.Parallel()
 	mark := markRows()
 	for name, open := range map[string]func(*wizardModel){

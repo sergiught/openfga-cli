@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/racetest"
 )
 
 // fitSteps drives a fresh wizard to each screen the tour can show.
@@ -76,6 +78,7 @@ func fitSteps() map[string]func(m *wizardModel) {
 }
 
 func TestWizardEveryStepFits(t *testing.T) {
+	racetest.SkipSweep(t)
 	sizes := [][2]int{{44, 16}, {46, 16}, {50, 18}, {60, 16}, {70, 20}, {80, 24}, {90, 22}, {90, 30}, {90, 33}, {148, 39}}
 	for name, drive := range fitSteps() {
 		for _, glyphs := range []bool{true, false} {
