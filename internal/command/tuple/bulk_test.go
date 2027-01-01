@@ -698,14 +698,10 @@ func failedTuplesIn(t *testing.T, path string) []tupleInput {
 // The remaining tuples are not attempted — the server will not be up by the
 // next chunk — but are still accounted for as failures.
 func TestBulkWriteUnreachableServerExitsNetwork(t *testing.T) {
-	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	apiURL := dead.URL
-	dead.Close()
-
 	p := bulkFileOf(t, 4, formatJSON)
 	failedPath := filepath.Join(t.TempDir(), "failed.json")
 
-	cmd := New(newHumanTupleCLI(t, apiURL)).writeCmd()
+	cmd := New(newHumanTupleCLI(t, "http://127.0.0.1:1")).writeCmd()
 	cmd.SetArgs([]string{"--file", p, "--max-tuples-per-write", "1", "--failed-file", failedPath})
 	_, errOut := silenced(cmd)
 	err := cmd.Execute()
