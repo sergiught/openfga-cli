@@ -182,6 +182,10 @@ func (e *engine) ListObjects(ctx context.Context, s Scope, r ListObjectsReq) ([]
 	if err != nil {
 		return nil, fmt.Errorf("list objects: %w", rpcMessage(err))
 	}
+	// The server answers a list cut short by ctx with part of it and no error.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("list objects: %w", err)
+	}
 	return resp.GetObjects(), nil
 }
 
@@ -208,6 +212,9 @@ func (e *engine) ListUsers(ctx context.Context, s Scope, r ListUsersReq) ([]stri
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", rpcMessage(err))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
 	}
 
 	users := make([]string, 0, len(resp.GetUsers()))
