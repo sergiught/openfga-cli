@@ -69,14 +69,19 @@ func Start(ctx context.Context, o Options) (_ *Session, err error) {
 		reset:     o.Reset,
 		scratch:   scratch,
 		scratchDB: filepath.Join(scratch, "playground.db"),
+		release:   holdScratch(scratch),
 	}
-	own, opened := holdScratch(scratch), holdOpened(o.SavedPath)
-	s.release = func() { own(); opened() }
 	defer func() {
 		if err != nil {
 			_ = s.Close()
 		}
 	}()
+	opened, err := holdOpened(ctx, o.SavedPath)
+	if err != nil {
+		return nil, err
+	}
+	own := s.release
+	s.release = func() { own(); opened() }
 
 	roots, err := ExtractSamples(filepath.Join(scratch, "samples"))
 	if err != nil {

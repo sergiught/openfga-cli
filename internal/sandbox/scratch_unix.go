@@ -3,9 +3,12 @@
 package sandbox
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -30,17 +33,23 @@ func holdScratch(dir string) (release func()) {
 
 // shareScratch holds dir's lock, if it has one, together with the session that
 // made dir and whoever else has its database open: claimScratch fails until the
-// last of them lets go. It waits for a start that is tidying dir away.
-func shareScratch(dir string) (release func()) {
+// last of them lets go. It waits for a start that is tidying dir away, and fails
+// only when ctx ends first.
+func shareScratch(ctx context.Context, dir string) (release func(), err error) {
 	f, err := os.OpenFile(filepath.Join(dir, ownerFile), os.O_RDWR|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return func() {}
+		return func() {}, nil
 	}
-	if unix.Flock(int(f.Fd()), unix.LOCK_SH) != nil {
-		_ = f.Close()
-		return func() {}
+	release = func() { _ = f.Close() }
+	for errors.Is(unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB), unix.EWOULDBLOCK) {
+		select {
+		case <-ctx.Done():
+			release()
+			return nil, ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
-	return func() { _ = f.Close() }
+	return release, nil
 }
 
 // claimScratch takes dir's lock if the session that made it is gone and nobody

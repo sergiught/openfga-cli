@@ -3,6 +3,8 @@
 package sandbox
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -415,6 +417,32 @@ func TestAnotherStartLeavesADatabaseOpenByItsPathAlone(t *testing.T) {
 	}
 }
 
+// The lock file goes last: without it a start could open what is still there
+// unprotected, and no later start would finish the tidying.
+func TestTidyingThatFailsCanBeFinishedLater(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove anything")
+	}
+	root := t.TempDir()
+	dir := deadScratch(t, root, scratchPrefix+"killed")
+	stuck := filepath.Join(dir, "samples", "github")
+	if err := os.Chmod(stuck, 0o500); err != nil { //nolint:gosec // a folder needs its x bit
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) }) //nolint:gosec // a folder needs its x bit
+	RemoveDead(root, "")
+	if _, err := os.Stat(filepath.Join(dir, ownerFile)); err != nil {
+		t.Fatalf("the lock file went before the rest: %v", err)
+	}
+	if err := os.Chmod(stuck, 0o700); err != nil { //nolint:gosec // a folder needs its x bit
+		t.Fatal(err)
+	}
+	RemoveDead(root, "")
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a later start left the folder: %v", err)
+	}
+}
+
 // A database must not be read while another start is tidying its folder away.
 func TestOpeningADeadSessionsDatabaseWaitsForItsTidying(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), scratchPrefix+"killed")
@@ -426,12 +454,24 @@ func TestOpeningADeadSessionsDatabaseWaitsForItsTidying(t *testing.T) {
 	if !dead {
 		t.Fatal("the folder is still in use")
 	}
+	db := filepath.Join(dir, "playground.db")
 	opened := make(chan func())
-	go func() { opened <- holdOpened(filepath.Join(dir, "playground.db")) }()
+	go func() {
+		release, err := holdOpened(t.Context(), db)
+		if err != nil {
+			t.Error(err)
+		}
+		opened <- release
+	}()
 	select {
 	case <-opened:
 		t.Fatal("it did not wait")
 	case <-time.After(50 * time.Millisecond):
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Start(ctx, Options{SavedPath: db}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled start returned %v", err)
 	}
 	tidied()
 	release := <-opened

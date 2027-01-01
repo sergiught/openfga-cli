@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -59,23 +60,37 @@ func removeDead(root, opening string) (stuck []Stuck) {
 		if left := keepChanges(dir); left != nil {
 			stuck = append(stuck, *left)
 		} else if onlyOurs(dir) {
-			_ = os.RemoveAll(dir)
+			removeScratch(dir)
 		}
 		release()
 	}
 	return stuck
 }
 
+// removeScratch removes dir, its lock file last: a start that opens something
+// still in dir finds the lock, and so does one that comes after a failure here.
+func removeScratch(dir string) {
+	entries, err := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.Name() != ownerFile {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	if err == nil {
+		_ = os.RemoveAll(dir)
+	}
+}
+
 // holdOpened marks the scratch folder that holds the database at savedPath, if
 // one does, as in use until release is called: a dead session's database can be
 // opened by its path, and another start must not tidy it away meanwhile.
-func holdOpened(savedPath string) (release func()) {
+func holdOpened(ctx context.Context, savedPath string) (release func(), err error) {
 	path, err := filepath.Abs(savedPath)
 	dir := filepath.Dir(realFile(path))
 	if err != nil || !strings.HasPrefix(filepath.Base(dir), scratchPrefix) {
-		return func() {}
+		return func() {}, nil
 	}
-	return shareScratch(dir)
+	return shareScratch(ctx, dir)
 }
 
 func sameFile(a, b string) bool {
