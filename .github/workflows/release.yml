@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  GORELEASER_VERSION: 'v2.20.6'
+  GORELEASER_VERSION: 'v2.20.7'
 
 concurrency:
   group: release-${{ github.ref }}
