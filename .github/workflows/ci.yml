@@ -115,6 +115,7 @@ jobs:
           export XDG_DATA_HOME="$(mktemp -d)" XDG_RUNTIME_DIR="$(mktemp -d)"
           dbus-run-session -- bash -c '
             echo "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
+            set -o pipefail
             go list ./... | grep -v "/internal/command/playground\$" | xargs go test -race -timeout 30m
           '
 
