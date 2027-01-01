@@ -34,10 +34,7 @@ Show
 # --- launch the TUI on the fresh store and open the Model tab ---
 Type "ofga" Enter
 Sleep 2s
-Type "1" Sleep 600ms
-Down Sleep 600ms
-Down Sleep 1s
-Enter Sleep 1200ms
+Type "3" Sleep 2s
 
 # Benchmark the model on synthesized data, then step through the check rows.
 Type "B" Sleep 3s
