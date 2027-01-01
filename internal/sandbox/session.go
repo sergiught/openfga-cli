@@ -51,7 +51,7 @@ type Session struct {
 	closed bool
 	// saveFailed makes Close keep the scratch database after a failed Save.
 	saveFailed bool
-	// release gives up the scratch folder's lock.
+	// release gives up the locks on scratch folders.
 	release func()
 }
 
@@ -76,6 +76,12 @@ func Start(ctx context.Context, o Options) (_ *Session, err error) {
 			_ = s.Close()
 		}
 	}()
+	opened, err := holdOpened(ctx, o.SavedPath)
+	if err != nil {
+		return nil, err
+	}
+	own := s.release
+	s.release = func() { own(); opened() }
 
 	roots, err := ExtractSamples(filepath.Join(scratch, "samples"))
 	if err != nil {

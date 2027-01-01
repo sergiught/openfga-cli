@@ -3,10 +3,13 @@
 package sandbox
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // deadScratch is a scratch folder as a killed process leaves it: the lock file
@@ -340,8 +343,12 @@ func TestADeadSessionsDatabaseStaysForTheStartThatOpensIt(t *testing.T) {
 	}
 	for _, opening := range []string{db, filepath.Join(link, rel)} {
 		RemoveDead(root, opening)
-		if _, ok := storeIDs(t, startSession(t, Options{SavedPath: opening}))["mine"]; !ok {
+		s := startSession(t, Options{SavedPath: opening})
+		if _, ok := storeIDs(t, s)["mine"]; !ok {
 			t.Fatalf("opening %s does not show the changes", opening)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if got := TakeKept(saved); len(got) != 0 {
@@ -351,4 +358,125 @@ func TestADeadSessionsDatabaseStaysForTheStartThatOpensIt(t *testing.T) {
 	if got := TakeKept(saved); len(got) != 1 {
 		t.Fatalf("a later start kept %q, want one copy", got)
 	}
+}
+
+// Another playground can start while a dead session's database is open by its
+// path. Its tidying must leave that folder alone, or the save is refused.
+func TestAnotherStartLeavesADatabaseOpenByItsPathAlone(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "playground.db")
+	s := startSession(t, Options{SavedPath: saved})
+	createStore(t, s, "mine")
+	root := t.TempDir()
+	db := filepath.Join(killed(t, s, root), "playground.db")
+	// A link to the folder, under a name that does not look like one.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(db), link); err != nil {
+		t.Fatal(err)
+	}
+	// The first opens it while the session that made it still runs.
+	kill := holdScratch(filepath.Dir(db))
+	first := startSession(t, Options{SavedPath: filepath.Join(link, "playground.db")})
+	kill()
+	left := func(when string) {
+		t.Helper()
+		RemoveDead(root, "")
+		if got := TakeKept(saved); len(got) != 0 {
+			t.Errorf("%s: another start kept %q", when, got)
+		}
+		if fi, err := os.Stat(db + "-wal"); err != nil || fi.Size() == 0 {
+			t.Errorf("%s: another start folded the log: %v", when, err)
+		}
+	}
+
+	left("the first open")
+	second := startSession(t, Options{SavedPath: db})
+	createStore(t, second, "more")
+	left("both open")
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	left("one still open")
+	if err := second.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	// With nobody in it, a later start keeps the dead session's changes.
+	RemoveDead(root, "")
+	got := TakeKept(saved)
+	if len(got) != 1 {
+		t.Fatalf("a later start kept %q, want one copy", got)
+	}
+	for _, path := range []string{got[0], db} {
+		ids := storeIDs(t, startSession(t, Options{SavedPath: path}))
+		if _, ok := ids["mine"]; !ok {
+			t.Errorf("%s lost the dead session's store", path)
+		}
+		if _, ok := ids["more"]; !ok {
+			t.Errorf("%s lost the saved store", path)
+		}
+	}
+}
+
+// The lock file goes last: without it a start could open what is still there
+// unprotected, and no later start would finish the tidying.
+func TestTidyingThatFailsCanBeFinishedLater(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove anything")
+	}
+	root := t.TempDir()
+	dir := deadScratch(t, root, scratchPrefix+"killed")
+	stuck := filepath.Join(dir, "samples", "github")
+	if err := os.Chmod(stuck, 0o500); err != nil { //nolint:gosec // a folder needs its x bit
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) }) //nolint:gosec // a folder needs its x bit
+	RemoveDead(root, "")
+	if _, err := os.Stat(filepath.Join(dir, ownerFile)); err != nil {
+		t.Fatalf("the lock file went before the rest: %v", err)
+	}
+	if err := os.Chmod(stuck, 0o700); err != nil { //nolint:gosec // a folder needs its x bit
+		t.Fatal(err)
+	}
+	RemoveDead(root, "")
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a later start left the folder: %v", err)
+	}
+}
+
+// A database must not be read while another start is tidying its folder away.
+func TestOpeningADeadSessionsDatabaseWaitsForItsTidying(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), scratchPrefix+"killed")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	holdScratch(dir)()
+	tidied, dead := claimScratch(dir)
+	if !dead {
+		t.Fatal("the folder is still in use")
+	}
+	db := filepath.Join(dir, "playground.db")
+	opened := make(chan func())
+	go func() {
+		release, err := holdOpened(t.Context(), db)
+		if err != nil {
+			t.Error(err)
+		}
+		opened <- release
+	}()
+	select {
+	case <-opened:
+		t.Fatal("it did not wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Start(ctx, Options{SavedPath: db}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled start returned %v", err)
+	}
+	tidied()
+	release := <-opened
+	if _, dead := claimScratch(dir); dead {
+		t.Fatal("the open database's folder was claimed")
+	}
+	release()
 }
