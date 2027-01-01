@@ -64,6 +64,11 @@ func buildEmbeddedEngine(ds storage.OpenFGADatastore, srvOpts []server.OpenFGASe
 		server.WithTransport(gateway.NewRPCTransport(logger.NewNoopLogger())),
 		server.WithListObjectsMaxResults(defaultListMaxResults),
 		server.WithListUsersMaxResults(defaultListMaxResults),
+		// 0 is no time limit. By default a list stops after 3 seconds and answers
+		// with what it found so far and no error, so on a busy machine a correct
+		// model would fail its test. The caller's context still ends a list.
+		server.WithListObjectsDeadline(0),
+		server.WithListUsersDeadline(0),
 	}
 	srv, err := server.NewServerWithOpts(append(base, srvOpts...)...)
 	if err != nil {
