@@ -249,10 +249,25 @@ func (f *facts) link(k openfga.TupleKey) pathTruth {
 
 // through is what a userset or a parent is worth over the tuple k that joins it.
 func (f *facts) through(k openfga.TupleKey, held pathTruth) pathTruth {
-	if held == pathNo && f.given != nil && k.Condition != nil && f.m.graph.Lacks(*k.Condition, f.given) {
-		return pathMaybe
+	if f.given != nil && k.Condition != nil && f.m.graph.Lacks(*k.Condition, f.given) {
+		// The server passes over this tuple when another of its kind on the
+		// same relation has no condition.
+		if slices.ContainsFunc(f.rows[k.Object+"#"+k.Relation], func(s openfga.TupleKey) bool {
+			return s.Condition == nil && kindOf(s.User) == kindOf(k.User)
+		}) {
+			return pathNo
+		}
+		if held == pathNo {
+			return pathMaybe
+		}
 	}
 	return min(f.link(k), held)
+}
+
+// kindOf is a subject without its ID: "team#member" for "team:a#member".
+func kindOf(subject string) string {
+	name, relation, _ := strings.Cut(subject, "#")
+	return typeOf(name) + "#" + relation
 }
 
 // branch is one rule that would be enough on its own, and the relation of the
