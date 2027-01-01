@@ -308,10 +308,8 @@ func TestExportDownloadUnreachableHidesTheURL(t *testing.T) {
 
 	f := &exportFake{file: gzipLines()}
 
-	// The first status closes the download server, so the download cannot connect.
-	dl := httptest.NewServer(http.NotFoundHandler())
-	location := dl.URL + "/export.gz" + exportQuery
-	dl.Close()
+	// Nothing listens there, so the download cannot connect.
+	location := "http://127.0.0.1:1/export.gz" + exportQuery
 
 	f.statuses = []string{`{"status":"completed","type":"users_export","id":"job_1","location":"` + location + `"}`}
 	p, _ := newProvider(t, func(w http.ResponseWriter, r *http.Request) {
@@ -330,7 +328,7 @@ func TestExportDownloadUnreachableHidesTheURL(t *testing.T) {
 	contains(t, err.Error(), "downloading Auth0's user export failed: ")
 	notContains(t, err.Error(), "secret123")
 	notContains(t, err.Error(), "export.gz")
-	notContains(t, err.Error(), dl.URL)
+	notContains(t, err.Error(), "http://127.0.0.1:1")
 }
 
 func TestExportCancelledWhileWaitingReturnsPromptly(t *testing.T) {

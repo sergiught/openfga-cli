@@ -92,9 +92,8 @@ func TestACutAnswerSaysSo(t *testing.T) {
 
 func TestBeforeAnyAnswerThePillSaysNotConnected(t *testing.T) {
 	const advice = "Is the server running? 1, then e changes the address. To look around without a server, run ofga playground."
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
-	cl, err := openfga.NewClient(dead.URL, openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))
+	const dead = "http://127.0.0.1:1"
+	cl, err := openfga.NewClient(dead, openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,16 +122,15 @@ func TestBeforeAnyAnswerThePillSaysNotConnected(t *testing.T) {
 }
 
 func TestAFailedCheckAndApplySayItInPlainWords(t *testing.T) {
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
-	cl, err := openfga.NewClient(dead.URL, openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))
+	const dead = "http://127.0.0.1:1"
+	cl, err := openfga.NewClient(dead, openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = cl.Stores.List(t.Context(), nil)
 	m := newBareModel(loadStoreID)
-	m.apiURL = dead.URL
-	want := "Can't reach " + dead.URL
+	m.apiURL = dead
+	want := "Can't reach " + dead
 	if got := m.failureText(err, queryCtx{}); got != "error: "+want {
 		t.Errorf("query: %s", got)
 	}

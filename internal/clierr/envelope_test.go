@@ -71,13 +71,7 @@ func TestClassifySDKResponses(t *testing.T) {
 }
 
 func TestClassifyLocalErrors(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	_, dialErr := net.Dial("tcp", addr)
+	_, dialErr := net.Dial("tcp", "127.0.0.1:1")
 	if dialErr == nil {
 		t.Skip("port unexpectedly open")
 	}

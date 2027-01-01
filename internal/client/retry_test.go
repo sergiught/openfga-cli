@@ -175,27 +175,18 @@ func TestRetryAfterOn429IsTheWait(t *testing.T) {
 }
 
 func TestARefusedDialIsSentAgain(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	_ = l.Close()
-
-	var arrived atomic.Int32
-	srv := httptest.NewUnstartedServer(scriptHandler(&arrived))
-	defer srv.Close()
-	rt := &retryTransport{base: &http.Transport{}, wait: func(context.Context, time.Duration) error {
-		l, err := net.Listen("tcp", addr)
-		if err != nil {
-			return err
+	srv, arrived := scriptServer(t)
+	up := false
+	rt := &retryTransport{base: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if !up {
+			addr = "127.0.0.1:1" // nothing listens there
 		}
-		_ = srv.Listener.Close()
-		srv.Listener = l
-		srv.Start()
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}, wait: func(context.Context, time.Duration) error {
+		up = true
 		return nil
 	}}
-	resp, err := post(t, context.Background(), rt, "http://"+addr+"/stores/s/write")
+	resp, err := post(t, context.Background(), rt, srv.URL+"/stores/s/write")
 	if err != nil {
 		t.Fatal(err)
 	}

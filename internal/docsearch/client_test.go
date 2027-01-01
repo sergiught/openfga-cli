@@ -2,7 +2,6 @@ package docsearch_test
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -99,10 +98,7 @@ func TestPageURL(t *testing.T) {
 }
 
 func TestSearchUnreachable(t *testing.T) {
-	l, _ := net.Listen("tcp", "127.0.0.1:0")
-	addr := l.Addr().String()
-	_ = l.Close()
-	_, err := docsearch.NewForTest("http://"+addr, http.DefaultClient).Search(context.Background(), "x")
+	_, err := docsearch.NewForTest("http://127.0.0.1:1", http.DefaultClient).Search(context.Background(), "x")
 	if err == nil {
 		t.Fatal("want error")
 	}

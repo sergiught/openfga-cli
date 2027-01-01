@@ -89,6 +89,10 @@ func newProvider(t *testing.T, h http.HandlerFunc, opts ...option.RequestOption)
 	p, err := New(context.Background(), Config{Domain: srv.Listener.Addr().String(), Tenant: "acme"}, opts...)
 	noErr(t, err)
 
+	// A test server that closes also closes http.DefaultTransport's idle
+	// connections, which can cut off another test's request.
+	p.limits.base = &http.Transport{}
+
 	// Waits for a rate limit last no time, so tests do not sleep.
 	// The pacer's clock jumps ahead by each wait instead.
 	var skipped atomic.Int64
@@ -1039,11 +1043,7 @@ func TestErrorsCarryNoSecret(t *testing.T) {
 func TestSnapshotNetworkFailure(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.NotFoundHandler())
-	addr := srv.Listener.Addr().String()
-	srv.Close()
-
-	p, err := New(context.Background(), Config{Domain: addr, Tenant: "acme"}, option.WithInsecure(), option.WithMaxAttempts(1))
+	p, err := New(context.Background(), Config{Domain: "127.0.0.1:1", Tenant: "acme"}, option.WithInsecure(), option.WithMaxAttempts(1))
 	noErr(t, err)
 
 	_, err = p.Snapshot(context.Background(), snapshot.Request{Types: []string{"snapshot.organization"}}, nil)
