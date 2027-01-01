@@ -13,7 +13,7 @@ Run the tests declared by an ofga workspace (an ofga.yaml manifest and its *.tes
 
 Workspace: ofga.yaml is discovered by walking up from the current directory (like go.mod) unless a positional path or --file overrides it. Each test runs against its own fresh store.
 
-Explain: a failure prints expected/got values, a resolution tree, and a nearest-miss suggestion. --explain full shows this for every assertion, pass or fail.
+Explain: a failure prints expected/got values, a resolution tree, and a tuple that would allow a denied check. --explain full shows this for every assertion, pass or fail.
 
 Coverage: --coverage reports per-type rewrite-branch coverage against the model, --coverage-detail adds full per-branch detail to the human report, and --coverage-min gates the run on it (exit 3 if unmet). Coverage is grant-based: a rewrite branch (a direct/wildcard type, a computed or tuple-to-userset arm, a 'but not' exclusion, or an ABAC condition outcome) counts covered only when a check assertion showed that specific arm granting — so an arm you never exercise stays uncovered even if its relation is otherwise tested. Non-empty list_objects/list_users results have no per-arm tree, so they credit at relation granularity; empty denial results add no grant coverage. Use check assertions for precise per-arm coverage. --coverage-diff compares against a git ref and fails (exit 3) on newly-added branches no test covers.
 
@@ -130,6 +130,7 @@ ofga model test schema
 ```
       --agent[=true|false]               agent mode: compact JSON, no prompts, no color, no success chatter (also OPENFGA_AGENT_MODE=1)
       --api-url string                   OpenFGA API URL (overrides profile/env)
+      --appearance string                light or dark colors: auto, dark, light (default auto)
       --auth-client-secret-file string   read the process-scoped OAuth client secret from a file
       --auth-private-key-file string     read the process-scoped private-key JWT signing key from a file
       --auth-token-file string           read the process-scoped API token from a file

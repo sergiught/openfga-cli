@@ -99,38 +99,38 @@ func colorsEqual(a, b color.Color) bool {
 
 func TestCellsColorsTypeName(t *testing.T) {
 	src := "type document\n"
-	if c := runeColor(t, src, "document"); !colorsEqual(c, style.Violet) {
-		t.Fatalf("type name should be Violet, got %v", c)
+	if c := runeColor(t, src, "document"); c != nil {
+		t.Fatalf("type name should be default (nil), got %v", c)
 	}
-	if c := runeColor(t, src, "type"); !colorsEqual(c, style.Keyword) {
-		t.Fatalf("type keyword should be Keyword, got %v", c)
+	if c := runeColor(t, src, "type"); !colorsEqual(c, style.Violet) {
+		t.Fatalf("type keyword should be Violet, got %v", c)
 	}
 }
 
 func TestCellsColorsRelationName(t *testing.T) {
 	src := "type d\n  relations\n    define viewer: [user]\n"
-	if c := runeColor(t, src, "viewer"); !colorsEqual(c, style.Amber) {
-		t.Fatalf("relation name should be Amber, got %v", c)
+	if c := runeColor(t, src, "viewer"); c != nil {
+		t.Fatalf("relation name should be default (nil), got %v", c)
 	}
-	if c := runeColor(t, src, "define"); !colorsEqual(c, style.Keyword) {
-		t.Fatalf("define keyword should be Keyword, got %v", c)
+	if c := runeColor(t, src, "define"); !colorsEqual(c, style.Violet) {
+		t.Fatalf("define keyword should be Violet, got %v", c)
 	}
 }
 
 func TestCellsColorsConditionName(t *testing.T) {
 	src := "type d\n  relations\n    define v: [user]\n  condition active(x: uint64) {\n    x > 0\n  }\n"
-	if c := runeColor(t, src, "active"); !colorsEqual(c, style.Amber) {
-		t.Fatalf("condition name should be Amber, got %v", c)
+	if c := runeColor(t, src, "active"); c != nil {
+		t.Fatalf("condition name should be default (nil), got %v", c)
 	}
-	if c := runeColor(t, src, "condition"); !colorsEqual(c, style.Keyword) {
-		t.Fatalf("condition keyword should be Keyword, got %v", c)
+	if c := runeColor(t, src, "condition"); !colorsEqual(c, style.Violet) {
+		t.Fatalf("condition keyword should be Violet, got %v", c)
 	}
 }
 
 func TestCellsColorsTypeReferenceInBrackets(t *testing.T) {
 	src := "type d\n  relations\n    define viewer: [user]\n"
-	if c := runeColor(t, src, "user"); !colorsEqual(c, style.Violet) {
-		t.Fatalf("type reference in brackets should be Violet, got %v", c)
+	if c := runeColor(t, src, "user"); !colorsEqual(c, style.Green) {
+		t.Fatalf("type reference in brackets should be Green, got %v", c)
 	}
 }
 
@@ -167,17 +167,19 @@ func TestCellsCommentDimmedWithUnclosedBracketAbove(t *testing.T) {
 }
 
 func TestCellsUsersetHashIsNotComment(t *testing.T) {
-	// `group#member` — # separator (Muted), not comment.
+	// `group#member` — # separator (as the type reference), not comment.
 	src := "type d\n  relations\n    define v: [group#member]\n"
-	if c := runeColor(t, src, "#"); !colorsEqual(c, style.Muted) {
-		t.Fatalf("userset '#' should be Muted, got %v", c)
+	if c := runeColor(t, src, "#"); !colorsEqual(c, style.Green) {
+		t.Fatalf("userset '#' should be Green, got %v", c)
 	}
 }
 
-func TestCellsClosingBracketIsPunctuation(t *testing.T) {
-	// `]` lexes RPRACKET; still colored punctuation.
+func TestCellsBracketsMatchTheirTypes(t *testing.T) {
+	// `]` lexes RPRACKET.
 	src := "type d\n  relations\n    define v: [user]\n"
-	if c := runeColor(t, src, "]"); !colorsEqual(c, style.Muted) {
-		t.Fatalf("closing bracket should be Muted, got %v", c)
+	for _, bracket := range []string{"[", "]"} {
+		if c := runeColor(t, src, bracket); !colorsEqual(c, style.Green) {
+			t.Fatalf("%s should be Green, got %v", bracket, c)
+		}
 	}
 }

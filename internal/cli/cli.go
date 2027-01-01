@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +36,12 @@ type CLI struct {
 	YAML bool
 	// Quiet suppresses incidental success/info output.
 	Quiet bool
+	// ThemeWarning says that the config names a theme there is none of. Only a
+	// full-screen program shows it.
+	ThemeWarning string
+	// ScreenWarnings were printed before the command ran; a full-screen program
+	// shows them again.
+	ScreenWarnings []string
 	// Agent is the resolved agent-mode decision (set in PersistentPreRunE).
 	Agent agentmode.State
 	// NoInput prevents prompts and the interactive TUI.
@@ -48,6 +52,9 @@ type CLI struct {
 	NoColor bool
 	// ThemeName, when set via --theme, overrides the configured theme.
 	ThemeName string
+	// AppearanceName, when set via --appearance, overrides the configured
+	// appearance (auto, dark or light).
+	AppearanceName string
 	// RequestTimeout bounds each HTTP exchange; zero disables the deadline.
 	RequestTimeout time.Duration
 	// TraceWriter receives the --debug request trace. Nil means os.Stderr; it
@@ -151,26 +158,15 @@ func orUnset(s string) string {
 	return s
 }
 
-// RedactedURL masks a password embedded in an API URL
-// (http://user:pass@host), which url.URL.String — and so plain logging of the
-// resolved value — would otherwise print in full. A value url.Parse rejects
-// (a profile's api_url is stored unvalidated) is hidden whole if it might
-// carry userinfo, since its password cannot be located reliably.
+// RedactedURL hides the secrets in an API or token URL, which plain logging of
+// the resolved value would otherwise print in full. A value url.Parse rejects
+// (a profile's api_url is stored unvalidated) or reads wrongly is hidden whole if
+// it might carry userinfo, since its password cannot be located reliably.
 func RedactedURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		if strings.Contains(raw, "@") {
-			return "<malformed URL hidden>"
-		}
-		return raw
+	if apilog.UnreadableUserinfo(raw) {
+		return apilog.HiddenURL
 	}
-	if u.User == nil {
-		return raw
-	}
-	if _, hasPassword := u.User.Password(); !hasPassword {
-		return raw
-	}
-	return u.Redacted()
+	return apilog.MaskURL(raw)
 }
 
 // Client returns a configured OpenFGA client for the resolved configuration.

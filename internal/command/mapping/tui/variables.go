@@ -17,10 +17,14 @@ type varList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added bool // the form over the list holds a new variable
 }
 
 func newVarList(s *Session, at Focus) *varList {
 	c := &varList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
+	c.list.SetName("vars")
 	c.sync()
 	return c
 }
@@ -35,6 +39,7 @@ func (c *varList) sync() {
 	for i, v := range r.Variables {
 		name, expr := style.SanitizeTerminal(v.Name), style.SanitizeTerminal(v.Expr)
 		items = append(items, uilist.Item{
+			Cells:     []string{name, expr},
 			TitleText: name,
 			DescText:  expr,
 			Filter:    name + " " + expr,
@@ -42,12 +47,16 @@ func (c *varList) sync() {
 			Index:     i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{{Title: "Name"}, {Title: "Expression", Weight: 1, Tint: style.Muted}}, items, 40)
 }
 
 func (c *varList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if r := c.s.rule(c.at.Rule); c.added && r != nil {
+			dropUntouched(c.s, &r.Variables, mapping.Variable{})
+		}
+		c.added, c.s.fresh = false, nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -58,9 +67,7 @@ func (c *varList) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2
-		return cmd
+		return c.list.Update(k)
 	}
 	r := c.s.rule(c.at.Rule)
 	switch k.String() {
@@ -69,6 +76,8 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 			r.Variables = append(r.Variables, mapping.Variable{})
 			c.sync()
 			c.s.post(docChangedMsg{})
+			c.added = true
+			startFresh(c.s, Focus{Rule: c.at.Rule}, "variables", "Type a name, then an expression that reads the event.", varsOf(c.s, c.at.Rule), len(r.Variables)-1)
 			c.open(len(r.Variables) - 1)
 		}
 		return nil
@@ -79,12 +88,17 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && r != nil && it.Index < len(r.Variables) {
-			r.Variables = append(r.Variables[:it.Index], r.Variables[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "variable", at: c.at, index: it.Index,
+				subject: r.Variables[it.Index].Name,
+				drop:    func() func() { return dropAt(&r.Variables, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -97,29 +111,41 @@ func (c *varList) open(i int) {
 	}
 }
 
+func (c *varList) shownList() *uilist.List { return c.list }
+
 func (c *varList) View(width, height int) string {
-	c.list.SetSize(width, height)
-	return listOrEmpty(c.list, c.s.ReadOnly, "No variables yet.", "a", "add one")
+	sizeTable(c.list, width, height)
+	return listOrEmpty(c.list, width, height, c.s.ReadOnly, "No variables yet.",
+		"A variable names an expression so that tuples can reuse it.", "a", "add one")
 }
 
 func (c *varList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"↵ edit", "a add", "d delete", "esc back", "? help"})
 }
 
 func (c *varList) heading() (string, string) {
-	return "Variables", "Name an expression once, then reuse it in tuples."
+	return "Variables", "name an expression once, then reuse it in tuples"
 }
 
 func (c *varList) help() (string, string) {
 	return "Variables", "Name an expression once, then reuse it as variables.<name> in tuples, " +
 		"their whens, the iterator source and later variables. Order matters: a variable sees " +
-		"only the ones declared before it. The rule's own when runs first, so it cannot use them.\n\n" +
+		"only the ones declared before it. The rule's own when runs first, so it can't use them.\n\n" +
 		"  org: input.data.object.organization.id\n" +
 		"  plan: lower(input.data.object.app_metadata?.plan ?? \"free\")"
 }
 
+func (c *varList) count() string { return rowCount(c.list) }
+
 func (c *varList) focus() Focus    { return c.at }
 func (c *varList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *varList) filterView(w int) string { return c.list.FilterView(w) }
+
+func (c *varList) filterApplied() bool { return c.list.FilterApplied() }
 
 // buildVarForm builds the two-field variable form.
 func buildVarForm() *field.Form {
@@ -144,6 +170,7 @@ func newVarForm(s *Session, at Focus, i int) *varForm {
 		return nil
 	}
 	c := &varForm{s: s, at: at, idx: i, form: buildVarForm()}
+	c.form.SetName("f")
 	c.form.Reset() // clears values, so it must come first
 	c.form.SetValues([]string{r.Variables[i].Name, r.Variables[i].Expr})
 	return c
@@ -175,22 +202,21 @@ func (c *varForm) key(k tea.KeyPressMsg) tea.Cmd {
 		c.s.post(doneMsg{})
 		return nil
 	case "ctrl+p":
-		p, why := newPathPicker(c.s, c.at)
-		if p == nil {
-			c.s.post(toastMsg{text: why, err: true})
-			return nil
+		if openPathPicker(c.s, c.at) {
+			c.pathField = c.form.FocusedIndex()
 		}
-		c.pathField = c.form.FocusedIndex()
-		c.s.post(openMsg{c: p})
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *varForm) formChanged() tea.Cmd {
 	c.commit()
 	if c.form.Completed() {
 		c.s.post(doneMsg{})
-		return nil
 	}
-	return cmd
+	return nil
 }
 
 func (c *varForm) commit() {
@@ -210,6 +236,8 @@ func (c *varForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *varForm) shownForm() *field.Form { return c.form }
+
 func (c *varForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -217,11 +245,11 @@ func (c *varForm) View(width, height int) string {
 }
 
 func (c *varForm) Keys() []string {
-	return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 }
 
 func (c *varForm) heading() (string, string) {
-	return "Variable", "A name, and the expression it stands for."
+	return "Variable", "A name, and the expression it stands for"
 }
 
 func (c *varForm) typing() bool { return true }

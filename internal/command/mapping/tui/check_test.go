@@ -7,12 +7,13 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 func openCheck(fs []mapping.Finding, model, modelPath string, missing []string) func(*Session) component {
 	return func(s *Session) component {
 		c := newCheckView(s)
-		c.set(fs, model, modelPath, missing)
+		c.set(fs, model, modelPath, missing, nil, 0)
 		return c
 	}
 }
@@ -26,12 +27,12 @@ func TestCheckRowsJumpToTheRule(t *testing.T) {
 	}
 	h := newHarness(t, d, nil, openCheck(fs, "model.fga", "model.fga", nil))
 	v := plain(h.view(80, 14))
-	for _, want := range []string{"document — no file", "rule 2 › tuple — bad relation", "first › trigger — bad when"} {
+	for _, want := range []string{"document — no file", "rule 2 ▸ tuple — bad relation", "first ▸ trigger — bad when"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
 	}
-	if _, sub := h.top().(headed).heading(); sub != "model.fga · m change" {
+	if _, sub := h.top().(headed).heading(); sub != "against model.fga" {
 		t.Fatalf("subtitle = %q", sub)
 	}
 	h.press("enter") // the document row does nothing
@@ -54,13 +55,13 @@ func TestCheckEmptyWithAndWithoutAModel(t *testing.T) {
 	d := &mapping.Document{}
 	h := newHarness(t, d, nil, openCheck(nil, "model.fga", "", nil))
 	v := plain(h.view(80, 10))
-	for _, want := range []string{"✓ No problems.", "mapper accepts the mapping", "every type and relation it names is in model.fga"} {
+	for _, want := range []string{"✓ NO PROBLEMS", "the mapping can be used", "every type and relation it names is in the model"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("with a model lacks %q:\n%s", want, v)
 		}
 	}
 	h = newHarness(t, d, nil, openCheck(nil, "", "", nil))
-	if v := plain(h.view(80, 10)); !strings.Contains(v, "– No model: only mapper's checks ran (m to choose one).") {
+	if v := plain(h.view(80, 10)); !strings.Contains(v, "– Only the mapping itself was checked.") {
 		t.Fatalf("without a model:\n%s", v)
 	}
 }
@@ -128,12 +129,12 @@ func TestCheckKeepsItsSelectionAcrossSet(t *testing.T) {
 	h.view(80, 14)
 	h.press("down", "down")
 	c := topAs[*checkView](t, h)
-	c.set(fs, "", "", nil)
+	c.set(fs, "", "", nil, nil, 0)
 	h.view(80, 14)
 	if it, _ := c.list.Selected(); it.Index != 2 {
 		t.Fatalf("after set the selection is row %d, want 2", it.Index)
 	}
-	c.set(fs[:2], "", "", nil)
+	c.set(fs[:2], "", "", nil, nil, 0)
 	if it, _ := c.list.Selected(); it.Index != 1 {
 		t.Fatalf("after fewer rows the selection is row %d, want the last, 1", it.Index)
 	}
@@ -151,7 +152,7 @@ func TestCheckRowsNameTheFieldInTheRule(t *testing.T) {
 		t.Fatalf("no finding for the missing user: %+v", h.w.findings)
 	}
 	h.press("2")
-	if v := flat(h.view()); !strings.Contains(v, flat("r › tuples[0].user — is required")) {
+	if v := flat(h.view()); !strings.Contains(v, flat("r ▸ tuples[0].user — is required")) {
 		t.Fatalf("the row lacks its field:\n%s", h.view())
 	}
 }
@@ -164,7 +165,7 @@ func TestCheckRowsFallBackToTheSectionAndShowADocumentField(t *testing.T) {
 	}
 	h := newHarness(t, d, nil, openCheck(fs, "", "", nil))
 	v := plain(h.view(80, 10))
-	for _, want := range []string{"a › trigger — no sample", "version — bad"} {
+	for _, want := range []string{"a ▸ trigger — no sample", "version — bad"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
@@ -177,7 +178,7 @@ func TestANarrowCheckRowKeepsItsMessage(t *testing.T) {
 	msg := "this message is long enough to be cut"
 	s := &Session{Doc: &mapping.Document{Rules: []mapping.Rule{{Name: name}}}}
 	c := newCheckView(s)
-	c.set([]mapping.Finding{{Rule: 0, Field: field, Message: msg}}, "", "", nil)
+	c.set([]mapping.Finding{{Rule: 0, Field: field, Message: msg}}, "", "", nil, nil, 0)
 	rowAt := func(width int) string {
 		for _, l := range strings.Split(plain(c.View(width, 8)), "\n") {
 			if strings.Contains(l, "rrrr") {
@@ -187,7 +188,7 @@ func TestANarrowCheckRowKeepsItsMessage(t *testing.T) {
 		return ""
 	}
 	// 60 columns: the field is cut to nothing, and the message keeps its 20.
-	if row := rowAt(60); !strings.Contains(row, name+" › … — "+msg[:20]) {
+	if row := rowAt(60); !strings.Contains(row, name+" ▸ … — "+msg[:20]) {
 		t.Fatalf("60 columns: %q", row)
 	}
 	// A little wider, the field is cut in the middle and keeps its start.
@@ -214,8 +215,8 @@ func TestAWideCharacterRowKeepsItsMessage(t *testing.T) {
 	}
 	for _, s := range []string{strings.Repeat("界", 10) + "b", "e\u0301" + strings.Repeat("👍🏽", 8)} {
 		for w := 1; w < lipgloss.Width(s); w++ {
-			if got := middleCut(s, w); lipgloss.Width(got) > w {
-				t.Fatalf("middleCut(%q, %d) = %q, %d columns", s, w, got, lipgloss.Width(got))
+			if got := style.CutMiddle(s, w); lipgloss.Width(got) > w {
+				t.Fatalf("CutMiddle(%q, %d) = %q, %d columns", s, w, got, lipgloss.Width(got))
 			}
 		}
 	}

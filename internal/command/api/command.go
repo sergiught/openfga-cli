@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/cmdmeta"
@@ -137,15 +139,31 @@ func validateMethod(method string) error {
 	return nil
 }
 
+var errOtherServer = clierr.WithCode(clierr.CodeUsage,
+	errors.New("API path must be relative to the configured server and begin with a single '/'"))
+
+// schemed tells a full URL by the parser's own rule, so also one that it can't
+// parse: its error for that one quotes a piece of the password.
+var schemed = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+
 func validatePath(path string) error {
-	parsed, err := url.Parse(path)
-	if err != nil {
-		return clierr.WithCode(clierr.CodeUsage, fmt.Errorf("invalid API path: %w", err))
+	// Before parsing: the parser's error quotes the whole of what it was given,
+	// and a full URL may hold a password.
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || schemed.MatchString(path[1:]) {
+		return errOtherServer
 	}
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") ||
-		parsed.IsAbs() || parsed.Host != "" {
-		return clierr.WithCode(clierr.CodeUsage,
-			errors.New("API path must be relative to the configured server and begin with a single '/'"))
+	// The SDK drops the "/" and resolves the rest, so that "/https://h" would be
+	// another server, and get the credentials.
+	ref, err := url.Parse(strings.TrimPrefix(path, "/"))
+	if err != nil {
+		return clierr.WithCode(clierr.CodeUsage, errors.New("invalid API path: "+apilog.ParseReason(err)))
+	}
+	if ref.Scheme != "" {
+		return errOtherServer
+	}
+	// No server accepts one, and an error that quotes the address would end there.
+	if strings.Contains(ref.RawQuery, " ") {
+		return clierr.WithCode(clierr.CodeUsage, errors.New("invalid API path: write a space in the query as %20"))
 	}
 	return nil
 }

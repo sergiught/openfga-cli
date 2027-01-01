@@ -19,14 +19,15 @@ import (
 func (c *Command) helpFunc(cmd *cobra.Command, _ []string) {
 	// Cobra renders --help after parsing flags but before PersistentPreRunE.
 	// Apply color/theme flags here too so --no-color/--theme affect help.
-	// The only error it can return is an unknown --theme value, and a HelpFunc
-	// has nowhere to return it; rendering help in the default theme beats
+	// The only error it can return is an unknown --theme or --appearance value, and
+	// a HelpFunc has nowhere to return it; rendering help in the default theme beats
 	// refusing to print help at all, so the failure is deliberately dropped.
 	_ = c.applyEnvironment()
 
 	var b strings.Builder
 
-	// Intro — the banner for the root, the path + short line for a subcommand.
+	// Intro — the banner for the root, drawn again as Long was made before the
+	// flags chose the colours; the path + short line for a subcommand.
 	if cmd.HasParent() {
 		b.WriteString("\n  " + style.Title.Render(cmd.CommandPath()))
 		if cmd.Short != "" {
@@ -37,7 +38,7 @@ func (c *Command) helpFunc(cmd *cobra.Command, _ []string) {
 			b.WriteString("\n" + indentText(long, 2) + "\n")
 		}
 	} else {
-		b.WriteString("\n" + indentText(cmd.Long, 2) + "\n")
+		b.WriteString("\n" + indentText(banner(c.cli.Version), 2) + "\n")
 	}
 
 	// Usage + examples render as raised shell blocks that share one width.

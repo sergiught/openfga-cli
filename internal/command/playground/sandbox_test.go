@@ -41,7 +41,7 @@ func newTestSandbox(t *testing.T) (Model, *cli.CLI, map[string]*modeltest.Worksp
 		t.Fatalf("load config: %v", err)
 	}
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	wss := map[string]*modeltest.Workspace{"github": sandboxWS("a", "b"), "gdrive": sandboxWS("c")}
 	m := newSandboxModel(context.Background(), a, cl, SandboxOptions{Endpoint: sandboxEndpoint, Workspaces: wss})
 	return m, a, wss
@@ -61,8 +61,9 @@ func TestSandboxModel_ProfileAndSection(t *testing.T) {
 	if _, ok := a.Config.Get("playground"); ok {
 		t.Fatal("playground profile must not be in cli.Config")
 	}
-	if !strings.Contains(m.bootNotice, "playground at "+sandboxEndpoint) || strings.Contains(m.bootNotice, "seeded") {
-		t.Fatalf("bootNotice = %q", m.bootNotice)
+	// The hint is the one notice: no other says the server's address.
+	if m.bootNotice != "" || !m.hintDue {
+		t.Fatalf("bootNotice = %q, hint due %v", m.bootNotice, m.hintDue)
 	}
 }
 
@@ -93,7 +94,7 @@ func TestSeededModel_KeepsWorkspaceOnStoreSelect(t *testing.T) {
 	configtest.Isolate(t)
 	cfg, _ := config.Load()
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	ws := sandboxWS("a")
 	m := newSeededModel(context.Background(), a, SeedOptions{Client: cl, StoreID: "x", Endpoint: sandboxEndpoint, Workspace: ws})
 	m.selectStore(openfga.Store{ID: "s1", Name: "github"})
@@ -169,7 +170,7 @@ func TestSandboxModel_NameCollisionWithRealProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	m := newSandboxModel(context.Background(), a, cl, SandboxOptions{Endpoint: sandboxEndpoint})
 
 	if m.profile == "playground" || m.profile != m.ephemeralProfile {
@@ -226,7 +227,7 @@ func TestSandboxModel_NameCollisionChain(t *testing.T) {
 	cfg.Set("playground", config.Profile{APIURL: "http://127.0.0.1:1"})
 	cfg.Set("playground (sandbox)", config.Profile{APIURL: "http://127.0.0.1:2"})
 	a := cli.New(log.New(io.Discard), cfg, "test")
-	cl, _ := openfga.NewClient(sandboxEndpoint)
+	cl := offlineClient()
 	m := newSandboxModel(context.Background(), a, cl, SandboxOptions{Endpoint: sandboxEndpoint})
 
 	if m.ephemeralProfile != "playground (sandbox 2)" {
@@ -263,8 +264,7 @@ func TestSandboxModel_EditedWorkspaceSurvivesStoreSwitch(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	nm, _ := m.Update(testFileEditedMsg{path: path})
-	m = nm.(Model)
+	m = ran(t, m, testFileEditedMsg{path: path})
 	if len(m.wb.files) != before+1 {
 		t.Fatalf("files after edit = %d, want %d", len(m.wb.files), before+1)
 	}
@@ -307,9 +307,9 @@ func TestSandboxModel_StoreSwitchClearsCoverage(t *testing.T) {
 	m.wb.coverage = &modeltest.Coverage{}
 	m.wb.showCoverage = true
 	m.wb.coverageErr = "x"
-	m.wb.covScroll, m.wb.detailScroll = 3, 2
+	m.wb.covScroll = 3
 	m.selectStore(openfga.Store{ID: "s2", Name: "gdrive"})
-	if m.wb.coverage != nil || m.wb.showCoverage || m.wb.coverageErr != "" || m.wb.covScroll != 0 || m.wb.detailScroll != 0 {
+	if m.wb.coverage != nil || m.wb.showCoverage || m.wb.coverageErr != "" || m.wb.covScroll != 0 {
 		t.Fatalf("coverage state survived the switch: %+v", m.wb)
 	}
 }

@@ -9,19 +9,30 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
+
+var regionMarks = regexp.MustCompile("\x1b\\[[0-9;]*z")
 
 const noGraphDSL = "model\n  schema 1.1\n\ntype user\n\ntype kt\n  relations\n" +
 	"    define parent: [kt]\n    define member: [user] or both from parent\n" +
@@ -51,7 +62,7 @@ func referenceDSL(t *testing.T) string {
 // benchMsgs runs cmd (flattening batches) and returns the optBenchMsgs it
 // produced, ignoring every other message (spinner ticks and the like).
 func benchMsgs(cmd tea.Cmd) []optBenchMsg {
-	if cmd == nil {
+	if cmd == nil || isTimer(cmd) {
 		return nil
 	}
 	switch msg := cmd().(type) {
@@ -92,8 +103,8 @@ func TestOptimizer_ShiftBShowsProfile(t *testing.T) {
 	}
 	out := view(m)
 	for _, want := range []string{
-		"Benchmark · synthesis ·", "Deny reads", "Most expensive deny checks",
-		"safe rewrites available — press o to review", "in-process, indicative only",
+		"Model ▸ Benchmark", "made-up data · ", "Denied checks", "Most expensive denied checks",
+		"safe rewrites available, o reviews them", "in-process, indicative only",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view missing %q:\n%s", want, out)
@@ -120,7 +131,7 @@ func TestOptimizer_LowercaseBStillPagesUp(t *testing.T) {
 
 func TestOptimizer_EscReturnsToGraph(t *testing.T) {
 	m := optModel(t, referenceDSL(t))
-	m, _ = shiftB(t, m, false)
+	m, _ = m.Update(key("B")) // still running
 	if !m.(Model).opt.running {
 		t.Fatal("expected a running benchmark")
 	}
@@ -134,7 +145,7 @@ func TestOptimizer_EscReturnsToGraph(t *testing.T) {
 	if !called || o.running || o.view != optNone {
 		t.Errorf("esc: cancelled=%v running=%v view=%v", called, o.running, o.view)
 	}
-	if strings.Contains(view(m), "Benchmark ·") {
+	if strings.Contains(view(m), "Most expensive denied checks") {
 		t.Error("benchmark view still showing after esc")
 	}
 }
@@ -186,7 +197,7 @@ func TestOptimizer_NoWeightedGraphShowsBuilderMessage(t *testing.T) {
 
 func TestOptimizer_LeavingSectionCancels(t *testing.T) {
 	m := optModel(t, referenceDSL(t))
-	m, _ = shiftB(t, m, false)
+	m, _ = m.Update(key("B")) // still running
 	m, _ = m.Update(key("1"))
 	o := m.(Model).opt
 	if o.running || o.view != optNone || o.cancel != nil {
@@ -252,7 +263,7 @@ func TestOptimizer_ReviewListsRewrites(t *testing.T) {
 	m := review(t, referenceDSL(t))
 	out := view(m)
 	for _, want := range []string{
-		"Safe rewrites · 0 of 4 accepted", "[ ] organization#can_view S1",
+		"Safe rewrites · 0 of 4 accepted", "[ ] organization#can_view:",
 		"Worth a look · ", "why it's safe",
 	} {
 		if !strings.Contains(out, want) {
@@ -401,10 +412,10 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 	mm.opt.profile = &bench.Result{Checks: checks}
 	mm.opt.cursor = 7
 	for h := 8; h < 40; h++ {
-		lines := mm.profileLines(80, h)
+		lines := drawnOpt(mm, 80, h)
 		var rows []string
 		for _, l := range lines {
-			if f := strings.Fields(ansi.Strip(l)); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
+			if f := strings.Fields(strings.TrimPrefix(ansi.Strip(l), icons.Bar())); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
 				rows = append(rows, f[0])
 			}
 		}
@@ -415,10 +426,8 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 			t.Fatalf("window = %v, want r05..r09", rows)
 		}
 		out := ansi.Strip(strings.Join(lines, "\n"))
-		for _, want := range []string{"… 5 above", "… 2 below"} {
-			if !strings.Contains(out, want) {
-				t.Errorf("missing %q:\n%s", want, out)
-			}
+		if !strings.Contains(out, "┃") {
+			t.Errorf("no scrollbar over a cut table:\n%s", out)
 		}
 		return
 	}
@@ -428,12 +437,12 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 func TestOptimizer_FooterWording(t *testing.T) {
 	m := review(t, referenceDSL(t))
 	out := view(m)
-	if !strings.Contains(out, "esc back to graph") || strings.Contains(out, "esc cancel") {
+	if !strings.Contains(out, "esc back to the model") || strings.Contains(out, "esc cancel") {
 		t.Errorf("review footer:\n%s", out)
 	}
 	m, _ = shiftB(t, optModel(t, referenceDSL(t)), true)
 	out = view(m)
-	if !strings.Contains(out, "esc back to graph") || strings.Contains(out, "esc cancel") {
+	if !strings.Contains(out, "esc back to the model") || strings.Contains(out, "esc cancel") {
 		t.Errorf("bench footer:\n%s", out)
 	}
 }
@@ -444,10 +453,13 @@ func TestOptimizer_GatedRowShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := review(t, string(b))
-	out := view(m)
-	// The card is narrow and hard-wraps, so compare without whitespace.
+	// Wide enough that the card text stays on one row: the settled frame has
+	// the sidebar beside it, which would otherwise interleave with wrapped rows.
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 220, Height: 40})
+	out := view(m) + panelText(m.(Model))
+	// The card hard-wraps, so compare without whitespace.
 	flat := strings.Join(strings.Fields(out), "")
-	for _, want := range []string{"doc#viewer S4 (not applied)", "changes whether OpenFGA can build the weighted graph"} {
+	for _, want := range []string{"doc#viewer:", "(not applied)", "changes whether OpenFGA can build the weighted graph"} {
 		if !strings.Contains(flat, strings.Join(strings.Fields(want), "")) {
 			t.Errorf("view missing %q:\n%s", want, out)
 		}
@@ -470,6 +482,7 @@ func TestOptimizer_ReviewBNeedsSelection(t *testing.T) {
 }
 
 func TestOptimizer_ReviewBShowsSummary(t *testing.T) {
+	t.Parallel()
 	m := review(t, referenceDSL(t))
 	m, _ = m.Update(key("a"))
 	m, msgs := shiftB(t, m, true)
@@ -477,7 +490,7 @@ func TestOptimizer_ReviewBShowsSummary(t *testing.T) {
 		t.Fatalf("want one selection msg, got %+v", msgs)
 	}
 	out := view(m)
-	for _, want := range []string{"Benchmark ·", "Deny reads"} {
+	for _, want := range []string{"Benchmark ·", "Denied checks"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary missing %q:\n%s", want, out)
 		}
@@ -495,6 +508,7 @@ func TestOptimizer_EscFromReview(t *testing.T) {
 	m := review(t, referenceDSL(t))
 	m, _ = m.Update(key("a"))
 	m, _ = m.Update(key("esc"))
+	m, _ = m.Update(key("y")) // the accepted rewrites are asked about
 	if m.(Model).opt.view != optNone {
 		t.Fatal("esc stayed in review")
 	}
@@ -505,6 +519,7 @@ func TestOptimizer_EscFromReview(t *testing.T) {
 }
 
 func TestOptimizer_NarrowTerminal(t *testing.T) {
+	t.Parallel()
 	check := func(name string, m tea.Model) {
 		t.Helper()
 		for i, l := range strings.Split(m.(Model).viewString(), "\n") {
@@ -535,6 +550,7 @@ func TestOptimizer_ReviewBDependentOnly(t *testing.T) {
 }
 
 func TestOptimizer_LateSelectionBenchDropped(t *testing.T) {
+	t.Parallel()
 	m := review(t, referenceDSL(t))
 	m, _ = m.Update(key("a"))
 	m, msgs := shiftB(t, m, false)
@@ -589,6 +605,7 @@ func TestOptimizer_WDisabledWhenNoneApplied(t *testing.T) {
 }
 
 func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	out := view(m)
 	for _, want := range []string{"Write optimized model?", "4 rewrites · new model version on demo", "checking answers"} {
@@ -601,13 +618,17 @@ func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
 	}
 	m, _ = m.Update(msgs[0])
 	out = view(m)
-	if !strings.Contains(out, "Answers          all ") || !strings.Contains(out, " unchanged") {
+	if !strings.Contains(out, "Answers     all ") || !strings.Contains(out, " unchanged") {
 		t.Errorf("totals missing:\n%s", out)
 	}
-	if !strings.Contains(out, "+++ model (optimized)") || !strings.Contains(out, "│  - ") || !strings.Contains(out, "│  + ") {
+	if !strings.Contains(out, "│  - ") || !strings.Contains(out, "│  + ") {
 		t.Errorf("diff missing:\n%s", out)
 	}
-	if !strings.Contains(out, "y write · esc cancel") {
+	// The unified diff sits below the rewrite list, so most of it is one page down.
+	if paged, _ := m.Update(key("pgdown")); !strings.Contains(out+view(paged), "+++ model (optimized)") {
+		t.Errorf("unified diff missing after paging:\n%s", view(paged))
+	}
+	if !strings.Contains(out, "  Write  ") || !strings.Contains(out, "Cancel") {
 		t.Errorf("footer missing:\n%s", out)
 	}
 	if _, cmd := m.Update(key("y")); cmd == nil {
@@ -616,11 +637,12 @@ func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
 }
 
 func TestOptimizer_MismatchBlocksWrite(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	msgs[0].result.Mismatches = []bench.Mismatch{{Check: bench.Check{Name: "chk-one", User: "user:a", Relation: "viewer", Object: "doc:1"}}}
 	m, _ = m.Update(msgs[0])
 	out := view(m)
-	for _, want := range []string{"1 answer changed — not writing", "chk-one", "please report this as a bug"} {
+	for _, want := range []string{"1 answer changed, not writing", "chk-one", "please report this as a bug"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -631,10 +653,11 @@ func TestOptimizer_MismatchBlocksWrite(t *testing.T) {
 }
 
 func TestOptimizer_UnstableDoesNotBlock(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	msgs[0].result.Unstable = []bench.Mismatch{{Check: bench.Check{Name: "flaky"}}}
 	m, _ = m.Update(msgs[0])
-	if out := view(m); !strings.Contains(out, "1 unstable") {
+	if out := view(m); !strings.Contains(out, "Some answers differ from run to run.") {
 		t.Errorf("unstable note missing:\n%s", out)
 	}
 	if _, cmd := m.Update(key("y")); cmd == nil {
@@ -643,11 +666,12 @@ func TestOptimizer_UnstableDoesNotBlock(t *testing.T) {
 }
 
 func TestOptimizer_NoGraphWarnsAndAllowsWrite(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	m, _ = m.Update(optBenchMsg{origin: msgs[0].origin, kind: optKindWrite, noGraph: "tupleset type lacks the relation"})
 	out := strings.Join(strings.Fields(view(m)), " ")
 	// The dialog box borders break the wrapped lines; compare word by word.
-	for _, w := range strings.Fields("couldn't benchmark this model (tupleset type lacks the relation) — rewrites are proven safe by the rules but not double-checked against answers") {
+	for _, w := range strings.Fields("These changes are safe by the rules. Answers were not compared.") {
 		if !strings.Contains(out, w) {
 			t.Fatalf("warning word %q missing:\n%s", w, view(m))
 		}
@@ -742,6 +766,7 @@ func TestOptimizer_WriteSuccess(t *testing.T) {
 }
 
 func TestOptimizer_WriteErrorKeepsDialog(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	mm := m.(Model)
@@ -761,16 +786,18 @@ func TestOptimizer_WriteErrorKeepsDialog(t *testing.T) {
 }
 
 func TestOptimizer_WriteWhileApplying(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	mm := m.(Model)
 	mm.modelApplying = true
-	m, cmd := mm.Update(key("y"))
-	if cmd != nil || m.(Model).status != "model apply already in progress" {
-		t.Errorf("cmd=%v status=%q", cmd != nil, m.(Model).status)
+	m, _ = mm.Update(key("y"))
+	if m.(Model).status != "The model is still being applied. Wait for it to finish." || m.(Model).modelApplyGen != mm.modelApplyGen {
+		t.Errorf("applyGen=%d status=%q", m.(Model).modelApplyGen, m.(Model).status)
 	}
 }
 
 func TestOptimizer_DialogEscCancelsBench(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	if !m.(Model).opt.running {
 		t.Fatal("bench not running")
@@ -787,6 +814,7 @@ func TestOptimizer_DialogEscCancelsBench(t *testing.T) {
 }
 
 func TestOptimizer_DialogScrolls(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("down"))
 	if m.(Model).opt.dialogScroll != 1 {
@@ -799,6 +827,7 @@ func TestOptimizer_DialogScrolls(t *testing.T) {
 }
 
 func TestOptimizer_ReopenDropsOldWriteBench(t *testing.T) {
+	t.Parallel()
 	m, first := writeDialog(t, referenceDSL(t), false)
 	m, _ = m.Update(key("esc"))
 	m, second := pressW(t, m, false)
@@ -815,7 +844,7 @@ func TestOptimizer_ReopenDropsOldWriteBench(t *testing.T) {
 		t.Error("y wrote on a stale result")
 	}
 	m, _ = m.Update(second[0])
-	if out := view(m); !strings.Contains(out, "Answers          all ") {
+	if out := view(m); !strings.Contains(out, "Answers     all ") {
 		t.Errorf("totals missing:\n%s", out)
 	}
 	if got := m.(Model).pendingLoads; got != before-2 {
@@ -839,6 +868,7 @@ func TestOptimizer_WriteSuccessKeepsEditor(t *testing.T) {
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	m = closeDialogDuringWrite(m)
+	m, _ = m.Update(key("esc")) // the review covers the graph and swallows e
 	m, _ = m.Update(key("e"))
 	if !m.(Model).editorOpen {
 		t.Fatal("editor did not open")
@@ -856,6 +886,7 @@ func TestOptimizer_WriteSuccessKeepsEditor(t *testing.T) {
 }
 
 func TestOptimizer_WriteErrorAfterCloseToasts(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	m = closeDialogDuringWrite(m)
@@ -874,7 +905,7 @@ func TestOptimizer_AdviceOnly(t *testing.T) {
 	m := review(t, adviceOnlyDSL)
 	out := view(m)
 	flat := strings.Join(strings.Fields(out), " ")
-	for _, want := range []string{"No safe rewrites — nothing to change", "Worth a look · 1"} {
+	for _, want := range []string{"No safe rewrites, nothing to change", "Worth a look · 1"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -883,9 +914,11 @@ func TestOptimizer_AdviceOnly(t *testing.T) {
 		t.Errorf("unexpected Nothing to optimize:\n%s", out)
 	}
 	m, _ = m.Update(key("down"))
+	// At the width the product really renders the inset card title is cut
+	// ("doc#allowed · exclu…"), so assert the part that always survives.
 	out = view(m)
 	flat = strings.Join(strings.Fields(out), " ")
-	for _, want := range []string{"doc#allowed · C2 · exclusion", "cost per user type (inf = grows"} {
+	for _, want := range []string{"doc#allowed", "cost per user type"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -893,6 +926,7 @@ func TestOptimizer_AdviceOnly(t *testing.T) {
 }
 
 func TestOptimizer_DialogFooterOnShortTerminal(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	var ms []bench.Mismatch
@@ -902,18 +936,19 @@ func TestOptimizer_DialogFooterOnShortTerminal(t *testing.T) {
 	msgs[0].result.Mismatches = ms
 	m, _ = m.Update(msgs[0])
 	lines := strings.Split(ansi.Strip(m.(Model).writeDialogBody()), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, "esc cancel") {
+	if last := lines[len(lines)-1]; !strings.Contains(last, "pgup/pgdn scroll") {
 		t.Errorf("footer clipped:\n%s", strings.Join(lines, "\n"))
 	}
 }
 
 func TestOptimizer_WheelScrollsDialog(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	mm := m.(Model)
 	mm.opt.dialogDiff = make([]string, 500)
 	got, _ := mm.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	if s := got.(Model).opt.dialogScroll; s != 1 {
-		t.Errorf("dialogScroll = %d, want 1", s)
+	if s := got.(Model).opt.dialogScroll; s != wheelRows {
+		t.Errorf("dialogScroll = %d, want %d", s, wheelRows)
 	}
 	_ = msgs
 }
@@ -943,6 +978,7 @@ func TestOptimizer_PagingKeysStayInOptimizer(t *testing.T) {
 }
 
 func TestOptimizer_DialogShowsWritingProgress(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	out := view(m)
@@ -955,6 +991,7 @@ func TestOptimizer_DialogShowsWritingProgress(t *testing.T) {
 // rewrite's Before and After survive whole, exactly, once the wrapped
 // continuation lines of the list entry are rejoined.
 func TestOptimizer_DialogDiffReadableAt80And120(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{80, 120} {
 		m, _ := writeDialog(t, referenceDSL(t), false)
 		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
@@ -974,6 +1011,7 @@ func TestOptimizer_DialogDiffReadableAt80And120(t *testing.T) {
 				break
 			}
 		}
+		mm.opt.carry = nil // the assertion lines above the list have their own test
 		// the whole wrapped body, unstyled, in order
 		for _, l := range mm.wrappedDialogBody() {
 			lines = append(lines, ansi.Strip(l))
@@ -1026,6 +1064,7 @@ func condTuplesetDSL(t *testing.T) string {
 }
 
 func TestOptimizer_UnexercisedWarningInCardAndDialog(t *testing.T) {
+	t.Parallel()
 	m := review(t, condTuplesetDSL(t))
 	m, _ = m.Update(key("a"))
 	m, msgs := shiftB(t, m, true)
@@ -1046,6 +1085,7 @@ func TestOptimizer_UnexercisedWarningInCardAndDialog(t *testing.T) {
 // TestOptimizer_DialogPagesToLastHunk pages a diff longer than one screen at
 // 80x24 and checks the last wrapped diff line is the final visible body line.
 func TestOptimizer_DialogPagesToLastHunk(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	mm := m.(Model)
@@ -1070,6 +1110,7 @@ func TestOptimizer_DialogPagesToLastHunk(t *testing.T) {
 }
 
 func TestOptimizer_EscIgnoredWhileWriting(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	if !m.(Model).modelApplying {
@@ -1085,6 +1126,7 @@ func TestOptimizer_EscIgnoredWhileWriting(t *testing.T) {
 }
 
 func TestOptimizer_WriteDialogWarnsWhenNotLatest(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), false)
 	mm := m.(Model)
 	mm.modelIsLatest = true
@@ -1105,7 +1147,9 @@ func TestOptimizer_WriteDialogWarnsWhenNotLatest(t *testing.T) {
 	}
 }
 
-func TestOptimizer_BenchCursorRowKeepsBar(t *testing.T) {
+// The optimizer marks its cursor row with the shared accent bar, not a
+// reverse-video (painted) row, in the benchmark table and the review list.
+func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 	var checks []bench.CheckResult
 	for i := 0; i < 3; i++ {
 		var c bench.CheckResult
@@ -1116,19 +1160,318 @@ func TestOptimizer_BenchCursorRowKeepsBar(t *testing.T) {
 	mm := newTestModel().(Model)
 	mm.opt.profile = &bench.Result{Checks: checks}
 	mm.opt.cursor = 1
-	for _, l := range mm.profileLines(100, 30) {
-		if !strings.Contains(ansi.Strip(l), "r01") {
+	bars := 0
+	for _, l := range drawnOpt(mm, 100, 30) {
+		if strings.Contains(l, "\x1b[7m") {
+			t.Errorf("reverse-video row: %q", l)
+		}
+		if strings.Contains(ansi.Strip(l), icons.Bar()) {
+			bars++
+			if !strings.Contains(ansi.Strip(l), icons.Bar()+" r01") {
+				t.Errorf("the bar is on the wrong row: %q", ansi.Strip(l))
+			}
+			if !strings.Contains(l, "▆") {
+				t.Errorf("cursor row lost its reads bar: %q", l)
+			}
+		}
+	}
+	if bars != 1 {
+		t.Fatalf("want exactly one bar row, got %d", bars)
+	}
+	row := func(selected, dim bool) string {
+		var d optDoc
+		d.addFinding(0, "", optimize.Finding{Type: "doc", Relation: "v", Reason: "x."}, "S3", selected, dim, 40)
+		return d.body[0]
+	}
+	if got := row(true, false); strings.Contains(got, "\x1b[7m") || !strings.Contains(ansi.Strip(got), icons.Bar()) {
+		t.Errorf("review row selected = %q", got)
+	}
+	if got := ansi.Strip(row(false, true)); strings.Contains(got, icons.Bar()) {
+		t.Errorf("review row unselected = %q", got)
+	}
+}
+
+// The detail card's text is wrapped once, to the card's inner width: a line is
+// only short when the next word would not fit, never because it was wrapped
+// first at a wider width and then again by the card.
+func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
+	m := review(t, adviceOnlyDSL)
+	m, _ = m.Update(key("down"))
+	out := ansi.Strip(view(m))
+	var body []string
+	col := -1
+	for _, l := range strings.Split(out, "\n") {
+		if col < 0 {
+			// The card starts where its title does, on the heading row.
+			if i := strings.Index(l, "doc#allowed"); i >= 0 {
+				col = ansi.StringWidth(l[:i])
+			}
 			continue
 		}
-		pre, _, ok := strings.Cut(l, "█")
-		if !ok {
-			t.Fatalf("cursor row lost its bar: %q", l)
+		if ansi.StringWidth(l) <= col {
+			continue
 		}
-		rev := strings.LastIndex(pre, "\x1b[7m")
-		if rev < 0 || !strings.Contains(pre[rev:], "\x1b[m") && !strings.Contains(pre[rev:], "\x1b[0m") {
-			t.Errorf("bar is inside the reverse span: %q", l)
-		}
-		return
+		body = append(body, strings.TrimSpace(ansi.Cut(l, col, ansi.StringWidth(l))))
 	}
-	t.Fatal("cursor row not found")
+	inner := 0
+	for _, l := range body {
+		inner = max(inner, ansi.StringWidth(l))
+	}
+	checked := 0
+	for i := 0; i+1 < len(body); i++ {
+		a, b := body[i], body[i+1]
+		if a == "" || b == "" || a == "why it costs" { // a heading ends where it ends
+			continue
+		}
+		first, _, _ := strings.Cut(b, " ")
+		if strings.HasSuffix(first, ":") {
+			continue // a "key: value" row starts a new line on purpose
+		}
+		if ansi.StringWidth(a)+1+ansi.StringWidth(first) <= inner {
+			t.Errorf("line %q was cut short though %q fits (inner %d):\n%s", a, first, inner, out)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatalf("no wrapped card text found:\n%s", out)
+	}
+}
+
+// Glyphs off folds the write dialog's benchmark totals (chrome, with the
+// arrow between before and after) but not the store name beside them, which
+// is data.
+func TestOptimizer_WriteDialogFoldsTotalsNotData(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	m, msgs := writeDialog(t, referenceDSL(t), false)
+	mm := m.(Model)
+	mm.storeName = "a→b"
+	m = mm
+	var cr bench.CheckResult
+	cr.After = &bench.Metrics{}
+	msgs[0].result = &bench.Result{Checks: []bench.CheckResult{cr}, Totals: bench.Totals{DenyReadsBefore: 2, DenyReadsAfter: 1}}
+	m, _ = m.Update(msgs[0])
+	out := view(m)
+	if !strings.Contains(out, "Reads ") || !strings.Contains(out, " right ") {
+		t.Errorf("totals not folded to ASCII:\n%s", out)
+	}
+	if !strings.Contains(out, "new model version on a→b") {
+		t.Errorf("store name was rewritten:\n%s", out)
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Reads ") && strings.Contains(l, "→") {
+			t.Errorf("totals keep the arrow glyph: %q", l)
+		}
+	}
+}
+
+// The bench and review views cover the graph, so the keys that scroll or pan
+// it must not move what is hidden.
+func TestBenchAndReviewSwallowHiddenGraphKeys(t *testing.T) {
+	t.Parallel()
+	keys := []string{"b", "f", "space", "shift+left", "shift+right", "shift+up", "shift+down"}
+	open := map[string]func() tea.Model{
+		"bench":  func() tea.Model { m, _ := shiftB(t, optModel(t, referenceDSL(t)), true); return m },
+		"review": func() tea.Model { return review(t, referenceDSL(t)) },
+	}
+	for name, mk := range open {
+		for _, k := range keys {
+			if name == "review" && k == "space" {
+				continue // space keeps its accept meaning in review
+			}
+			mm := mk().(Model)
+			mm.graphVP.SetContent(strings.Repeat(strings.Repeat("x", 400)+"\n", 200))
+			mm.graphVP.SetXOffset(10)
+			mm.graphVP.SetYOffset(10)
+			mm.graphTarget = 10
+			nm, _ := mm.Update(key(k))
+			got := nm.(Model)
+			if got.graphVP.XOffset() != 10 || got.graphVP.YOffset() != 10 || got.graphTarget != 10 {
+				t.Errorf("%s view: %q moved the hidden graph: x=%d y=%d target=%v", name, k, got.graphVP.XOffset(), got.graphVP.YOffset(), got.graphTarget)
+			}
+		}
+	}
+}
+
+func TestReviewFooterListsMove(t *testing.T) {
+	m := review(t, referenceDSL(t)).(Model)
+	if keys := strings.Join(m.statusKeys(), " · "); !strings.Contains(keys, "↑↓ move") {
+		t.Errorf("review footer = %q", keys)
+	}
+}
+
+func TestWriteDialogHintListsPaging(t *testing.T) {
+	t.Parallel()
+	m, _ := writeDialog(t, referenceDSL(t), true)
+	if out := view(m); !strings.Contains(out, "↑↓ pgup/pgdn scroll") || !strings.Contains(out, "Cancel") {
+		t.Errorf("write dialog hint:\n%s", out)
+	}
+}
+
+// The selected row is filled across its pane, like a row of any other list.
+func TestOptimizer_SelectedRowIsTinted(t *testing.T) {
+	reviewed := review(t, referenceDSL(t))
+	m := optModel(t, referenceDSL(t))
+	profiled, _ := shiftB(t, m, true)
+	for name, m := range map[string]Model{"review": reviewed.(Model), "benchmark": profiled.(Model)} {
+		fill, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.SelectionTint(true)).Render("x"), "x")
+		rows := 0
+		m.focus = shell.FocusPanel
+		for _, l := range strings.Split(m.optimizerBody(120, 30), "\n") {
+			if strings.Contains(l, icons.Bar()) {
+				l = regionMarks.ReplaceAllString(l, "") // gone before the terminal sees them
+				rows++
+				if !strings.HasPrefix(l, fill) {
+					t.Errorf("%s: the selected row has no fill: %q", name, l)
+				}
+			}
+		}
+		if rows != 1 {
+			t.Errorf("%s: %d rows marked as selected, want 1", name, rows)
+		}
+	}
+}
+
+func TestModelTitleNamesTheOpenView(t *testing.T) {
+	m, _ := optModel(t, referenceDSL(t)).Update(key("B")) // still running
+	if got := m.(Model).mainTitle(); got != "Model ▸ Benchmark" {
+		t.Errorf("benchmark title = %q", got)
+	}
+	if got := review(t, referenceDSL(t)).(Model).mainTitle(); got != "Model ▸ Optimize" {
+		t.Errorf("review title = %q", got)
+	}
+}
+
+func TestBenchmarkBarsUseTheBrandGradient(t *testing.T) {
+	var checks []bench.CheckResult
+	for i, reads := range []int64{10, 5, 0} {
+		var c bench.CheckResult
+		c.Name = fmt.Sprintf("deny r%02d", i)
+		c.Before.Reads = reads
+		c.Before.Dispatches = 1 // a row that reads nothing is still listed
+		checks = append(checks, c)
+	}
+	mm := newTestModel().(Model)
+	mm.opt.profile = &bench.Result{Checks: checks}
+	row := func(lines []string, name string) string {
+		for _, l := range lines {
+			if strings.Contains(ansi.Strip(l), name) {
+				return l
+			}
+		}
+		t.Fatalf("no row %s", name)
+		return ""
+	}
+	for _, w := range []int{40, 60, 100, 160} {
+		mm.opt.cursor = 2 // the measured rows carry no tint
+		lines := drawnOpt(mm, w, 30)
+		top := row(lines, "r00")
+		barW := strings.Count(top, "▆")
+		if barW == 0 || lipgloss.Width(top) != w || !strings.Contains(top, viz.Bar(1, barW)) {
+			t.Errorf("w=%d: the top row should end in a full gradient bar: %q", w, top)
+		}
+		if half := strings.Count(row(lines, "r01"), "▆"); half < barW/2 || half > (barW+1)/2 {
+			t.Errorf("w=%d: half the reads drew %d of %d cells", w, half, barW)
+		}
+		if zero := row(lines, "r02"); strings.Contains(zero, "▆") {
+			t.Errorf("w=%d: zero reads drew a bar: %q", w, zero)
+		}
+		for _, l := range lines {
+			if strings.Contains(l, "█") {
+				t.Errorf("w=%d: solid block left: %q", w, l)
+			}
+		}
+		for _, name := range []string{"r00", "r01", "r02"} {
+			if got := lipgloss.Width(row(lines, name)); got > w {
+				t.Errorf("w=%d: row %s is %d wide", w, name, got)
+			}
+		}
+
+		// The selected row's tint keeps each cell's own colour.
+		mm.opt.cursor = 0
+		sel := row(drawnOpt(mm, w, 30), "r00")
+		for _, at := range []float64{0, 1} {
+			if cell := viz.Fg(viz.GradAt(at), "▆"); !strings.Contains(sel, cell) {
+				t.Errorf("w=%d: selected row lost the gradient at %v: %q", w, at, sel)
+			}
+		}
+	}
+}
+
+func TestPaneHeadingsShareOneStyle(t *testing.T) {
+	mm := newTestModel().(Model)
+	drawn := func(where, body string, headings ...string) {
+		t.Helper()
+		for _, h := range headings {
+			if !strings.Contains(body, paneHeading(h)) {
+				t.Errorf("%s: %q is not drawn as a pane heading:\n%q", where, h, body)
+			}
+		}
+	}
+
+	ov := &storeOverview{byType: []typeCount{{"document", 1}}}
+	drawn("overview", strings.Join(overviewBarRows(ov, 1, 60), "\n"), "Tuples by object type")
+	drawn("changes", strings.Join(mm.overviewChangeRows(ov, 60), "\n"), "Recent changes")
+	// Beside a tuple the heading is faint: it is context for the drawing.
+	tuple := strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60), "\n")
+	if !strings.Contains(tuple, viz.Fg(style.Faintc, objectHeading+" ")) {
+		t.Errorf("tuple: the heading is not faint:\n%q", tuple)
+	}
+	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), coverageHeading)
+
+	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}
+	drawn("benchmark", strings.Join(drawnOpt(mm, 100, 30), "\n"),
+		"made-up data · 2 tuples · 0 checks", "Most expensive denied checks")
+	mm.opt.profile.Source = ""
+	drawn("benchmark without a source", drawnOpt(mm, 100, 30)[0], "2 tuples · 0 checks")
+
+	mm.opt.view = optReview
+	mm.opt.report = &optimize.Report{}
+	mm.opt.rows = []optimize.Finding{{ID: "S1", Proof: "proof"}}
+	mm.opt.keys = optimize.Keys(mm.opt.rows)
+	mm.opt.gated = []optimize.GatedFinding{{}}
+	mm.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": 1}}}
+	drawn("review", strings.Join(drawnOpt(mm, 160, 30), "\n")+reviewPanel(mm, 60, 30).Body,
+		"Safe rewrites · 0 of 1 accepted", "Derived, not applied · 1", "Worth a look · 1", "why it's safe")
+	mm.opt.cursor = 2
+	drawn("advice card", reviewPanel(mm, 60, 30).Body, "cost per user type (∞ = grows with your data)")
+	mm.opt.selBench = &bench.Result{Source: "synthesis"}
+	drawn("selection benchmark", reviewPanel(mm, 60, 30).Body, "Benchmark · made-up data · 0 tuples · 0 checks")
+}
+
+// A heading or note too long for its row keeps its look on the next one.
+func TestWrappedOptimizerTextKeepsItsStyle(t *testing.T) {
+	check := func(where, st string, rows []string) {
+		t.Helper()
+		if len(rows) < 2 {
+			t.Fatalf("%s: did not wrap: %q", where, rows)
+		}
+		for i, r := range rows {
+			if ansi.Strip(r) != "" && !strings.Contains(r, st) {
+				t.Errorf("%s: row %d lost its style: %q", where, i, r)
+			}
+		}
+	}
+	sgr := func(s string) string { open, _, _ := strings.Cut(s, "x"); return open }
+
+	mm := newTestModel().(Model)
+	mm.opt.view = optReview
+	mm.opt.report = &optimize.Report{}
+	mm.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": -1}}}
+	rows := strings.Split(reviewPanel(mm, 36, 30).Body, "\n")
+	at := func(s string) int {
+		return slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(ansi.Strip(r), s) })
+	}
+	check("advice heading", sgr(paneHeading("x")), rows[at("cost per"):at("user: ")])
+	check("note", sgr(style.Faint.Render("x")), wrapLines(style.Faint.Render("nothing to change automatically"), 12))
+}
+
+// drawnOpt is the rows of the optimizer's pane as they are drawn, less the press
+// regions and the padding.
+func drawnOpt(m Model, w, h int) []string {
+	rows := strings.Split(hit.Strip(m.optimizerBody(w, h)), "\n")
+	for i := range rows {
+		rows[i] = strings.TrimRight(rows[i], " ")
+	}
+	return rows
 }

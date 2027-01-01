@@ -2,12 +2,15 @@ package tui
 
 import (
 	"fmt"
+	"reflect"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // tuplesAt is the slice a tuple editor at at is bound to: a rule's own tuples,
@@ -26,15 +29,26 @@ func tuplesAt(s *Session, at Focus) *[]mapping.Tuple {
 	return &r.Tuples
 }
 
+// paintArrow is "relation → object" in the two parts' colours.
+func paintArrow(relation, object string) string {
+	return paintPart(style.TupleRelation, relation) + " " + viz.Fg(style.Faintc, icons.Arrow()) + " " +
+		paintPart(style.TupleObject, object)
+}
+
 // tupleList lists a rule's tuples, or its iterator's.
 type tupleList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added bool // the form over the list holds a new tuple
 }
 
 func newTupleList(s *Session, at Focus) *tupleList {
 	c := &tupleList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
+	c.list.SetName("tuples")
+	c.list.SetRowLines(3) // who, what on, and what the rule does with it
 	c.sync()
 	return c
 }
@@ -59,21 +73,36 @@ func (c *tupleList) sync() {
 			action = inherited
 		}
 		// Templates come from the file or the user's event payloads.
-		title := style.SanitizeTerminal(fmt.Sprintf("%s %s %s", t.User, t.Relation, t.Object))
+		clean := style.SanitizeTerminal
+		title, titleColor := clean(t.User), style.TupleUser
+		if title == "" {
+			title, titleColor = "(no user)", nil
+		}
 		items = append(items, uilist.Item{
-			TitleText: title,
-			DescText:  style.SanitizeTerminal(action),
-			Filter:    title,
-			ID:        fmt.Sprintf("tuple-%d", i),
-			Index:     i,
+			Cells:      []string{title, clean(t.Relation), clean(t.Object), clean(action)},
+			TitleText:  title,
+			TitleColor: titleColor,
+			DescText:   paintArrow(t.Relation, t.Object) + "\n" + clean(action),
+			Filter:     clean(fmt.Sprintf("%s %s %s", t.User, t.Relation, t.Object)),
+			ID:         fmt.Sprintf("tuple-%d", i),
+			Index:      i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{
+		{Title: "User", Weight: 1},
+		{Title: "Relation", Weight: 1, Tint: style.Muted, Lit: style.TupleRelation},
+		{Title: "Object", Weight: 1, Tint: style.TupleObject, Bold: true},
+		{Title: "Action", Drop: 1, Tint: style.Faintc},
+	}, items, 40)
 }
 
 func (c *tupleList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if ts := tuplesAt(c.s, c.at); c.added && ts != nil {
+			dropUntouched(c.s, ts, mapping.Tuple{})
+		}
+		c.added, c.s.fresh = false, nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -82,11 +111,18 @@ func (c *tupleList) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, c.list.Update(msg)
 }
 
+// dropUntouched takes back the last of items when it is still as it was added:
+// the user opened a new one and left without typing.
+func dropUntouched[T any](s *Session, items *[]T, blank T) {
+	if n := len(*items); n > 0 && reflect.DeepEqual((*items)[n-1], blank) {
+		*items = (*items)[:n-1]
+		s.post(docChangedMsg{})
+	}
+}
+
 func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2: enter and d act on the rows the user sees
-		return cmd
+		return c.list.Update(k)
 	}
 	ts := tuplesAt(c.s, c.at)
 	switch k.String() {
@@ -95,6 +131,13 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 			*ts = append(*ts, mapping.Tuple{})
 			c.sync()
 			c.s.post(docChangedMsg{})
+			c.added = true
+			startFresh(c.s, c.at, "tuples", "Type a user, a relation and an object.", func() []mapping.Tuple {
+				if ts := tuplesAt(c.s, c.at); ts != nil {
+					return *ts
+				}
+				return nil
+			}, len(*ts)-1)
 			c.open(len(*ts) - 1)
 		}
 		return nil
@@ -105,12 +148,17 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && ts != nil && it.Index < len(*ts) {
-			*ts = append((*ts)[:it.Index], (*ts)[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			t := (*ts)[it.Index]
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "tuple", tuple: &t, at: c.at, index: it.Index,
+				drop: func() func() { return dropAt(ts, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -123,33 +171,44 @@ func (c *tupleList) open(i int) {
 	}
 }
 
+func (c *tupleList) shownList() *uilist.List { return c.list }
+
 func (c *tupleList) View(width, height int) string {
 	if ts := tuplesAt(c.s, c.at); ts == nil || len(*ts) == 0 {
-		return emptyState("No tuples yet.", "a", "add one")
+		return emptyState(width, height, "No tuples yet.", "A tuple says who has which relation to what.", "a", "add one")
 	}
-	c.list.SetSize(width, height)
+	sizeTable(c.list, width, height)
 	return c.list.View()
 }
 
 func (c *tupleList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"↵ edit", "a add", "d delete", "esc back", "? help"})
 }
 
 // heading tells the rule's own tuples from the iterator's: the two lists are
 // otherwise drawn identically.
 func (c *tupleList) heading() (string, string) {
 	if !c.at.InIter {
-		return "Tuples", "The relationships this rule writes or deletes."
+		return "Tuples", "The relationships this rule writes or deletes"
 	}
-	sub := "Written once for each item in the list."
+	sub := "Written once for each item in the list"
 	if r := c.s.rule(c.at.Rule); r != nil && r.Iterator != nil && r.Iterator.Source != "" {
-		sub = "Written once for each item in " + style.SanitizeTerminal(r.Iterator.Source) + "."
+		sub = "Written once for each item in " + style.SanitizeTerminal(r.Iterator.Source)
 	}
 	return "Iterator tuples", sub
 }
 
+func (c *tupleList) count() string { return rowCount(c.list) }
+
 func (c *tupleList) focus() Focus    { return c.at }
 func (c *tupleList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *tupleList) filterView(w int) string { return c.list.FilterView(w) }
+
+func (c *tupleList) filterApplied() bool { return c.list.FilterApplied() }
 
 func (c *tupleList) help() (string, string) {
 	return "Tuples", "A tuple is one relationship: a user, a relation and an object. " +

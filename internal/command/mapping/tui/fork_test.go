@@ -114,7 +114,7 @@ func TestForkCancelChangesNothing(t *testing.T) {
 			if _, ok := h.top().(*eventPick); !ok {
 				t.Fatalf("top is %T, want back on the pick", h.top())
 			}
-			h.press("esc")
+			h.press("esc", "esc") // its filter, then the pick
 			return h
 		},
 	} {

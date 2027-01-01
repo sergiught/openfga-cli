@@ -172,7 +172,7 @@ func TestJUnitFailureMessageUsesExplain(t *testing.T) {
 						Got:      false,
 						Passed:   false,
 						Explain: &Explain{
-							NearestMiss: "a tuple (user:anne, owner, document:1) would grant it",
+							NearestMiss: "This tuple would allow it: user:anne owner document:1",
 						},
 					},
 				},
@@ -194,7 +194,7 @@ func TestJUnitFailureMessageUsesExplain(t *testing.T) {
 	if failure == nil {
 		t.Fatal("want a <failure> element on the failing assertion")
 	}
-	want := "a tuple (user:anne, owner, document:1) would grant it"
+	want := "This tuple would allow it: user:anne owner document:1"
 	if !strings.Contains(failure.Message, want) {
 		t.Fatalf("want failure message to contain %q, got %q", want, failure.Message)
 	}
@@ -408,8 +408,8 @@ func TestWriteGitHubReportStripsHiddenControls(t *testing.T) {
 			t.Fatalf("report carries %q:\n%q", bad, out)
 		}
 	}
-	if !strings.Contains(out, "title=model test%3A eviltset31m::line one%0Aline two\n") {
-		t.Fatalf("want the visible text kept, lines included:\n%q", out)
+	if !strings.Contains(out, "title=model test%3A evil<U+202E>tset31m::line one<U+2067>%0Aline two\n") {
+		t.Fatalf("want the hidden ones shown and the lines kept:\n%q", out)
 	}
 }
 

@@ -138,11 +138,11 @@ func nearestMissCandidates(g fga.Graph, r CheckReq) []nearestMissCandidate {
 				continue
 			}
 			if u := directProbeUser(targetRel.Edges, userType, r.User); u != "" {
-				linkObject := parentType + ":nearest-miss"
+				linkObject := parentType + ":example"
 				link := &openfgav1.TupleKey{User: linkObject, Relation: via, Object: r.Object}
 				grant := &openfgav1.TupleKey{User: u, Relation: target, Object: linkObject}
 				describe := fmt.Sprintf(
-					"tuples (%s, %s, %s) and (%s, %s, %s) would grant it",
+					"These tuples would allow it: %s %s %s and %s %s %s",
 					linkObject, via, r.Object, u, target, linkObject,
 				)
 				add(nearestMissCandidate{tuples: []*openfgav1.TupleKey{link, grant}, describe: describe}, via+"|"+target)
@@ -158,7 +158,7 @@ func nearestMissCandidates(g fga.Graph, r CheckReq) []nearestMissCandidate {
 func directCandidate(user, relation, object string) nearestMissCandidate {
 	return nearestMissCandidate{
 		tuples:   []*openfgav1.TupleKey{{User: user, Relation: relation, Object: object}},
-		describe: fmt.Sprintf("a tuple (%s, %s, %s) would grant it", user, relation, object),
+		describe: fmt.Sprintf("This tuple would allow it: %s %s %s", user, relation, object),
 	}
 }
 
@@ -221,6 +221,13 @@ func findRelationNode(t *fga.TypeNode, name string) *fga.Relation {
 // just the granting path when it unexpectedly came back true. For
 // list_objects/list_users it renders ar.Explain.SetDiff.
 func RenderExplain(w io.Writer, ar AssertionResult) {
+	RenderExplainMarked(w, ar, func(result, _ bool) string { return resultMarker(result) }, func(label string) string { return label })
+}
+
+// RenderExplainMarked is RenderExplain with the tag of each node of a check's
+// tree said by mark, and its label drawn by paint. takesAway says the node is
+// what a "but not" takes away.
+func RenderExplainMarked(w io.Writer, ar AssertionResult, mark func(result, takesAway bool) string, paint func(label string) string) {
 	_, _ = fmt.Fprintf(w, "expected: %s    got: %s\n", style.Success.Render(formatExpectedGot(ar.Expected)), style.Failure.Render(formatExpectedGot(ar.Got)))
 
 	if ar.Explain == nil {
@@ -234,13 +241,13 @@ func RenderExplain(w io.Writer, ar AssertionResult) {
 		}
 		if ar.Explain.Verdict {
 			// Unexpected true: show only the path that granted it.
-			renderExplainTree(w, flooredRoot(grantingPathNode(ar.Explain.Tree), ar.Explain.Verdict), "", "")
+			renderExplainTree(w, flooredRoot(grantingPathNode(ar.Explain.Tree), ar.Explain.Verdict), "", "", false, mark, paint)
 			return
 		}
 		// Unexpected false: show every dead-ended branch, then the suggestion.
-		renderExplainTree(w, flooredRoot(ar.Explain.Tree, ar.Explain.Verdict), "", "")
+		renderExplainTree(w, flooredRoot(ar.Explain.Tree, ar.Explain.Verdict), "", "", false, mark, paint)
 		if ar.Explain.NearestMiss != "" {
-			_, _ = fmt.Fprintf(w, "nearest miss: %s\n", ar.Explain.NearestMiss)
+			_, _ = fmt.Fprintf(w, "%s\n", style.SanitizeTerminal(ar.Explain.NearestMiss))
 		}
 	case kindListObjects, kindListUsers:
 		if ar.Explain.SetDiff != nil {
@@ -254,16 +261,21 @@ func RenderExplain(w io.Writer, ar AssertionResult) {
 // comma-separated "[a, b, c]", anything else (a check's bool) via fmt.Sprint.
 func formatExpectedGot(v any) string {
 	if s, ok := v.([]string); ok {
-		return "[" + strings.Join(s, ", ") + "]"
+		return "[" + joinSafe(s) + "]"
 	}
 	return fmt.Sprint(v)
+}
+
+// joinSafe lists values that came from files, made harmless for a terminal.
+func joinSafe(values []string) string {
+	return style.SanitizeTerminal(strings.Join(values, ", "))
 }
 
 // renderExplainTree writes n and its children as an indented ASCII tree,
 // prefix being the accumulated indentation and connector the "├─ "/"└─ "/""
 // glyph that leads into n.
-func renderExplainTree(w io.Writer, n *ExplainNode, prefix, connector string) {
-	_, _ = fmt.Fprintf(w, "%s%s%s [%s]", style.Faint.Render(prefix), style.Faint.Render(connector), n.Label, resultMarker(n.Result))
+func renderExplainTree(w io.Writer, n *ExplainNode, prefix, connector string, takesAway bool, mark func(result, takesAway bool) string, paint func(label string) string) {
+	_, _ = fmt.Fprintf(w, "%s%s%s [%s]", style.Faint.Render(prefix), style.Faint.Render(connector), paint(style.SanitizeTerminal(n.Label)), mark(n.Result, takesAway))
 	if n.Reason != "" {
 		_, _ = fmt.Fprintf(w, "%s", style.Faint.Render(fmt.Sprintf(" — %s", n.Reason)))
 	}
@@ -280,7 +292,7 @@ func renderExplainTree(w io.Writer, n *ExplainNode, prefix, connector string) {
 		if i == len(n.Children)-1 {
 			conn = "└─ "
 		}
-		renderExplainTree(w, c, childPrefix, conn)
+		renderExplainTree(w, c, childPrefix, conn, i > 0 && n.Reason == reasonExclusion, mark, paint)
 	}
 }
 
@@ -340,9 +352,9 @@ func resultMarker(result bool) string {
 // -missing lines.
 func renderSetDiff(w io.Writer, sd *SetDiff) {
 	if len(sd.Unexpected) > 0 {
-		_, _ = fmt.Fprintf(w, "+unexpected: %s\n", strings.Join(sd.Unexpected, ", "))
+		_, _ = fmt.Fprintf(w, "+unexpected: %s\n", joinSafe(sd.Unexpected))
 	}
 	if len(sd.Missing) > 0 {
-		_, _ = fmt.Fprintf(w, "-missing: %s\n", strings.Join(sd.Missing, ", "))
+		_, _ = fmt.Fprintf(w, "-missing: %s\n", joinSafe(sd.Missing))
 	}
 }

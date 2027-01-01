@@ -139,9 +139,13 @@ ofga model test --watch                # re-run on every file change (Ctrl-C to 
 ofga model test --model model.fga --tests 'tests/**/*.test.yaml' --fixtures 'fixtures/**/*.yaml'
 ```
 
-A failure prints the expected/got values, a resolution tree, and a
-"nearest miss" suggestion. `--explain full` prints that resolution tree for
-**every** assertion, passing or failing, not just failures.
+A failure prints the expected/got values, a resolution tree, and, where one
+would help, the tuple that would allow it (`This tuple would allow it: …`; in
+the JSON report the field is `nearest_miss`). `--explain full` prints that
+resolution tree for **every** assertion, passing or failing, not just failures. When access comes
+through a group, the tree goes on through the group's members down to the user
+who was asked about. It stops at the group when a condition on the way leaves
+open which path granted the access.
 
 ### Coverage and CI
 
@@ -217,8 +221,10 @@ ofga model test --playground
 `--playground` runs the suite as usual and then, on a TTY, boots the embedded
 server over HTTP and opens the interactive playground against a failing test's
 seeded world (falling back to the first test when everything passes) so you can
-explore and drill into every result. The seeded data is shown under a clearly
-labeled ephemeral profile (`✦ model-test (seeded)`). Your real profiles stay
+explore and drill into every result. Its Tests tab keeps running your files
+with the model they name. The seeded data is shown under a clearly
+labeled temporary profile (`✦ model-test (seeded)`), gone when you quit.
+Your real profiles stay
 listed and switchable, and nothing about the seeded run is ever written to your
 config. With `--no-tui` (or no TTY) it prints a note and skips the TUI.
 

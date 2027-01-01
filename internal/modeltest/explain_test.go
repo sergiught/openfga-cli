@@ -202,7 +202,7 @@ func TestRenderExplainUnexpectedFalseShowsBranchesAndMiss(t *testing.T) {
 					{Label: "viewer from parent", Result: false, Reason: "document:1 has no parent tuple"},
 				},
 			},
-			NearestMiss: "a tuple (user:anne, owner, document:1) would grant it",
+			NearestMiss: "This tuple would allow it: user:anne owner document:1",
 		},
 	}
 
@@ -227,8 +227,8 @@ func TestRenderExplainUnexpectedFalseShowsBranchesAndMiss(t *testing.T) {
 			t.Fatalf("expected output to contain dead-end reason %q; got %q", want, out)
 		}
 	}
-	if !strings.Contains(out, "nearest miss: a tuple (user:anne, owner, document:1) would grant it") {
-		t.Fatalf("expected a nearest-miss line; got %q", out)
+	if !strings.Contains(out, "This tuple would allow it: user:anne owner document:1") {
+		t.Fatalf("expected the tuple that would allow it; got %q", out)
 	}
 }
 

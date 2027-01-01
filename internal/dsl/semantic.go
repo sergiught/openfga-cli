@@ -94,6 +94,7 @@ func UndefinedTypeDiagnostics(dsl string) []Diagnostic {
 			diags = append(diags, Diagnostic{
 				Line: line,
 				Col:  col,
+				Word: len([]rune(ref.name)),
 				Msg:  fmt.Sprintf("undefined type %q", ref.name),
 			})
 		}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	"charm.land/log/v2"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -16,6 +17,9 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -91,7 +95,7 @@ func TestWorkbenchFilesEmptyWorkspace(t *testing.T) {
 
 // TestWorkbenchFilesNotRunYet covers a loaded workspace with no results yet
 // (never run this session): the file list should still render, with a
-// "press r to run" hint rather than a bogus 0/0 status.
+// "t runs the tests" hint rather than a bogus 0/0 status.
 func TestWorkbenchFilesNotRunYet(t *testing.T) {
 	configtest.Isolate(t)
 
@@ -109,7 +113,7 @@ func TestWorkbenchFilesNotRunYet(t *testing.T) {
 	if !strings.Contains(body, "documents") {
 		t.Fatalf("body should still list the file; got:\n%s", body)
 	}
-	if !strings.Contains(body, "press r to run") {
+	if !strings.Contains(body, "t runs the tests") {
 		t.Fatalf("body should hint that the workspace hasn't been run yet; got:\n%s", body)
 	}
 }
@@ -273,7 +277,7 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 		Explain: &modeltest.Explain{
 			Verdict:     false,
 			Tree:        &modeltest.ExplainNode{Label: "document:roadmap#viewer", Result: false},
-			NearestMiss: "add user:eve owner document:roadmap",
+			NearestMiss: "This tuple would allow it: user:eve owner document:roadmap",
 		},
 	}}
 
@@ -283,8 +287,8 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 	tm, _ = tm.Update(key("down"))
 	tm, _ = tm.Update(key("down"))
 	m := tm.(Model)
-	body := stripANSIView(m.sectionBody())
-	if strings.Contains(body, "nearest miss") {
+	body := stripANSIView(m.viewString())
+	if strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("explanation should be hidden by default; got:\n%s", body)
 	}
 
@@ -293,15 +297,15 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 	if !m.wb.verbose {
 		t.Fatalf("v should turn wbVerbose on")
 	}
-	body = stripANSIView(m.sectionBody())
-	if !strings.Contains(body, "nearest miss") {
-		t.Fatalf("body should render the failed assertion's nearest-miss explanation; got:\n%s", body)
+	body = stripANSIView(m.viewString())
+	if !strings.Contains(body, "This tuple would allow") {
+		t.Fatalf("body should render the tuple that would allow the failed assertion; got:\n%s", body)
 	}
 	if !strings.Contains(body, "document:roadmap#viewer") {
 		t.Fatalf("body should render the failed assertion's resolution tree; got:\n%s", body)
 	}
 	treeIdx := strings.Index(body, "stranger-denied") // the selected test's row in the tree
-	explainIdx := strings.Index(body, "nearest miss")
+	explainIdx := strings.Index(body, "This tuple would allow")
 	if treeIdx < 0 || explainIdx < 0 || treeIdx >= explainIdx {
 		t.Fatalf("explanation should render BELOW the tree (tree at %d, explanation at %d); got:\n%s", treeIdx, explainIdx, body)
 	}
@@ -311,8 +315,8 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 	if m.wb.verbose {
 		t.Fatalf("v should turn wbVerbose back off")
 	}
-	body = stripANSIView(m.sectionBody())
-	if strings.Contains(body, "nearest miss") {
+	body = stripANSIView(m.viewString())
+	if strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("explanation should be hidden after toggling v again; got:\n%s", body)
 	}
 }
@@ -353,7 +357,7 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 		Explain: &modeltest.Explain{
 			Verdict:     false,
 			Tree:        &modeltest.ExplainNode{Label: "document:roadmap#viewer", Result: false},
-			NearestMiss: "add user:eve owner document:roadmap",
+			NearestMiss: "This tuple would allow it: user:eve owner document:roadmap",
 		},
 	}}
 
@@ -372,8 +376,8 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 	if !m.wb.verbose {
 		t.Fatal("enter on a test node should turn wbVerbose on")
 	}
-	body := stripANSIView(m.sectionBody())
-	if !strings.Contains(body, "nearest miss") {
+	body := stripANSIView(m.viewString())
+	if !strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("body should render the explanation after enter; got:\n%s", body)
 	}
 
@@ -382,8 +386,8 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 	if m.wb.verbose {
 		t.Fatal("enter again on a test node should turn wbVerbose back off")
 	}
-	body = stripANSIView(m.sectionBody())
-	if strings.Contains(body, "nearest miss") {
+	body = stripANSIView(m.viewString())
+	if strings.Contains(body, "This tuple would allow") {
 		t.Fatalf("explanation should be hidden after toggling enter again; got:\n%s", body)
 	}
 
@@ -439,7 +443,7 @@ func TestWorkbenchTreeTestNodeTargetsOwningFile(t *testing.T) {
 	}
 
 	// R: runs a filter scoped to the owning file's stem.
-	rm, cmd := tm.Update(key("R"))
+	rm, cmd := tm.Update(key("T"))
 	if !rm.(Model).wb.running || cmd == nil {
 		t.Fatal("R on a test node should kick off a scoped run of the owning file")
 	}
@@ -452,7 +456,7 @@ func TestWorkbenchTreeTestNodeTargetsOwningFile(t *testing.T) {
 	}
 }
 
-// TestWorkbenchRunPopulatesResults drives the "r" key: it should kick off a
+// TestWorkbenchRunPopulatesResults drives the "t" key: it should kick off a
 // hermetic run against a fresh embedded engine (never the seeded/live
 // server) and, once the resulting command's message is fed back in, populate
 // m.wb.results from it. The docs workspace has 1 file with 2 tests, both
@@ -472,13 +476,13 @@ func TestWorkbenchRunPopulatesResults(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	m := tm.(Model)
 	if !m.wb.running {
-		t.Fatal("pressing r should set testsRunning before the run completes")
+		t.Fatal("pressing t should set testsRunning before the run completes")
 	}
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 
 	msg := cmd()
@@ -505,7 +509,7 @@ func TestWorkbenchRunPopulatesResults(t *testing.T) {
 	}
 }
 
-// TestWorkbenchRunFileFiltersToSelectedFile drives "R": it should run only
+// TestWorkbenchRunFileFiltersToSelectedFile drives "T": it should run only
 // the currently selected file, via a filter derived from its stem.
 func TestWorkbenchRunFileFiltersToSelectedFile(t *testing.T) {
 	configtest.Isolate(t)
@@ -523,7 +527,7 @@ func TestWorkbenchRunFileFiltersToSelectedFile(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("R"))
+	tm, cmd := tm.Update(key("T"))
 	m := tm.(Model)
 	if !m.wb.running {
 		t.Fatal("pressing R should set testsRunning before the run completes")
@@ -545,7 +549,39 @@ func TestWorkbenchRunFileFiltersToSelectedFile(t *testing.T) {
 	}
 }
 
-// TestWorkbenchCoverageToggle drives "r" (populating m.wb.coverage via
+// Running a file runs its tests with a "/" in their names too.
+func TestRunFileTakesNamesWithASlash(t *testing.T) {
+	configtest.Isolate(t)
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"ofga.yaml": "version: 1\nmodel: ./model.fga\ntests:\n  - \"*.test.yaml\"\n",
+		"model.fga": "model\n  schema 1.1\ntype user\ntype document\n  relations\n    define viewer: [user]\n",
+		"a.test.yaml": "tests:\n" +
+			"  - name: read/write\n    check:\n      - user: user:anne\n        object: document:1\n        assertions:\n          viewer: true\n" +
+			"  - name: plain\n    check:\n      - user: user:anne\n        object: document:1\n        assertions:\n          viewer: false\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws, err := modeltest.LoadWorkspace(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := newTestModel().(Model)
+	mod.wb.workspace, mod.wb.files = ws, ws.TestFiles
+	mod.section, mod.focus = secTestResults, shell.FocusPanel
+	_, cmd := mod.Update(key("T"))
+	msg := cmd().(testsRanMsg)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	if got := msg.results.Tests; len(got) != 2 {
+		t.Fatalf("ran %d tests, want both: %+v", len(got), got)
+	}
+}
+
+// TestWorkbenchCoverageToggle drives "t" (populating m.wb.coverage via
 // testsRanMsg) then "c": the section body should show the coverage report
 // (a type name plus a percent), and pressing "c" again should hide it.
 func TestWorkbenchCoverageToggle(t *testing.T) {
@@ -563,9 +599,9 @@ func TestWorkbenchCoverageToggle(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 	msg := cmd()
 	ranMsg, ok := msg.(testsRanMsg)
@@ -587,6 +623,9 @@ func TestWorkbenchCoverageToggle(t *testing.T) {
 		t.Fatal("pressing c should toggle wbShowCoverage on")
 	}
 	body := stripANSIView(m.sectionBody())
+	if !strings.Contains(body, coverageHeading) {
+		t.Fatalf("coverage should be shown under its heading; got:\n%s", body)
+	}
 	if !strings.Contains(body, "document") {
 		t.Fatalf("coverage body should mention the 'document' type; got:\n%s", body)
 	}
@@ -600,7 +639,7 @@ func TestWorkbenchCoverageToggle(t *testing.T) {
 		t.Fatal("pressing c again should toggle wbShowCoverage off")
 	}
 	body = stripANSIView(m.sectionBody())
-	if strings.Contains(body, "coverage:") {
+	if strings.Contains(body, coverageHeading) {
 		t.Fatalf("coverage should be hidden after the second toggle; got:\n%s", body)
 	}
 }
@@ -634,28 +673,24 @@ func TestWorkbenchCoverageBeforeRunHint(t *testing.T) {
 	}
 }
 
-// TestWorkbenchNewEmptyNameToast covers the new-file prompt's "name required"
-// dead-end: submitting a blank name must surface a visible toast (not merely set
-// m.status, which the Tests section's footer never renders), so the user sees
-// why the prompt didn't advance.
-func TestWorkbenchNewEmptyNameToast(t *testing.T) {
+// TestWorkbenchNewEmptyNameIsInline covers the new-file prompt's "name
+// required" dead-end: submitting a blank name keeps the prompt open and says
+// why in its own note row, with no toast.
+func TestWorkbenchNewEmptyNameIsInline(t *testing.T) {
 	t.Setenv("EDITOR", "true")
 
 	mod := seedWorkbenchModel(t, copyDocsWorkspace(t))
 
 	var tm tea.Model = mod
 	tm, _ = tm.Update(key("n")) // open the prompt
-	tm, cmd := tm.Update(key("enter"))
+	tm, _ = tm.Update(key("enter"))
 	m := tm.(Model)
 
-	if cmd == nil {
-		t.Fatal("submitting a blank name should return a toast command, not nil")
+	if !m.wb.newPromptOpen || m.toasts.Active() {
+		t.Fatalf("prompt open %v, toast %v", m.wb.newPromptOpen, m.toasts.Active())
 	}
-	if !m.toasts.Active() {
-		t.Fatal("a blank filename should raise a visible toast, not just set m.status")
-	}
-	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "filename cannot be empty") {
-		t.Fatalf("toast should explain the empty name; got:\n%s", view)
+	if _, body := m.dialogContent(); !strings.Contains(stripANSIView(body), "Filename required") {
+		t.Fatalf("the note row should explain the empty name; got:\n%s", stripANSIView(body))
 	}
 }
 
@@ -674,7 +709,7 @@ func TestWorkbenchCoverageBeforeRunToast(t *testing.T) {
 	if !m.toasts.Active() {
 		t.Fatal("the coverage-before-run hint should raise a visible toast")
 	}
-	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "run tests first") {
+	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "Run tests first") {
 		t.Fatalf("toast should hint to run tests first; got:\n%s", view)
 	}
 }
@@ -710,7 +745,7 @@ func TestWorkbenchMutatingKeysGatedWhileRunning(t *testing.T) {
 // the verbose detail pane is capped with a "⋯ more" hint (like the coverage
 // view) rather than silently clipped. Builds a failing test with many failed
 // assertions so the card overflows its share of the pane.
-func TestWorkbenchDetailCardTruncates(t *testing.T) {
+func TestWorkbenchLongExplanationScrolls(t *testing.T) {
 	mod := seedTreeModel(t)
 	var many []modeltest.AssertionResult
 	for i := 0; i < 15; i++ {
@@ -719,7 +754,7 @@ func TestWorkbenchDetailCardTruncates(t *testing.T) {
 			Explain: &modeltest.Explain{
 				Verdict:     false,
 				Tree:        &modeltest.ExplainNode{Label: "document:roadmap#viewer", Result: false},
-				NearestMiss: "add user:eve owner document:roadmap",
+				NearestMiss: "This tuple would allow it: user:eve owner document:roadmap",
 			},
 		})
 	}
@@ -733,9 +768,8 @@ func TestWorkbenchDetailCardTruncates(t *testing.T) {
 	tm, _ = tm.Update(key("v"))
 	m := tm.(Model)
 
-	body := stripANSIView(m.sectionBody())
-	if !strings.Contains(body, "⋯ more") {
-		t.Fatalf("an overflowing detail card should show the '⋯ more' hint; got:\n%s", body)
+	if m.sh.PanelMaxScroll(m.sidePanel()) == 0 {
+		t.Fatalf("an overflowing explanation must scroll in the panel:\n%s", panelText(m))
 	}
 }
 
@@ -793,9 +827,9 @@ func TestWorkbenchRunMultiModelSucceedsWithoutCoverage(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 	msg := cmd()
 	ranMsg, ok := msg.(testsRanMsg)
@@ -857,13 +891,13 @@ func TestWorkbenchRunBareTestFileDoesNotPanic(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	m := tm.(Model)
 	if !m.wb.running {
-		t.Fatal("pressing r should set testsRunning before the run completes")
+		t.Fatal("pressing t should set testsRunning before the run completes")
 	}
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 
 	msg := cmd()
@@ -1010,6 +1044,8 @@ func TestWorkbenchEditedMsgInvalidWarnsNoBlock(t *testing.T) {
 	var tm tea.Model = mod
 	tm, _ = tm.Update(testFileEditedMsg{path: path})
 	m := tm.(Model)
+	tm, _ = m.Update(runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)())
+	m = tm.(Model)
 
 	if !strings.Contains(m.status, "saved with errors") {
 		t.Fatalf("an invalid edit should warn 'saved with errors', got %q", m.status)
@@ -1029,7 +1065,7 @@ func typeText(t *testing.T, tm tea.Model, s string) tea.Model {
 
 // TestWorkbenchNewWritesScaffoldThenEdits drives "n" from the Tests file list,
 // types a filename, and presses enter: the scaffold file should be written to
-// disk immediately (so $EDITOR has a valid file to open) with the wbNewTemplate
+// disk immediately (so $EDITOR has a valid file to open) with the template
 // content, and submit should return a command (the ExecProcess launch).
 func TestWorkbenchNewWritesScaffoldThenEdits(t *testing.T) {
 	t.Setenv("EDITOR", "true")
@@ -1059,8 +1095,9 @@ func TestWorkbenchNewWritesScaffoldThenEdits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scaffold file should exist on disk before editing: %v", err)
 	}
-	if string(on) != wbNewTemplate {
-		t.Fatalf("scaffold on disk should equal the template;\nwant:\n%s\ngot:\n%s", wbNewTemplate, on)
+	want := newTestFile(mod.templateGraph()) // the files' model, not the open one
+	if string(on) != want || want == wbNewTemplate {
+		t.Fatalf("scaffold on disk should equal the template;\nwant:\n%s\ngot:\n%s", want, on)
 	}
 }
 
@@ -1402,22 +1439,23 @@ func TestWorkbenchDeleteSurfacesSuccessToast(t *testing.T) {
 	if !m.toasts.Active() {
 		t.Fatal("deleting a test file should surface a visible success toast, not just set m.status")
 	}
-	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "deleted") {
+	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "Deleted") {
 		t.Fatalf("delete toast should confirm the deletion; got:\n%s", view)
 	}
 }
 
 func TestTestResultsHelpAndFooterAdvertiseKeys(t *testing.T) {
 	m := Model{section: secTestResults, width: 120}
+	wbSeedDocuments(&m)
+	m.focus = shell.FocusPanel // the sidebar has none of these keys
 	help := stripANSIView(m.helpBody())
-	for _, want := range []string{"run suite", "run selected file", "edit test", "new test", "delete test", "toggle coverage"} {
+	for _, want := range []string{"run all tests", "run selected file", "edit test", "new test", "delete test", "toggle coverage"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help overlay should describe %q:\n%s", want, help)
 		}
 	}
-	m.focus = shell.FocusPanel
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"r run", "R run file", "e edit", "n new", "d delete", "c coverage", "esc"} {
+	for _, want := range []string{"t run", "T run file", "e edit", "a add", "d delete"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}
@@ -1442,38 +1480,62 @@ func TestHandleWheelNoopsWhileNewPromptOpen(t *testing.T) {
 	}
 }
 
-func TestWindowLines(t *testing.T) {
-	lines := []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
-
-	// Fits entirely: returned unchanged.
-	if got := windowLines(lines[:3], 2, 5); len(got) != 3 {
-		t.Errorf("small slice should be returned whole, got %v", got)
-	}
-
-	// Selection near the end must be visible in the window.
-	win := windowLines(lines, 9, 4)
-	if len(win) != 4 {
-		t.Fatalf("want 4 lines, got %d", len(win))
-	}
-	if win[len(win)-1] != "9" {
-		t.Errorf("selected last line must be visible, window = %v", win)
-	}
-
-	// Selection at the top keeps the header (line 0) visible.
-	win = windowLines(lines, 0, 4)
-	if win[0] != "0" {
-		t.Errorf("top selection should keep first line, window = %v", win)
-	}
-
-	// Selection in the middle stays within the returned window.
-	win = windowLines(lines, 5, 4)
-	found := false
-	for _, l := range win {
-		if l == "5" {
-			found = true
+// The selected Tests tree row carries the same thick bar as list selections, in
+// both focus states, instead of a green "❯".
+func TestTestsCursorMatchesLists(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Default())
+	for _, focused := range []bool{true, false} {
+		m := seedTreeModel(t)
+		if !focused {
+			m.focus = shell.FocusSidebar
+		}
+		m.wb.treeSel = 1
+		lines, selLine, _ := m.wbTreeRowNodes()
+		row := lines[selLine]
+		bar := list.SelectedStyle(focused).Render("x")
+		barPrefix := bar[:strings.Index(bar, "┃")+len("┃")]
+		// The bar sits on the selection tint, which fills the pane.
+		tint := style.SelectionTint(focused)
+		pre, _, _ := strings.Cut(lipgloss.NewStyle().Background(tint).Render("x"), "x")
+		if w, _ := m.contentSize(); !strings.HasPrefix(row, pre) || lipgloss.Width(row) != w {
+			t.Errorf("focused=%v: row is not tinted across the pane: %q", focused, row)
+		}
+		if !strings.HasPrefix(strings.TrimPrefix(row, pre), barPrefix) {
+			t.Errorf("focused=%v: row does not start with the list's selection bar %q: %q", focused, barPrefix, row)
+		}
+		if strings.Contains(row, "❯") {
+			t.Errorf("focused=%v: row still uses the caret: %q", focused, row)
 		}
 	}
-	if !found {
-		t.Errorf("selected line 5 must be within window %v", win)
+}
+
+// A selected node taller than the window shows from its first row, not its tail.
+func TestTallSelectedNodeShowsFromItsFirstRow(t *testing.T) {
+	// Node 1 spans lines 2-7; the window holds 3 lines.
+	nodeIdx := []int{0, 0, 1, 1, 1, 1, 1, 1, 2}
+	if got := new(treeView).show(1, 2, 7, len(nodeIdx), 3); got != 2 {
+		t.Fatalf("top = %d, want 2 (the node's first row)", got)
+	}
+	// A node that fits is shown whole: lines 2-4 in a 4-line window.
+	nodeIdx = []int{0, 0, 1, 1, 1, 2, 2, 2, 2, 2}
+	if got := new(treeView).show(1, 2, 4, len(nodeIdx), 4); got+4 < 5 || got > 2 {
+		t.Fatalf("top = %d, want a window that holds lines 2-4", got)
+	}
+}
+
+// A file name that wraps keeps its status on the last name row when it fits
+// there, rather than on a row of its own.
+func TestStatusSitsOnTheLastNameRow(t *testing.T) {
+	m := testsPanel(t)
+	m.wb.files[0].Path = "/w/tests/" + strings.Repeat("a", 44) + "TAIL.test.yaml"
+	row := m.wbTreeFileRowIdx(nil, m.wb.files[0], false, 40)
+	lines := strings.Split(stripANSIView(row), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("the name did not wrap:\n%s", strings.Join(lines, "\n"))
+	}
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, "not run") || strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(last), "not run")) == "" {
+		t.Fatalf("status is not on the last name row: %q (all rows %q)", last, lines)
 	}
 }

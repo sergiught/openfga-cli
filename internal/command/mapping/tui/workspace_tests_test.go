@@ -18,7 +18,7 @@ import (
 )
 
 // testsMsgs runs cmd (and the batches in it) and returns the badge results it
-// produced; timers such as the spinner's are dropped at the deadline.
+// produced; timers such as the spinner's are dropped.
 func testsMsgs(cmd tea.Cmd) []testsRunMsg {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -46,14 +46,14 @@ func TestTheTestsPaneRunsOnEnter(t *testing.T) {
 	d.Tests = []mapping.TestCase{ownTest(t, d, "added", memberAddedEvent())}
 	h := freshWs(t, d)
 	h.press("3")
-	if v := h.view(); !strings.Contains(v, icons.I().Check+" added") {
+	if v := h.view(); !regexp.MustCompile(icons.I().Check + " +added").MatchString(v) {
 		t.Fatalf("a test the mapping satisfies should pass:\n%s", v)
 	}
 
 	// The pane is not told of this edit: showing it again has to re-run.
 	h.w.doc.Rules[0].Tuples[0].Relation = "admin"
 	h.press("1", "3")
-	if v := h.view(); !strings.Contains(v, icons.I().Cross+" added") {
+	if v := h.view(); !regexp.MustCompile(icons.I().Cross + " +added").MatchString(v) {
 		t.Fatalf("entering the pane did not re-run the tests:\n%s", v)
 	}
 }
@@ -142,7 +142,7 @@ func TestEWithNoFiredRuleSaysSo(t *testing.T) {
 	d.Tests = []mapping.TestCase{{Name: "idle", Input: memberAddedEvent()}}
 	h := freshWs(t, d)
 	h.press("3", "e")
-	if h.w.active != paneTests || !strings.Contains(h.toastText(), flat("no rule fired for this test")) {
+	if h.w.active != paneTests || !strings.Contains(h.toastText(), flat("No rule fired for this test")) {
 		t.Fatalf("active = %v, toast = %q", h.w.active, h.toastText())
 	}
 }
@@ -152,7 +152,7 @@ func TestRulesWithoutASampleAreListed(t *testing.T) {
 	d.Rules = append(d.Rules, mapping.Rule{Name: "bare", When: "true"}, mapping.Rule{When: "true"})
 	h := freshWs(t, d)
 	h.press("3")
-	want := flat("No sample yet: bare, rule 3. Open the rule's trigger and press ctrl+e to pick one.")
+	want := flat("No sample yet: bare, rule 3 · press ctrl+e in the rule's trigger to pick one")
 	if v := flat(h.view()); !strings.Contains(v, want) {
 		t.Fatalf("no hint in:\n%s", h.view())
 	}
@@ -187,7 +187,8 @@ func TestReloadWhileATestIsOpenRebuildsTheTestsPane(t *testing.T) {
 	_ = h.view()
 }
 
-var durationRe = regexp.MustCompile(`\((<1|\d+)ms\)`)
+// The duration ends the test's own row, in its table column.
+var durationRe = regexp.MustCompile(`member-added .* (<1|\d+)ms`)
 
 func TestRRunsTheTestsAndRowsShowDurations(t *testing.T) {
 	d := testsDoc()
@@ -224,6 +225,7 @@ func TestTheEditorListsEveryReason(t *testing.T) {
 		Fired:             []string{"member-added", "other"},
 	}}}
 	_, sub := c.heading()
+	sub = plain(sub)
 	for _, want := range []string{
 		"Fails: missing: user:u1",
 		"unexpected filter:",
@@ -347,5 +349,24 @@ func TestRestoredSamplesReachTheRulesHub(t *testing.T) {
 	}
 	if !strings.Contains(h.view(), h.w.doc.Rules[0].Sample.Label) {
 		t.Fatalf("the open hub does not show the restored sample %q:\n%s", h.w.doc.Rules[0].Sample.Label, h.view())
+	}
+}
+
+// A verdict of several lines goes under the heading: beside the title its
+// later lines would start in the sidebar.
+func TestAVerdictOfSeveralLinesGoesUnderTheHeading(t *testing.T) {
+	d := testsDoc()
+	d.Tests = []mapping.TestCase{ownTest(t, d, "added", memberAddedEvent())}
+	h := freshWs(t, d)
+	c := newTestEditor(h.w.sess, Focus{}, 0)
+	c.res = TestResults{Compiled: true, Outcomes: map[string]mapping.TestOutcome{"added": {
+		Name:    "added",
+		Missing: []language.Tuple{{User: "user:u1", Relation: "member", Object: "organization:o1"}},
+		Fired:   []string{"member-added"},
+	}}}
+	h.w.switchTo(paneTests)
+	h.w.stacks[paneTests].items = append(h.w.stacks[paneTests].items, c)
+	if beside, _ := h.w.subtitle(); strings.Contains(beside, "\n") {
+		t.Fatalf("the heading's one row has %q", beside)
 	}
 }

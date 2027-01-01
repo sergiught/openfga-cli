@@ -742,8 +742,8 @@ func TestShellQuote(t *testing.T) {
 		"it's.yaml":       `'it'\''s.yaml'`,
 		"":                "''",
 	} {
-		if got := shellQuote(in); got != want {
-			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
+		if got := cli.ShellWord(in); got != want {
+			t.Errorf("cli.ShellWord(%q) = %s, want %s", in, got, want)
 		}
 	}
 }
@@ -1010,7 +1010,7 @@ func TestResumeCommandHidesTheAPIURLPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := resumeCommand(cmd, "m.yaml", "-", 3, false)
-	if strings.Contains(got, "s3cr3t") || !strings.Contains(got, "svc:xxxxx@fga.example.com") {
+	if strings.Contains(got, "s3cr3t") || !strings.Contains(got, "xxxxx@fga.example.com") {
 		t.Fatalf("resume command = %s", got)
 	}
 }
@@ -1051,7 +1051,7 @@ func TestApplyHintsAtAConditionConflict(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	want := "a tuple with that user, relation and object already exists with a different condition; a rule without a " +
-		"tuple_filter cannot replace it — add a tuple_filter, or delete the old tuple first"
+		"tuple_filter can't replace it — add a tuple_filter, or delete the old tuple first"
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr missing the hint:\n%s", stderr)
 	}

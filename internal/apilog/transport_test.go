@@ -1,11 +1,17 @@
 package apilog
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // stubRT records the request body it received and returns a canned response.
@@ -234,25 +240,21 @@ func TestCaptureRedactsTruncatedAndEscapedSecrets(t *testing.T) {
 func TestRedactURLMasksSensitiveQueryValues(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet,
 		"https://api.example/stores?token=secret&continuation_token=safe", nil)
-	got := redactURL(req.URL)
-	if strings.Contains(got, "token=secret") || !strings.Contains(got, "token=%2A%2A%2A%2A%2A%2A") {
-		t.Fatalf("redactURL() = %q", got)
+	got := RedactURL(req.URL)
+	if strings.Contains(got, "token=secret") || !strings.Contains(got, "?******") {
+		t.Fatalf("RedactURL() = %q", got)
 	}
 	if !strings.Contains(got, "continuation_token=safe") {
-		t.Fatalf("redactURL removed non-sensitive query: %q", got)
+		t.Fatalf("RedactURL removed non-sensitive query: %q", got)
 	}
 }
 
-// An API URL configured with basic-auth credentials must not print its
-// password on every traced line.
-func TestRedactURLMasksUserinfoPassword(t *testing.T) {
+// An API URL configured with basic-auth credentials must not print them on every
+// traced line. The user goes too: it may be a token.
+func TestRedactURLMasksUserinfo(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "https://alice:s3cret@api.example/stores", nil)
-	got := redactURL(req.URL)
-	if strings.Contains(got, "s3cret") {
-		t.Fatalf("redactURL() = %q, want the password masked", got)
-	}
-	if !strings.Contains(got, "alice") {
-		t.Errorf("redactURL() = %q, want the username kept for context", got)
+	if got, want := RedactURL(req.URL), "https://xxxxx@api.example/stores"; got != want {
+		t.Fatalf("RedactURL() = %q, want %q", got, want)
 	}
 }
 
@@ -296,5 +298,69 @@ func TestRedactHeadersMasksCredentialsAndCookies(t *testing.T) {
 	}
 	if h.Get("Authorization") != "Bearer secret" {
 		t.Fatal("redactHeaders mutated its input")
+	}
+}
+
+// The same call made again is a new one, whatever came of the one before it.
+func TestAttemptIsWhatTheRetryLayerSays(t *testing.T) {
+	rec := NewRecorder(4)
+	rt := Transport(&stubRT{err: errors.New("connection reset")}, rec, "https://api.example", nil)
+	ctx := context.Background()
+	for _, ctx := range []context.Context{ctx, ctx, WithAttempt(ctx, 2)} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example/stores", nil)
+		if _, err := rt.RoundTrip(req); err == nil { //nolint:bodyclose // the stub returns no response
+			t.Fatal("want the stub's error")
+		}
+	}
+	for i, want := range []int{1, 1, 2} {
+		if got := rec.Snapshot()[i].Attempt; got != want {
+			t.Errorf("call %d: attempt = %d, want %d", i, got, want)
+		}
+	}
+}
+
+func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
+	for _, name := range []string{"apikey", "api_key", "key", "secret", "password", "signature", "sig", "code"} {
+		u, err := url.Parse("https://api.example/stores?" + name + "=s3cret&page_size=1&continuation_token=abc")
+		require.NoError(t, err)
+		got := RedactURL(u)
+		assert.NotContains(t, got, "s3cret", name)
+		assert.Contains(t, got, "page_size=1", name)
+		assert.Contains(t, got, "continuation_token=abc", name)
+	}
+}
+
+// earlyAnswer answers before it has read the request's body, and goes on
+// reading it, as net/http does when a server answers early.
+type earlyAnswer struct{ read chan struct{} }
+
+func (e earlyAnswer) RoundTrip(req *http.Request) (*http.Response, error) {
+	go func() {
+		defer close(e.read)
+		_, _ = io.Copy(io.Discard, iotest.OneByteReader(req.Body))
+	}()
+	return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody}, nil
+}
+
+// Meaningful under -race.
+func TestTransport_BodyStillBeingReadWhenTheAnswerIsIn(t *testing.T) {
+	for name, copies := range map[string]bool{"a body that can be copied": true, "a body that can be read once": false} {
+		t.Run(name, func(t *testing.T) {
+			base := earlyAnswer{read: make(chan struct{})}
+			rt := Transport(base, NewRecorder(4), "http://api.test", nil)
+			req, err := http.NewRequest(http.MethodPost, "http://api.test/stores", strings.NewReader(strings.Repeat("x", 4096)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !copies {
+				req.GetBody = nil
+			}
+			resp, err := rt.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			<-base.read
+		})
 	}
 }

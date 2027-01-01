@@ -4,9 +4,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 const anchored = "version: \"1\"\nrules:\n  - name: r\n    tuples:\n      - &t {user: \"user:1\", relation: m, object: \"team:1\"}\n"
@@ -83,6 +87,7 @@ func TestABrokenFileOpensOnCheck(t *testing.T) {
 	if h.w.active != paneCheck || h.w.loadErr == nil {
 		t.Fatal("enter left load-error mode")
 	}
+	h.resize(100, 30) // too narrow for the preview, which would split the lines
 	for _, key := range []string{"1", "3"} {
 		h.press(key)
 		if v := h.view(); !strings.Contains(flat(v), flat("The file must load before it can be edited: fix it in your editor (e).")) {
@@ -90,7 +95,7 @@ func TestABrokenFileOpensOnCheck(t *testing.T) {
 		}
 	}
 	h.press("ctrl+s")
-	if !strings.Contains(h.toastText(), "fixthefileinyoureditor") {
+	if !strings.Contains(h.toastText(), "Fixthefileinyoureditor") {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -163,7 +168,7 @@ func TestNoEditorToasts(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	h := brokenWs(t)
 	h.press("e")
-	if !strings.Contains(h.toastText(), flat("no editor found: set $EDITOR")) {
+	if !strings.Contains(h.toastText(), flat("No editor found: set $EDITOR")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -260,5 +265,111 @@ func TestLoadErrorPanesGetNoKeysButTheWorkspaces(t *testing.T) {
 	h.press("2")
 	if !slices.Contains(h.w.keys(), "/ filter") {
 		t.Fatalf("Check lost / filter: %q", h.w.keys())
+	}
+}
+
+// The line and column are what the user needs in the editor the pane sends
+// them to; `mappings validate` prints them too.
+func TestABrokenFileSaysWhere(t *testing.T) {
+	h := loadedWs(t, "version: \"1\"\nrules:\n  - name: a\n   when: x\n")
+	v := plain(h.view())
+	if !strings.Contains(v, "line 4:4") {
+		t.Errorf("no position:\n%s", v)
+	}
+	if strings.Contains(v, "ctrl+s") {
+		t.Errorf("a file that did not load offers a save:\n%s", v)
+	}
+}
+
+// The rules list and the Check pane must not disagree about a rule.
+func TestARuleWithAFindingIsNotTicked(t *testing.T) {
+	h := loadedWs(t, `version: "1"
+rules:
+  - name: broken
+    when: input.type == "user.created"
+    tuples:
+      - user: "user:{{ input.user"
+        relation: member
+        object: group:all
+  - name: fine
+    when: input.type == "user.created"
+    tuples:
+      - user: "user:{{ input.id }}"
+        relation: member
+        object: group:all
+`)
+	v := plain(h.view())
+	for row, want := range map[string]string{"broken": icons.I().Cross, "fine": icons.I().Check} {
+		if !regexp.MustCompile(regexp.QuoteMeta(want) + " +" + row).MatchString(v) {
+			t.Errorf("want %q before %q in:\n%s", want, row, v)
+		}
+	}
+}
+
+func TestCheckReportsAnObjectWithoutType(t *testing.T) {
+	h := loadedWs(t, `version: "1"
+rules:
+  - name: added
+    when: input.type == "added"
+    tuples:
+      - user: "user:{{ input.user }}"
+        relation: member
+        object: nope
+`)
+	h.resize(100, 30)
+	h.press("2")
+	if v := h.view(); h.w.active != paneCheck || strings.Contains(v, "NO PROBLEMS") ||
+		!strings.Contains(v, `object "nope" is not type:id`) {
+		t.Fatalf("Check does not report the object:\n%s", v)
+	}
+}
+
+// A pane that shows only a message still says how to leave it.
+func TestAPaneWithOnlyAMessageNamesTheWayOut(t *testing.T) {
+	noStore := loadedWs(t, twoRules)
+	noStore.press("4")
+	panes := map[string]*wsHarness{"apply without a store": noStore}
+	for _, key := range []string{"1", "2", "3", "4"} {
+		h := brokenWs(t)
+		h.press(key)
+		panes["broken file, "+key] = h
+	}
+	for name, h := range panes {
+		if keys := h.w.keys(); !slices.Contains(keys, "esc sidebar") {
+			t.Errorf("%s: keys = %v", name, keys)
+		}
+		if h.press("esc"); h.w.focus != shell.FocusSidebar {
+			t.Errorf("%s: esc did not go to the sidebar", name)
+		}
+	}
+}
+
+// Check and Apply treat a filter as every other list does: its own hints while
+// it is typed, and the first esc clears it rather than leaving the pane.
+func TestCheckAndApplyClearTheirFilterBeforeLeaving(t *testing.T) {
+	broken := brokenWs(t)
+	broken.press("2")
+	apply := applyWs(t, addedTwice, &fakeStore{})
+	apply.press("4")
+	for name, h := range map[string]*wsHarness{"check": broken, "apply": apply} {
+		before := h.w.keys()
+		h.press("/")
+		if keys := h.w.keys(); !slices.Equal(keys, []string{"esc clear filter"}) {
+			t.Errorf("%s, typing: keys = %v", name, keys)
+		}
+		h.press("e", "enter")
+		st := h.w.stacks[h.w.active]
+		if !st.FilterApplied() || !slices.Contains(h.w.keys(), "esc clear filter") {
+			t.Errorf("%s, applied %v: keys = %v", name, st.FilterApplied(), h.w.keys())
+		}
+		if h.press("esc"); st.FilterApplied() || h.w.focus != shell.FocusPanel {
+			t.Errorf("%s, first esc: applied %v, focus %v", name, st.FilterApplied(), h.w.focus)
+		}
+		if keys := h.w.keys(); !slices.Equal(keys, before) {
+			t.Errorf("%s, cleared: keys = %v, want %v", name, keys, before)
+		}
+		if h.press("esc"); h.w.focus != shell.FocusSidebar {
+			t.Errorf("%s: the second esc did not go to the sidebar", name)
+		}
 	}
 }

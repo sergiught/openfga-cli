@@ -3,8 +3,11 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 func touch(t *testing.T, path string) {
@@ -177,5 +180,36 @@ func TestFileBrowseFitsTheHeightItIsGiven(t *testing.T) {
 		if n := len(strings.Split(h.view(40, ht), "\n")); n > ht {
 			t.Fatalf("height %d drew %d lines", ht, n)
 		}
+	}
+}
+
+func TestEscClearsAPickersFilterFirst(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "model.fga"), "model")
+	for name, tc := range map[string]struct {
+		open func(s *Session) component
+		list func(c component) *uilist.List
+	}{
+		"files":  {openBrowse(dir), func(c component) *uilist.List { return c.(*fileBrowse).list }},
+		"paths":  {openPicker, func(c component) *uilist.List { return c.(*pathPicker).list }},
+		"events": {forkPick, func(c component) *uilist.List { return c.(*eventPick).list }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, sampleDoc(memberAddedEvent()), nil, tc.open)
+			l := tc.list(h.top())
+			h.press("/")
+			h.typeText("a")
+			h.press("enter")
+			if !l.FilterApplied() {
+				t.Fatal("the filter did not apply")
+			}
+			if keys := h.top().Keys(); !slices.Contains(keys, "esc clear filter") {
+				t.Errorf("footer = %v, want it to say what esc does", keys)
+			}
+			h.press("esc")
+			if l.FilterApplied() || h.closed {
+				t.Fatalf("first esc: applied %v, closed %v; want the filter cleared and the picker open", l.FilterApplied(), h.closed)
+			}
+		})
 	}
 }

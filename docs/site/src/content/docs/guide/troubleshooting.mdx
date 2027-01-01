@@ -50,10 +50,25 @@ ofga stores list --json --debug 2>trace.log | jq '.[].id'
 ```
 
 Credentials are redacted before anything is printed: `Authorization` and cookie
-headers, secret-named JSON and form fields, and URL query values are masked, and
+headers, secret-named JSON and form fields, the user and password in a URL, and
+every query parameter but the API's own (such as `page_size`) are masked, and
 OAuth token-fetch requests are never captured at all. A trace is safe to paste
 into a bug report, though it is worth a glance first — tuple and object names
 are your data.
+
+---
+
+## Retries and URLs
+
+A request the server turns away with `429`, or one that never reached it, is
+sent again by itself. After a server error or a cut connection only reads are:
+a write may already have arrived, so check before you run it again. A request
+that runs into `--timeout` is not sent again.
+
+In an API URL or an OAuth token URL, write an `@` in the path or the query as
+`%40`. A raw one is refused when it could be the end of a password. In a password written inside a URL
+(`https://user:password@host`), write `/`, `?`, `#`, `@` and spaces as `%2F`,
+`%3F`, `%23`, `%40` and `%20`.
 
 ---
 

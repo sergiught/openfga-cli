@@ -27,6 +27,11 @@ func TestCheckTupleWantsTypeAndIDOnBothEnds(t *testing.T) {
 		{"1", "organization:acme", false},
 		{"group:#member", "organization:acme", false},
 		{"group:eng#", "organization:acme", false},
+		{"user:1", "organization:acme:eu", false},
+		{"user:1", "organization:acme corp", false},
+		{"user:1:2", "organization:acme", false},
+		{"user:anne smith", "organization:acme", false},
+		{"group:*#member", "organization:acme", false},
 	} {
 		err := mapping.CheckTuple(language.Tuple{User: c.user, Relation: "member", Object: c.object})
 		if (err == nil) != c.ok {

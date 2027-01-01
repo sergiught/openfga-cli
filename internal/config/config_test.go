@@ -179,7 +179,7 @@ func TestSaveRejectsConcurrentConfigChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	second.Theme = "dracula"
-	if err := second.Save(); err == nil || !strings.Contains(err.Error(), "changed on disk") {
+	if err := second.Save(); err == nil || !strings.Contains(err.Error(), "another program changed theme") {
 		t.Fatalf("stale save should fail clearly, got %v", err)
 	}
 }
@@ -194,6 +194,8 @@ func TestConcurrentInitialSaveAllowsOnlyOneCreator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Both set the same value, so whoever comes second has a clash.
+	first.Theme, second.Theme = "nord", "dracula"
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for _, cfg := range []*Config{first, second} {
@@ -525,18 +527,101 @@ func TestResolveNoticesCompleteEnvGrantIsQuiet(t *testing.T) {
 	t.Setenv("OPENFGA_CLIENT_SECRET", "csecret")
 	t.Setenv("OPENFGA_TOKEN_URL", "https://issuer/oauth/token")
 
-	c := &Config{
-		Active:   "p",
-		Profiles: map[string]Profile{"p": {APIURL: DefaultAPIURL}},
+	// "none" says the same as no method at all.
+	for _, method := range []string{"", AuthNone} {
+		c := &Config{
+			Active:   "p",
+			Profiles: map[string]Profile{"p": {APIURL: DefaultAPIURL, Auth: Auth{Method: method}}},
+		}
+		r, err := c.Resolve(Overrides{})
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		if r.Auth.Method != AuthClientCredentials {
+			t.Fatalf("%q: Auth.Method = %q, want %q", method, r.Auth.Method, AuthClientCredentials)
+		}
+		if len(r.Notices) != 0 {
+			t.Errorf("%q: complete grant should produce no notices, got %v", method, r.Notices)
+		}
 	}
-	r, err := c.Resolve(Overrides{})
+}
+
+func TestConfigMotionRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	c, err := LoadFrom(path)
 	if err != nil {
-		t.Fatalf("Resolve() error = %v", err)
+		t.Fatal(err)
 	}
-	if r.Auth.Method != AuthClientCredentials {
-		t.Fatalf("Auth.Method = %q, want %q", r.Auth.Method, AuthClientCredentials)
+	c.Motion = "off"
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
 	}
-	if len(r.Notices) != 0 {
-		t.Errorf("complete grant should produce no notices, got %v", r.Notices)
+	got, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Motion != "off" || got.MotionMode() != "off" {
+		t.Fatalf("Motion = %q, want off", got.Motion)
+	}
+}
+
+func TestConfigSidebarRoundTrip(t *testing.T) {
+	for _, mode := range []string{"open", "closed", ""} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		c, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Sidebar = mode
+		if err := c.Save(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.SidebarMode() != mode {
+			t.Errorf("SidebarMode() = %q, want %q", got.SidebarMode(), mode)
+		}
+	}
+}
+
+func TestConfigDefinitionRoundTrip(t *testing.T) {
+	for word, shown := range map[string]bool{"open": true, "closed": false, "": false, "sideways": false} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		c, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Definition = word
+		if err := c.Save(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.DefinitionShown() != shown {
+			t.Errorf("%q: DefinitionShown() = %v, want %v", word, got.DefinitionShown(), shown)
+		}
+	}
+}
+
+func TestConfigSidebarUnknownOrAbsent(t *testing.T) {
+	for name, body := range map[string]string{
+		"absent":  "version = 1\n",
+		"unknown": "version = 1\nsidebar = \"sideways\"\n",
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadFrom(path)
+		if err != nil || c.LoadErr() != nil {
+			t.Fatalf("%s: LoadFrom() = %v, %v", name, err, c.LoadErr())
+		}
+		if got := c.SidebarMode(); got != "" {
+			t.Errorf("%s: SidebarMode() = %q, want empty", name, got)
+		}
 	}
 }

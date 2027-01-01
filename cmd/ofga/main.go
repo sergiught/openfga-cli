@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/sergiught/openfga-cli/internal/agentmode"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/base"
@@ -42,10 +43,20 @@ func ignoreBrokenPipeSignal() {
 	}
 }
 
+// shutdownSignals is what cancels a run. SIGHUP is left out when it arrives
+// ignored, as under nohup: handling it would override that.
+func shutdownSignals(hupIgnored bool) []os.Signal {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !hupIgnored {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return sigs
+}
+
 func main() {
 	ignoreBrokenPipeSignal()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals(signal.Ignored(syscall.SIGHUP))...)
 	defer stop()
 
 	// Config loads before cobra parses flags, so --config is read from argv here
@@ -111,7 +122,8 @@ func main() {
 				err = clierr.WithCode(clierr.CodeUsage, fmt.Errorf("unknown flag: %s", flag))
 			}
 		}
-		logger.Debugf("command failed: %+v", err)
+		// The error can quote the token URL, secret included.
+		logger.Debugf("command failed: %s", apilog.RedactText(fmt.Sprintf("%+v", err)))
 		machine := machineOutputFromArgs(rootCmd, os.Args[1:], agent.Enabled)
 		if root.OutputResolved() {
 			machine = c.JSON || c.YAML
@@ -149,7 +161,7 @@ func main() {
 			// printing a second, redundant message or hint.
 			os.Exit(clierr.Code(err))
 		}
-		output.Errorf(root.ErrWriter(), "%s", clierr.Friendly(err))
+		output.Errorf(root.ErrWriter(), "%s", errorMessage(err, cfg.LoadErr(), !c.Quiet))
 		code := clierr.Code(err)
 		if !root.RanCommand() || code == clierr.CodeUsage {
 			// The error came from flag/arg validation, not the command body: a
@@ -160,14 +172,23 @@ func main() {
 			// the CodeUsage classification rather than RanCommand.
 			code = clierr.CodeUsage
 			output.Hintf(root.ErrWriter(), "run '%s --help' for usage", cmd.CommandPath())
-		} else if !errors.Is(err, prompt.ErrAborted) && logger.GetLevel() > log.DebugLevel {
-			// A deliberate abort has nothing more to show under debug logging;
-			// only hint for
+		} else if !errors.Is(err, prompt.ErrAborted) && code != clierr.CodeCanceled && logger.GetLevel() > log.DebugLevel {
+			// A deliberate abort or cancel has nothing more to show under debug
+			// logging; only hint for
 			// genuine failures where extra detail could help.
 			output.Hintf(root.ErrWriter(), "run with -d/--debug for more detail")
 		}
 		os.Exit(code)
 	}
+}
+
+// errorMessage is what a failed command says. warned is whether the config's
+// load error was already printed before the command ran: it is not repeated.
+func errorMessage(err, loadErr error, warned bool) string {
+	if warned && loadErr != nil && errors.Is(err, loadErr) {
+		return "can't run this command until the config file is fixed"
+	}
+	return clierr.Friendly(err)
 }
 
 // reportCanceled prints the "canceled" message for a Ctrl-C/SIGTERM

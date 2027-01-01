@@ -220,7 +220,7 @@ func assertOversizeErr(t *testing.T, err error) {
 	if code := clierr.Code(err); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
-	if msg := err.Error() + clierr.Friendly(err); strings.Contains(msg, "cannot reach") || !strings.Contains(msg, "larger than 8 MiB") {
+	if msg := err.Error() + clierr.Friendly(err); strings.Contains(msg, "could not reach") || !strings.Contains(msg, "larger than 8 MiB") {
 		t.Errorf("message = %q", msg)
 	}
 }
@@ -278,6 +278,18 @@ func TestNewKeepsTimeout(t *testing.T) {
 	for _, d := range []time.Duration{0, 5 * time.Second} {
 		if got := docsearch.New(d).HTTPTimeout(); got != d {
 			t.Errorf("New(%v) timeout = %v", d, got)
+		}
+	}
+}
+
+// The parser's error repeats the reference, and its reason a piece of it.
+func TestPageURLDoesNotRepeatAReferenceItCannotRead(t *testing.T) {
+	for ref, want := range map[string]string{
+		"https://u:PWaa/SLASH@openfga.dev/docs/x": "invalid docs page reference: invalid port",
+		"/docs/%PW": "invalid docs page reference: invalid URL escape",
+	} {
+		if _, err := docsearch.PageURL(ref); err == nil || err.Error() != want {
+			t.Errorf("PageURL(%q) = %v, want %s", ref, err, want)
 		}
 	}
 }

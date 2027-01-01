@@ -191,7 +191,7 @@ func TestUsageErrorVsRuntimeError(t *testing.T) {
 	if strings.Contains(out+errb, "--help for usage") {
 		t.Errorf("runtime error should not print a usage hint:\nout=%s\nerr=%s", out, errb)
 	}
-	if !strings.Contains(errb, "cannot reach") {
+	if !strings.Contains(errb, "could not reach") {
 		t.Errorf("network error should be humanized:\n%s", errb)
 	}
 }
@@ -448,7 +448,7 @@ func TestConfigLoadErrorWarnsOnEveryCommand(t *testing.T) {
 	if !strings.Contains(errb, path) {
 		t.Errorf("warning should name the config path %q: stderr=%q", path, errb)
 	}
-	if !strings.Contains(errb, "parse config") {
+	if !strings.Contains(errb, "could not read the config at line") {
 		t.Errorf("warning should name the parse error: stderr=%q", errb)
 	}
 
@@ -686,7 +686,7 @@ func TestConfigLoadErrorKeepsMachineStderrToOneLine(t *testing.T) {
 	}
 
 	_, errb, _ = runOfga(t, home, "", pin, "config", "path")
-	if !strings.Contains(errb, "parse config") {
+	if !strings.Contains(errb, "could not read the config at line") {
 		t.Errorf("human mode must still warn: %q", errb)
 	}
 }

@@ -26,6 +26,12 @@ func CheckTuple(t language.Tuple) error {
 	if base, rel, ok := strings.Cut(id, "#"); ok && (base == "" || rel == "") {
 		return fmt.Errorf("user %q is not type:id#relation", t.User)
 	}
+	if why := objectRefused(t.Object); why != "" {
+		return fmt.Errorf("object %q %s", t.Object, why)
+	}
+	if why := userRefused(t.User); why != "" {
+		return fmt.Errorf("user %q %s", t.User, why)
+	}
 	return nil
 }
 

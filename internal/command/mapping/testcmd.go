@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/openfga-cli/internal/atomicfile"
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/cmdmeta"
 	"github.com/sergiught/openfga-cli/internal/mapping"
@@ -90,7 +91,7 @@ func (c *Command) runTest(cmd *cobra.Command, path, filter string, failFast bool
 		if _, diags, err := mapping.CompileSource(f.Src); err != nil {
 			return failToLoad(problemsOut, machineOut, path, mapping.FindingsFrom(diags))
 		}
-		return fmt.Errorf("no tests in %s: add a tests: block, or open it in 'ofga mappings %s' to save one per rule with a sample event", path, shellQuote(path))
+		return fmt.Errorf("no tests in %s: add a tests: block, or open it in 'ofga mappings %s' to save one per rule with a sample event", path, cli.ShellWord(path))
 	}
 	res, err := mapping.RunTests(cmd.Context(), f, filter, failFast)
 	var le *mapping.LoadError

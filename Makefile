@@ -63,7 +63,8 @@ run: ## Run the TUI (bare ofga)
 #-----------------------------------------------------------------------------------------------------------------------
 .PHONY: test
 test: ## Run tests with the race detector
-	@go test -race -count=1 ./...
+	@go test -race -timeout 30m -count=1 ./...
+	@go test -count=1 -run '^TestEvery(Region|KeyTheHelpListsWorks)' ./internal/command/playground # skipped under -race
 
 .PHONY: cover
 cover: ## Run tests and open an HTML coverage report

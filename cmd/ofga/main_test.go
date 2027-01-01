@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -293,5 +295,29 @@ func TestWithConfigIgnoredHintKeepsExistingHint(t *testing.T) {
 	usage := withConfigIgnoredHint(errors.New("x"), "/c.toml", clierr.CodeUsage, "ofga x")
 	if got := hintOf(usage); !strings.HasPrefix(got, "run 'ofga x --help' for usage; ") {
 		t.Errorf("usage hint dropped: %q", got)
+	}
+}
+
+// Catching SIGHUP would undo the "ignore" nohup sets, so it is left alone then.
+func TestShutdownSignalsLeaveAnIgnoredSIGHUPAlone(t *testing.T) {
+	for _, hupIgnored := range []bool{false, true} {
+		got := shutdownSignals(hupIgnored)
+		if !slices.Contains(got, os.Interrupt) || !slices.Contains(got, os.Signal(syscall.SIGTERM)) {
+			t.Fatalf("hupIgnored=%v: signals = %v, want interrupt and SIGTERM", hupIgnored, got)
+		}
+		if slices.Contains(got, os.Signal(syscall.SIGHUP)) == hupIgnored {
+			t.Fatalf("hupIgnored=%v: signals = %v", hupIgnored, got)
+		}
+	}
+}
+
+func TestConfigErrorIsPrintedOnce(t *testing.T) {
+	lerr := errors.New("parse config /x/config.yaml: bad")
+	err := fmt.Errorf("save: %w", lerr)
+	if got := errorMessage(err, lerr, true); strings.Contains(got, "/x/config.yaml") {
+		t.Fatalf("repeats the warning: %q", got)
+	}
+	if got := errorMessage(err, lerr, false); !strings.Contains(got, "/x/config.yaml") {
+		t.Fatalf("--quiet printed no warning, so the error must say it: %q", got)
 	}
 }

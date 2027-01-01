@@ -4,11 +4,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 // weightModel exercises every cost path: a direct terminal (cheap), a computed
-// chain of increasing depth (moderate -> expensive), and a self-referential
+// chain of computed relations (no lookup of their own), and a self-referential
 // nested-group relation (recursive / ∞).
 func weightModel() *openfga.AuthorizationModel {
 	direct := func(types ...string) openfga.RelationMetadata {
@@ -67,11 +71,11 @@ func TestComputeWeights(t *testing.T) {
 		recursive bool
 	}{
 		{"doc", "owner", 1, false},      // direct -> user
-		{"doc", "viewer", 2, false},     // computed owner
-		{"doc", "editor", 3, false},     // computed viewer
-		{"doc", "super", 4, false},      // computed editor
-		{"doc", "both", 4, false},       // intersection(owner=1,editor=3) -> max(inc(1),inc(3))=4
-		{"doc", "restricted", 3, false}, // difference(viewer=2,owner=1) -> max(inc(2),inc(1))=3
+		{"doc", "viewer", 1, false},     // computed owner: no lookup of its own
+		{"doc", "editor", 1, false},     // computed viewer
+		{"doc", "super", 1, false},      // computed editor
+		{"doc", "both", 1, false},       // intersection of two one-lookup relations
+		{"doc", "restricted", 1, false}, // difference of two one-lookup relations
 		{"group", "parent", 1, false},   // direct -> group (terminal)
 		{"group", "member", -1, true},   // member -> member via parent (cycle)
 	}
@@ -91,9 +95,9 @@ func TestCostBuckets(t *testing.T) {
 		want      costBucket
 		glyph     rune
 	}{
-		{1, false, bucketCheap, '●'},
-		{2, false, bucketModerate, '●'},
-		{3, false, bucketModerate, '●'},
+		{1, false, bucketCheap, '◦'},
+		{2, false, bucketModerate, '◉'},
+		{3, false, bucketModerate, '◉'},
 		{4, false, bucketExpensive, '●'},
 		{10, false, bucketExpensive, '●'},
 		{-1, true, bucketRecursive, '∞'},
@@ -111,9 +115,27 @@ func TestCostBuckets(t *testing.T) {
 
 func TestWeightLegend(t *testing.T) {
 	l := weightLegend()
-	for _, want := range []string{"cheap", "moderate", "costly", "recursive"} {
+	for _, want := range []string{"cheap", "moderate", "costly", "grows with your data"} {
 		if !strings.Contains(l, want) {
 			t.Errorf("weightLegend() missing %q: %s", want, l)
+		}
+	}
+}
+
+// Each cost tier has its own glyph, so the tiers stay apart without colour
+// (mono) in the legend and on the graph rows that use the same markers.
+func TestCostLegendDistinctInMono(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Mono())
+	seen := map[rune]string{}
+	for name, b := range map[string]costBucket{"cheap": bucketCheap, "moderate": bucketModerate, "costly": bucketExpensive, "grows with your data": bucketRecursive} {
+		g := bucketGlyph(b)
+		if prev, dup := seen[g]; dup {
+			t.Errorf("%s and %s share glyph %q", prev, name, g)
+		}
+		seen[g] = name
+		if !strings.Contains(ansi.Strip(weightLegend()), string(g)+" "+name) {
+			t.Errorf("legend does not pair %q with %q: %s", g, name, ansi.Strip(weightLegend()))
 		}
 	}
 }

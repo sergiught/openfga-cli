@@ -15,6 +15,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -49,6 +51,9 @@ type start struct {
 	dir  string
 	list *uilist.List
 	step startStep
+	// fork is the Auth0 rule fork in progress, kept so that esc on the file
+	// name returns to the preview it came from.
+	fork *ruleFork
 	// recent is what the list was built from, so a missing file can be dropped
 	// from the screen without re-reading the list.
 	recent []string
@@ -70,6 +75,8 @@ func newStart(s *Session, opts Options) *start {
 		dir = abs
 	}
 	l := uilist.New()
+	l.HideTitleBar()
+	l.SetName("start")
 	l.SetFilterPlaceholder("filter files")
 	l.SetCompact(true)
 	c := &start{s: s, opts: opts, dir: dir, list: l, recent: loadRecent(opts.RecentFile)}
@@ -95,7 +102,10 @@ func (c *start) scan() {
 func (c *start) fill() {
 	var items []uilist.Item
 	heading := func(text string) {
-		items = append(items, uilist.Item{TitleText: style.Faint.Render(text), Filter: headingFilter})
+		if len(items) > 0 {
+			items = append(items, uilist.Item{Filter: headingFilter, Heading: true})
+		}
+		items = append(items, uilist.Item{TitleText: style.Faint.Render(text), Filter: headingFilter, Heading: true})
 	}
 	add := func(title, id string) {
 		items = append(items, uilist.Item{TitleText: title, Filter: title, ID: id})
@@ -128,7 +138,7 @@ func (c *start) fill() {
 		heading("FOUND HERE")
 	}
 	for _, f := range found {
-		add(fmt.Sprintf("%s · %s", style.SanitizeTerminal(f.path), mapping.Plural(f.rules, "rule")), filepath.Join(c.dir, f.path))
+		add(style.SanitizeTerminal(f.path)+"  "+mapping.Plural(f.rules, "rule"), filepath.Join(c.dir, f.path))
 	}
 
 	heading("NEW")
@@ -159,14 +169,14 @@ func recentPath(path, dir, home string) string {
 	return style.SanitizeTerminal(shown)
 }
 
-// recentRow is "path · N rules", or the path alone for a file that is not a
+// recentRow is "path  N rules", or the path alone for a file that is not a
 // mapping (it still opens, in load-error mode, which says why). A row wider
 // than w drops the path's leading folders for "…", so the file's name and
 // rule count stay on screen; w < 1 is no limit.
 func recentRow(shown string, rules int, mapped bool, w int) string {
 	suffix := ""
 	if mapped {
-		suffix = " · " + mapping.Plural(rules, "rule")
+		suffix = "  " + mapping.Plural(rules, "rule")
 	}
 	sep := string(filepath.Separator)
 	segs := strings.Split(shown, sep)
@@ -208,12 +218,18 @@ func (c *start) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return cmd
+		return c.list.Update(k)
 	}
 	switch k.String() {
-	case "esc", "q", "ctrl+c":
+	case "esc":
+		if c.list.FilterApplied() { // the first esc clears the filter, as in the playground
+			c.list.ResetFilter()
+			c.skipHeading(1)
+			return nil
+		}
+		c.s.post(doneMsg{})
+		return nil
+	case "q", "ctrl+c":
 		c.s.post(doneMsg{})
 		return nil
 	case "o":
@@ -228,7 +244,8 @@ func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 		switch it.ID {
 		case newEventsID:
 			c.step = stepFork
-			c.s.post(openMsg{c: newRuleFork(c.s, false)})
+			c.fork = newRuleFork(c.s, false)
+			c.s.post(openMsg{c: c.fork})
 		case newBlankID:
 			c.step = stepNameBlank
 			c.s.post(openMsg{c: newNameFile(c.s, c.dir)})
@@ -239,7 +256,7 @@ func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	cmd := c.list.Update(k)
 	switch k.String() {
-	case "up", "k", "pgup", "home":
+	case "up", "k", "pgup", "home", "ctrl+u":
 		c.skipHeading(-1)
 	default:
 		c.skipHeading(1)
@@ -297,6 +314,12 @@ func (c *start) childClosed(result any) {
 		// Backed out of the fork or of the name: whatever the fork added goes
 		// with it.
 		*c.s.Doc = mapping.Document{}
+		if step == stepNameAuth0 && c.fork != nil && c.fork.recipe != nil {
+			// One step back from the name is the preview that was accepted.
+			c.step = stepFork
+			c.fork.resume = true
+			c.s.post(openMsg{c: c.fork})
+		}
 	}
 }
 
@@ -315,25 +338,41 @@ func (c *start) View(width, height int) string {
 	return fitHeight(c.list.View(), max(height, 1))
 }
 
+func (c *start) shownList() *uilist.List { return c.list }
+
 func (c *start) Keys() []string {
-	return []string{"↵ open", "o browse", "/ filter", "esc quit"}
+	if c.filtering() {
+		// o types a letter here, enter keeps the filter and esc clears it.
+		return listKeys(c.list, nil)
+	}
+	if c.list.FilterApplied() {
+		return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc clear filter"}
+	}
+	return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "q quit"}
 }
 
 func (c *start) heading() (string, string) {
-	return "Mappings", "Open a mapping file, or start a new one."
+	return "Mappings", "open a mapping file, or start a new one"
 }
 
 func (c *start) filtering() bool { return c.list.SettingFilter() }
 
+func (c *start) filterView(w int) string { return c.list.FilterView(w) }
+
 // startScreen hosts start and the components it opens: the program until a
 // file is chosen.
 type startScreen struct {
-	opts   Options
-	st     *Stack
-	sh     *shell.Shell
-	toasts toast.Model
-	width  int
-	height int
+	opts    Options
+	st      *Stack
+	sh      *shell.Shell
+	toasts  toast.Model
+	width   int
+	height  int
+	help    bool
+	helpOff int // how far the help is scrolled
+	guard   hit.Repeat
+	drag    string // the scrollbar held, "" for none
+	hover   string // the region under the pointer
 
 	// chosen is what the screen closed with, and quit says it closed with
 	// nothing; App reads chosen, and tea.Quit ends the program for quit.
@@ -354,16 +393,44 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		h.width, h.height = m.Width, m.Height
 		h.sh.SetSize(m.Width, m.Height)
+		h.toasts.SetWidth(m.Width)
 		return toastCmd
 	case tea.KeyPressMsg:
+		h.setHover("")
 		// ctrl+c quits from anywhere, whatever child has the keys.
 		if m.String() == "ctrl+c" {
 			h.quit = true
 			return tea.Quit
 		}
+		if h.help {
+			_, dh := h.helpSize()
+			h.help, h.helpOff = helpScroll(m.String(), h.helpOff, helpPage(dh))
+			return toastCmd
+		}
+		if m.String() == "?" && !h.st.Typing() {
+			h.help, h.helpOff = true, 0
+			h.setHover("")
+			return toastCmd
+		}
+	case tea.MouseClickMsg:
+		return tea.Batch(toastCmd, h.press(m))
+	case tea.MouseWheelMsg:
+		h.wheel(m)
+		return toastCmd
+	case tea.MouseMotionMsg:
+		h.motion(m)
+		return toastCmd
+	case tea.MouseReleaseMsg:
+		h.drag = ""
+		return toastCmd
 	}
 	cmd, out := h.st.Update(msg)
-	cmds := []tea.Cmd{toastCmd, cmd}
+	return tea.Batch(toastCmd, h.finish(cmd, out))
+}
+
+// finish acts on what the stack settled and returned.
+func (h *startScreen) finish(cmd tea.Cmd, out Outcome) tea.Cmd {
+	cmds := []tea.Cmd{cmd}
 	for _, t := range out.Toasts {
 		lvl := toast.Info
 		if t.Err {
@@ -389,29 +456,128 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 
 func (h *startScreen) View() string {
 	if h.width < minWidth || h.height < minHeight {
-		return lipgloss.Place(h.width, h.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×16"))
+		return tooSmallView(h.width, h.height)
 	}
-	h.sh.SetSidebar(nil, nil, "")
-	h.sh.SetBrand("", h.opts.Version)
-	h.sh.SetMain(strings.Join(h.st.Titles(), " › "), h.body())
-	h.sh.SetStatus(shell.Status{Keys: h.st.Keys()})
+	h.sh.SetSidebar(nil)
+	h.sh.SetBrand(h.opts.Version, h.opts.Server)
+	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " ▸ ")), h.body())
+	beside, _ := h.subtitle()
+	h.sh.SetMainSubtitle(beside)
+	h.sh.SetMainFilter(h.st.Filter())
+	h.sh.SetMainFilterTyping(h.st.Filtering())
+	keys := h.st.Keys()
+	if !h.st.Typing() {
+		keys = append(keys, "? help")
+	}
+	if h.help {
+		keys = []string{helpCloseHint}
+	}
+	h.sh.SetStatus(shell.Status{Keys: keys})
 	h.sh.SetDialog("", "")
+	if h.help {
+		hw, hh := h.helpSize()
+		if h.width < helpWideBelow {
+			h.sh.SetWideDialog("Help", h.helpBody(hw, hh))
+		} else {
+			h.sh.SetDialog("Help", h.helpBody(hw, hh))
+		}
+		h.sh.SetDialogButtons(helpButtons)
+	}
 	h.sh.SetToast(h.toasts.View())
+	h.sh.SetMessage(h.toasts.Line())
 	h.sh.SetFocus(shell.FocusPanel)
 	return h.sh.View()
 }
 
 func (h *startScreen) body() string {
-	mw, mh := h.sh.MainSize()
-	if h.sh.Collapsed() {
-		mh--
-	}
+	mw, mh := h.sh.MainSize() // already leaves room for the collapsed nav strip
 	mh = max(mh, 1)
+	head := h.head(mw, mh)
+	rows := max(mh-rowsAbove(head), 1)
+	return hit.Area("editor", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(head+h.st.View(mw, rows), mh)))
+}
+
+// helpSize is the interior of the help dialog.
+func (h *startScreen) helpSize() (int, int) {
+	return h.sh.DialogRoom(helpButtons, "", h.width < helpWideBelow)
+}
+
+// helpBody is what ? shows on the start screen: the keys of the step under it,
+// then what it explains, scrolled to helpOff.
+func (h *startScreen) helpBody(dw, dh int) string {
+	var lines []string
+	hints := h.st.Keys()
+	if h.st.Filter() != nil {
+		hints = append(hints, "ctrl+d/u half a page")
+	}
+	for _, hint := range append(hints, "ctrl+c quit") {
+		key, label := splitHint(hint)
+		if key != "?" {
+			lines = append(lines, icons.ASCII(fmt.Sprintf("%-10s%s", key, label)))
+		}
+	}
+	body := strings.Join(lines, "\n")
+	if title, text, ok := h.st.Help(); ok {
+		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text)
+	}
+	body += "\n\n" + shell.MouseHelp()
+	lines = strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
+	h.helpOff = min(h.helpOff, max(len(lines)-dh, 0))
+	return scrolled(lines, h.helpOff, dh)
+}
+
+// subtitle is the component's, beside the title when it is one line that fits
+// there and above the component otherwise.
+func (h *startScreen) subtitle() (beside, below string) {
+	_, sub := h.st.Heading()
+	mw, _ := h.sh.MainSize()
+	need := lipgloss.Width(strings.Join(h.st.Titles(), " ▸ ")) + 2 + lipgloss.Width(sub)
+	if h.st.Filter() != nil {
+		need += filterRoom
+	}
+	if strings.Contains(sub, "\n") || need > mw {
+		return "", sub
+	}
+	return sub, ""
+}
+
+// head is what stands above the component.
+func (h *startScreen) head(mw, mh int) string {
 	var head string
-	if _, sub := h.st.Heading(); sub != "" {
+	if _, sub := h.subtitle(); sub != "" {
 		head = style.Subtitle.Width(mw).Render(sub) + "\n\n"
 	}
-	rows := max(mh-lipgloss.Height(head)+1, 1)
-	return fitHeight(head+h.st.View(mw, rows), mh)
+	if h.st.Depth() == 1 {
+		head += startIntro(mw, mh-rowsAbove(head)-startListRows)
+	}
+	return head
+}
+
+// startListRows is what the files and the two ways to begin keep under the
+// introduction.
+const startListRows = 8
+
+// startIntro says what a mapping is, for someone who has never seen one, as
+// far as room rows allow: the example goes first, and a pane too short for
+// both sentences keeps the first.
+func startIntro(width, room int) string {
+	wrap := style.Subtitle.Width(max(width, 1))
+	const what = `A mapping turns events, such as "user joined org", into tuples.`
+	first := wrap.Render(what)
+	both := wrap.Render(what + " Each rule says which events it takes and what they write.")
+	// In the colours the preview shows a file and its tuples in.
+	arrow := style.Faint.Render(icons.ASCII(" → "))
+	example := "user joined org" + arrow + style.Key.Render("rule") + arrow +
+		paintPart(style.TupleUser, "user:anne") + " " + paintPart(style.TupleRelation, "member") +
+		" " + paintPart(style.TupleObject, "org:acme")
+	for _, parts := range [][]string{{both, example}, {both}, {first}} {
+		if len(parts) == 2 && lipgloss.Width(example) > width {
+			continue
+		}
+		intro := strings.Join(parts, "\n\n")
+		if lipgloss.Height(intro)+1 <= room {
+			return intro + "\n\n"
+		}
+	}
+	return ""
 }

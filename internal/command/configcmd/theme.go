@@ -2,6 +2,7 @@ package configcmd
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -27,8 +28,10 @@ func NewTheme(c *cli.CLI) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg := c.Config
 			current := cfg.Theme
-			if current == "" {
-				current = theme.Default().Name
+			// With no usable theme in the config, what is in use depends on the
+			// terminal: mono on one with only 16 colours.
+			if !slices.Contains(theme.Names(), current) {
+				current = style.Active.Name
 			}
 			if len(args) == 0 {
 				if c.JSON || c.YAML {

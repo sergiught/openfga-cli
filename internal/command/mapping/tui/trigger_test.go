@@ -8,7 +8,12 @@ import (
 
 func freshRule() *mapping.Document { return &mapping.Document{Rules: []mapping.Rule{{}}} }
 
-func openTrigger(s *Session) component { return newTriggerForm(s, Focus{}) }
+// openTrigger is the form as a new rule has it, starting in Rule name.
+func openTrigger(s *Session) component {
+	c := newTriggerForm(s, Focus{})
+	c.form.FocusIndex(0)
+	return c
+}
 
 func TestApplyEventTypeAutoFillsNameAndWhen(t *testing.T) {
 	r := &mapping.Rule{}

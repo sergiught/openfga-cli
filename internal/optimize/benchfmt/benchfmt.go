@@ -150,7 +150,7 @@ func Render(w io.Writer, r *bench.Result) error {
 		return err
 	}
 	if err := renderAnswers(w, "Unstable answers",
-		"the original model answered these differently across re-runs, or they cannot reach a rewritten relation; not counted as changed", r.Unstable); err != nil {
+		"the original model answered these differently across re-runs, or they can't reach a rewritten relation; not counted as changed", r.Unstable); err != nil {
 		return err
 	}
 
@@ -301,27 +301,32 @@ func Totals(r *bench.Result) []string {
 	}
 }
 
-// answersLabel counts every query actually compared: the timed checks plus
-// the untimed probes. "all" is only printed when nothing is unstable or
-// changed.
+// answersLabel is the plain commands' Answers line, which also counts the
+// unstable answers.
 func answersLabel(r *bench.Result) string {
+	all := fmt.Sprintf("all %d unchanged", len(r.Checks))
+	if r.Probes > 0 {
+		all = fmt.Sprintf("all %s and %s unchanged", Plural(len(r.Checks), "check"), Plural(r.Probes, "probe"))
+	}
+	s := answers(r, all)
+	if n := len(r.Unstable); n > 0 {
+		s += fmt.Sprintf(" · %d unstable", n)
+	}
+	return s
+}
+
+// answers counts every query actually compared, the timed checks and the
+// untimed probes, and says how they came out. all is the words for when every
+// one is the same, which is only said when nothing is unstable or changed.
+func answers(r *bench.Result, all string) string {
 	compared := len(r.Checks) + r.Probes
-	changed, unstable := len(r.Mismatches), len(r.Unstable)
-	var s string
 	switch {
 	case compared == 0:
 		return style.Failure.Render("none compared")
-	case changed > 0:
-		s = style.Failure.Render(fmt.Sprintf("%d changed", changed))
-	case unstable > 0:
-		s = fmt.Sprintf("%d unchanged", compared-unstable)
-	case r.Probes > 0:
-		s = fmt.Sprintf("all %s and %s unchanged", Plural(len(r.Checks), "check"), Plural(r.Probes, "probe"))
-	default:
-		s = fmt.Sprintf("all %d unchanged", compared)
+	case len(r.Mismatches) > 0:
+		return style.Failure.Render(fmt.Sprintf("%d changed", len(r.Mismatches)))
+	case len(r.Unstable) > 0:
+		return fmt.Sprintf("%d unchanged", compared-len(r.Unstable))
 	}
-	if unstable > 0 {
-		s += fmt.Sprintf(" · %d unstable", unstable)
-	}
-	return s
+	return all
 }

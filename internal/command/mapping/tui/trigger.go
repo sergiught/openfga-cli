@@ -4,9 +4,12 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // SetSample attaches event to r as its sample and, when the event names its
@@ -50,17 +53,55 @@ type triggerForm struct {
 	at        Focus
 	form      *field.Form
 	pathField int
+
+	// What is wrong with When, and what it was worked out from. A new sample
+	// is always a new pointer, while its label may be the old one.
+	wrong, wrongWhen string
+	wrongSample      *mapping.Sample
 }
 
 func newTriggerForm(s *Session, at Focus) *triggerForm {
 	c := &triggerForm{s: s, at: at, form: buildTriggerForm()}
+	c.form.SetName("f")
 	// Reset before SetValues, never after: Reset clears the values along with
 	// the errors and the focus.
 	c.form.Reset()
 	if r := s.rule(at.Rule); r != nil {
 		c.form.SetValues([]string{r.Name, r.When})
+		// An existing rule is opened to change what it matches, and typing into
+		// the name would rename it. A new one is named first.
+		if !r.New {
+			c.form.FocusIndex(1)
+		}
 	}
 	return c
+}
+
+// whenFault is the sentence for what is wrong with the rule's When, "" when
+// nothing is. The rule's sample is run too: an unknown name only fails then.
+func (c *triggerForm) whenFault() string {
+	r := c.s.rule(c.at.Rule)
+	if r == nil {
+		return ""
+	}
+	if r.When == c.wrongWhen && r.Sample == c.wrongSample {
+		return c.wrong
+	}
+	c.wrong, c.wrongWhen, c.wrongSample = "", r.When, r.Sample
+	var event map[string]any
+	if r.Sample != nil {
+		event = r.Sample.Event
+	}
+	// Alone, with a tuple that cannot fail, so the only expression is When.
+	alone := &mapping.Document{Rules: []mapping.Rule{{Name: "r", When: r.When,
+		Tuples: []mapping.Tuple{{User: "user:a", Relation: "r", Object: "o:b"}}}}}
+	for _, d := range mapping.Evaluate(c.s.Ctx, alone, event).Diagnostics {
+		if say, _, _, ok := expressionFault(d.Message); ok {
+			c.wrong = say
+			break
+		}
+	}
+	return c.wrong
 }
 
 func (c *triggerForm) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -103,25 +144,23 @@ func (c *triggerForm) key(k tea.KeyPressMsg) tea.Cmd {
 		c.s.post(openMsg{c: newEventPick(c.s, c.at, false)})
 		return nil
 	case "ctrl+p":
-		p, why := newPathPicker(c.s, c.at)
-		if p == nil {
-			c.s.post(toastMsg{text: why, err: true})
-			return nil
+		if openPathPicker(c.s, c.at) {
+			c.pathField = c.form.FocusedIndex()
 		}
-		c.pathField = c.form.FocusedIndex()
-		c.s.post(openMsg{c: p})
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *triggerForm) formChanged() tea.Cmd {
+	c.commit()
 	// A form submits on enter at its last field, and a submitted form stops
 	// accepting keys, so a submit is the exit esc already performs.
 	if c.form.Completed() {
-		c.commit()
 		c.s.post(doneMsg{})
-		return nil
 	}
-	c.commit()
-	return cmd
+	return nil
 }
 
 // commit writes the form back into the rule, untrimmed as it always was.
@@ -139,18 +178,28 @@ func (c *triggerForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *triggerForm) shownForm() *field.Form { return c.form }
+
 func (c *triggerForm) View(width, height int) string {
 	c.form.SetWidth(width)
+	var under string
+	if say := c.whenFault(); say != "" {
+		// When is the last field, so this is right under it.
+		under = lipgloss.NewStyle().Foreground(style.Red).Render(
+			wrapText("  "+Glyph(icons.I().Cross, say), width))
+		height -= lipgloss.Height(under)
+		under = "\n" + under
+	}
 	c.form.SetHeight(height)
-	return c.form.View()
+	return c.form.View() + under
 }
 
 func (c *triggerForm) Keys() []string {
-	return []string{"tab next", "ctrl+e pick event", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+e pick event", "ctrl+p insert path", "esc done"})
 }
 
 func (c *triggerForm) heading() (string, string) {
-	return "Trigger", "Name the rule, and say which events it matches."
+	return "Trigger", "Name the rule, and say which events it matches"
 }
 
 func (c *triggerForm) typing() bool { return true }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 )
 
@@ -134,7 +135,9 @@ func pagePath(ref string) (string, error) {
 	}
 	u, err := url.Parse(ref)
 	if err != nil {
-		return "", fmt.Errorf("invalid docs page reference %q: %w", ref, err)
+		// The reason alone: the parser's error repeats the reference, and its reason
+		// a piece of it.
+		return "", errors.New("invalid docs page reference: " + apilog.ParseReason(err))
 	}
 	p := u.Path
 	switch {

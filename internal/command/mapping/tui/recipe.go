@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // recipeView shows the worked mapping for a catalog event before anything is
@@ -24,10 +26,10 @@ import (
 type recipeView struct {
 	s *Session
 	e auth0.Event
-	// off is how far the body is scrolled, and maxOff how far it can go. The
-	// second is measured by View, since how tall the body is depends on the
-	// width it is given.
-	off, maxOff int
+	// off is how far the body is scrolled, maxOff how far it can go and page how
+	// far a page key takes it. The last two are measured by View, since how tall
+	// the body is depends on the width it is given.
+	off, maxOff, page int
 }
 
 func newRecipeView(s *Session, e auth0.Event) *recipeView {
@@ -41,13 +43,17 @@ func (c *recipeView) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "up", "k":
-		if c.off > 0 {
-			c.off--
-		}
+		c.scroll(-1)
 	case "down", "j":
-		if c.off < c.maxOff {
-			c.off++
-		}
+		c.scroll(1)
+	case "pgup":
+		c.scroll(-c.page)
+	case "pgdown":
+		c.scroll(c.page)
+	case "home", "g":
+		c.off = 0
+	case "end", "G":
+		c.off = c.maxOff
 	case "esc":
 		c.s.post(doneMsg{})
 	case "m":
@@ -62,6 +68,9 @@ func (c *recipeView) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	return c, nil
 }
+
+// View clamps the offset at the other end.
+func (c *recipeView) scroll(rows int) { c.off = max(min(c.off+rows, c.maxOff), 0) }
 
 // accept appends the rule and closes with it.
 func (c *recipeView) accept() {
@@ -96,22 +105,23 @@ func (c *recipeView) View(width, height int) string {
 	// Wrap the way the host's frame would, so the rows counted here are the
 	// rows drawn.
 	lines := strings.Split(lipgloss.NewStyle().Width(width).Render(c.body(width)), "\n")
-	c.maxOff = max(len(lines)-height, 0)
+	// Two rows of the window may say how much is out of it.
+	c.maxOff, c.page = max(len(lines)-height, 0), max(height-2, 1)
 	c.off = min(c.off, c.maxOff)
 
-	// ⋯ and its two-column indent are the playground's marker (see capLinesAt),
-	// so that "there is more than fits" looks the same wherever the CLI says it.
-	// The count stays: the user is deciding whether the rest is worth scrolling
-	// or resizing for. The markers replace rows rather than adding them, since
-	// an added row would cost the very room it accounts for.
+	// The markers are the rule list's ("↑ N more", "↓ N more"; see moreMark), so
+	// that "there is more than fits" looks the same on every screen. The count
+	// stays: the user is deciding whether the rest is worth scrolling or
+	// resizing for. The markers replace rows rather than adding them, since an
+	// added row would cost the very room it accounts for.
 	if c.off > 0 {
 		lines = lines[c.off:]
-		lines[0] = style.Faint.Render(fmt.Sprintf("  ⋯ %d above", c.off))
+		lines[0] = moreMark("↑", c.off)
 	}
 	if len(lines) > height {
 		hidden := len(lines) - height + 1
 		lines = lines[:height]
-		lines[height-1] = style.Faint.Render(fmt.Sprintf("  ⋯ %d more", hidden))
+		lines[height-1] = moreMark("↓", hidden)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -147,9 +157,9 @@ func (c *recipeView) Keys() []string {
 func (c *recipeView) heading() (string, string) {
 	title := style.SanitizeTerminal(c.e.Type)
 	if !c.e.Recipe.Maps() {
-		return title, "Why this event maps to no tuples."
+		return title, "Why this event maps to no tuples"
 	}
-	return title, "A ready-made mapping for this event."
+	return title, "A ready-made mapping for this event"
 }
 
 // isDialog draws the view as a card: it concerns a rule that does not exist
@@ -177,7 +187,7 @@ func (c *recipeView) body(cw int) string {
 	// what this mapping misses, read with the mapping in view.
 	if c.e.Recipe.Warn != "" {
 		parts = append(parts, style.Warn.Render("! the gap this leaves")+"\n"+
-			style.Subtitle.Width(cw).Render(clean(c.e.Recipe.Warn)))
+			style.Subtitle.Width(cw).Render(sanitizeKeepingLines(c.e.Recipe.Warn)))
 	}
 	if c.e.Recipe.Maps() {
 		parts = append(parts, style.Faint.Render("? why this mapping"))
@@ -212,9 +222,10 @@ func (c *recipeView) recipeMappingBlock(cw int) string {
 	// label, so a source path tacked onto the same line has nothing left to fit
 	// in and would run past cw. A path indented on the line below has the full
 	// cw to itself instead.
+	parts := map[string]color.Color{"user": style.TupleUser, "relation": style.TupleRelation, "object": style.TupleObject}
 	row := func(name, value, template string) []string {
 		return []string{
-			label.Render(name) + style.Value.Render(picker.Clamp(clean(value), cw-9)),
+			label.Render(name) + viz.Fg(parts[name], picker.Clamp(clean(value), cw-9)),
 			source.Render("  " + picker.Clamp(clean(sourcePath(template)), cw-2)),
 		}
 	}
@@ -241,6 +252,9 @@ func (c *recipeView) recipeMappingBlock(cw int) string {
 	tupleRows := func(templates []mapping.Tuple, values []tupleValue) {
 		mixed := tupleVerb(r, templates) == "writes or deletes"
 		for i, t := range templates {
+			if i > 0 {
+				lines = append(lines, "") // a gap, so two tuples do not read as six rows
+			}
 			user, relation, object := t.User, t.Relation, t.Object
 			if v := values[i].tuple; v != nil {
 				user, relation, object = v.User, v.Relation, v.Object

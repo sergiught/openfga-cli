@@ -14,6 +14,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 func TestPlaygroundSubcommandRegistered(t *testing.T) {
@@ -227,5 +229,114 @@ func TestExampleLinesPreserveRelativeIndentation(t *testing.T) {
 	}
 	if lines[1].text != "  --client-id abc \\" || lines[2].text != "  --token-url https://issuer.example" {
 		t.Fatalf("continuation indentation lost: %#v", lines)
+	}
+}
+
+// colorEnv turns colour on for the test and restores the style's light flag and
+// theme on cleanup.
+func colorEnv(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		style.SetLight(false)
+		style.Apply(theme.Default())
+	})
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("FORCE_COLOR", "")
+}
+
+func isLightBg(t *testing.T, name string) bool {
+	t.Helper()
+	l, _ := theme.GetVariant(name, true)
+	lr, lg, lb, _ := l.BgBase.RGBA()
+	r, g, b, _ := style.BgBase.RGBA()
+	return r == lr && g == lg && b == lb
+}
+
+func TestApplyEnvironmentAppearance(t *testing.T) {
+	run := func(t *testing.T, mut func(*cli.CLI)) error {
+		t.Helper()
+		colorEnv(t)
+		a := cli.New(log.New(io.Discard), config.New(), "test")
+		mut(a)
+		return New(a).applyEnvironment()
+	}
+
+	for name, tc := range map[string]struct {
+		flag, config string
+		light        bool
+	}{
+		"unset":              {},
+		"flag light":         {flag: "light", light: true},
+		"flag dark":          {flag: "dark"},
+		"flag auto":          {flag: "auto"},
+		"config light":       {config: "light", light: true},
+		"flag beats config":  {flag: "dark", config: "light"},
+		"bogus config: auto": {config: "bogus"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := run(t, func(a *cli.CLI) { a.AppearanceName, a.Config.Appearance = tc.flag, tc.config })
+			if err != nil || style.IsLight() != tc.light || isLightBg(t, "aurora") != tc.light {
+				t.Fatalf("err=%v light=%v, want light=%v", err, style.IsLight(), tc.light)
+			}
+		})
+	}
+	t.Run("the light variant of a chosen theme", func(t *testing.T) {
+		err := run(t, func(a *cli.CLI) { a.AppearanceName = "light"; a.ThemeName = "gruvbox" })
+		if err != nil || !isLightBg(t, "gruvbox") {
+			t.Fatalf("err=%v light=%v", err, style.IsLight())
+		}
+	})
+	t.Run("bogus flag is a usage error", func(t *testing.T) {
+		err := run(t, func(a *cli.CLI) { a.AppearanceName = "bogus" })
+		if err == nil || clierr.Code(err) != clierr.CodeUsage {
+			t.Fatalf("err = %v, want usage error", err)
+		}
+		for _, w := range []string{"auto", "dark", "light"} {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("error %q should name %q", err, w)
+			}
+		}
+	})
+	for name, off := range map[string]func(*testing.T, *cli.CLI){
+		"--no-color": func(_ *testing.T, a *cli.CLI) { a.NoColor = true },
+		"--plain":    func(_ *testing.T, a *cli.CLI) { a.Plain = true },
+		"NO_COLOR":   func(t *testing.T, _ *cli.CLI) { t.Setenv("NO_COLOR", "1") },
+	} {
+		t.Run("bogus flag is a usage error without colour: "+name, func(t *testing.T) {
+			err := run(t, func(a *cli.CLI) { a.AppearanceName = "bogus"; off(t, a) })
+			if err == nil || clierr.Code(err) != clierr.CodeUsage {
+				t.Fatalf("err = %v, want usage error", err)
+			}
+			if style.Active.Name != "mono" {
+				t.Errorf("theme = %s, want mono: the error is printed without colour too", style.Active.Name)
+			}
+		})
+	}
+	t.Run("unknown theme flag under light still errors", func(t *testing.T) {
+		err := run(t, func(a *cli.CLI) { a.AppearanceName = "light"; a.ThemeName = "nope" })
+		if err == nil || !isLightBg(t, "aurora") {
+			t.Fatalf("err=%v, want error with light default applied", err)
+		}
+	})
+}
+
+// The banner is part of the help, so it follows the flags like the rest of it.
+func TestHelpBannerFollowsTheFlags(t *testing.T) {
+	for _, args := range [][]string{{"--appearance", "light"}, {"--theme", "gruvbox"}} {
+		colorEnv(t)
+		a := cli.New(log.New(io.Discard), config.New(), "test")
+		c := New(a)
+		var out bytes.Buffer
+		c.cmd.SetOut(&out)
+		c.cmd.SetArgs(append(args, "--help"))
+		if err := c.cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if want := style.Gradient("ofga"); !strings.Contains(out.String(), want) {
+			t.Errorf("%v: the banner is not in the chosen colours, want %q in it", args, want)
+		}
+		style.SetLight(false)
+		style.Apply(theme.Default())
 	}
 }

@@ -17,9 +17,10 @@ import (
 // tuples were once reachable only by a chord from inside the form, which read
 // as absent rather than hidden.
 type iterHub struct {
-	s   *Session
-	at  Focus
-	hub *picker.Picker
+	s     *Session
+	at    Focus
+	hub   *picker.Picker
+	shown pickerView
 }
 
 func newIterHub(s *Session, at Focus) *iterHub {
@@ -32,6 +33,8 @@ func newIterHub(s *Session, at Focus) *iterHub {
 func (c *iterHub) sync() {
 	cursor := c.hub.Cursor()
 	c.hub = picker.New(c.rows())
+	c.hub.Columns = true
+	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
 
@@ -70,14 +73,13 @@ func (c *iterHub) Update(msg tea.Msg) (component, tea.Cmd) {
 // key handles the hub. Source and As open the same two-field form, focused on
 // the row chosen: they are one edit in mapper's YAML.
 func (c *iterHub) key(k tea.KeyPressMsg) {
+	if c.hub.Key(k.String()) {
+		return
+	}
 	switch k.String() {
-	case "up", "k":
-		c.hub.Move(-1)
-	case "down", "j":
-		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		switch c.hub.Selected().Value {
 		case "source":
 			c.openForm(0)
@@ -102,27 +104,29 @@ func (c *iterHub) openForm(focus int) {
 	}
 }
 
-func (c *iterHub) View(width, height int) string { return pickerWindow(c.hub, width, height) }
+func (c *iterHub) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
+
+func (c *iterHub) View(width, height int) string { return c.shown.Draw(c.hub, width, height) }
 
 func (c *iterHub) Keys() []string { return []string{"↑↓ move", "↵ select", "esc back", "? help"} }
 
 // heading is not "repeat this rule's tuples": an iterator carries its own tuple
 // list, and the rule's own tuples are written once regardless.
 func (c *iterHub) heading() (string, string) {
-	return "Iterator", "Write a separate set of tuples for each item in a list."
+	return "Iterator", "Write a separate set of tuples for each item in a list"
 }
 
 func (c *iterHub) help() (string, string) {
 	return "Iterator", "Some events carry a list — a user's identities, the applications a " +
 		"connection is enabled for — and one relationship per entry in it.\n\n" +
 		"Source is the list. As names one entry, so the tuples below can read from it; it " +
-		"cannot be input or variables, which it would hide. Those tuples are written once per " +
+		"can't be input or variables, which it would hide. Those tuples are written once per " +
 		"item; the rule's own are written once.\n\n" +
 		"  source: input.data.object.identities\n" +
 		"  as: identity\n" +
 		"  user:{{ identity.user_id }}  identity  connection:{{ identity.connection }}\n\n" +
 		fmt.Sprintf("Two limits bound the list, and no sample is big enough to show them: "+
-			"mapper walks at most %d items, and one event may produce up to %d tuples by "+
+			"the list may have at most %d items, and one event may produce up to %d tuples by "+
 			"default (the host can change it) — two per item runs out at %d. Either overrun fails the event outright.",
 			mapping.MaxIteratorItems, mapping.MaxTuples, mapping.MaxTuples/2)
 }
@@ -143,6 +147,7 @@ type iterForm struct {
 	at        Focus
 	form      *field.Form
 	pathField int
+	openedAt  string // the source as the form was opened
 }
 
 func newIterForm(s *Session, at Focus, focus int) *iterForm {
@@ -154,10 +159,11 @@ func newIterForm(s *Session, at Focus, focus int) *iterForm {
 	if r.Iterator != nil {
 		src, as = r.Iterator.Source, r.Iterator.As
 	}
-	c := &iterForm{s: s, at: at, form: buildIterForm()}
+	c := &iterForm{s: s, at: at, form: buildIterForm(), openedAt: src}
 	c.form.Reset() // clears values, so it must come first
 	c.form.SetValues([]string{src, as})
 	c.form.FocusIndex(focus)
+	c.form.SetName("f")
 	return c
 }
 
@@ -183,37 +189,46 @@ func (c *iterForm) Update(msg tea.Msg) (component, tea.Cmd) {
 func (c *iterForm) key(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "esc":
-		c.commit()
-		c.s.post(doneMsg{})
+		c.leave()
 		return nil
 	case "ctrl+p":
 		// The source reads the event, not an item, so the picker is at rule
 		// scope.
-		p, why := newPathPicker(c.s, Focus{Rule: c.at.Rule})
-		if p == nil {
-			c.s.post(toastMsg{text: why, err: true})
-			return nil
+		if openPathPicker(c.s, Focus{Rule: c.at.Rule}) {
+			c.pathField = c.form.FocusedIndex()
 		}
-		c.pathField = c.form.FocusedIndex()
-		c.s.post(openMsg{c: p})
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *iterForm) formChanged() tea.Cmd {
 	if c.form.Completed() {
-		c.commit()
-		c.s.post(doneMsg{})
+		c.leave()
 		return nil
 	}
 	c.commitLive()
-	return cmd
+	return nil
+}
+
+// leave commits and closes the form. What the commit has to ask opens after
+// that, over the hub.
+func (c *iterForm) leave() {
+	ask := c.commit()
+	c.s.post(doneMsg{})
+	if ask != nil {
+		c.s.post(openMsg{c: ask})
+	}
 }
 
 // commit writes the form back, dropping the iterator when the source is blank:
-// an iterator with no source is the absence of one, and mapper rejects it.
-func (c *iterForm) commit() {
+// an iterator with no source is the absence of one, and mapper rejects it. One
+// with tuples is not dropped here: commit returns the question to ask first.
+func (c *iterForm) commit() *confirmDelete {
 	r := c.s.rule(c.at.Rule)
 	if r == nil {
-		return
+		return nil
 	}
 	v := c.form.Values()
 	v[0] = c.form.Source(0) // as written until edited: the area shows it sanitized
@@ -221,12 +236,15 @@ func (c *iterForm) commit() {
 	switch {
 	case src == "":
 		if r.Iterator == nil {
-			return
+			return nil
+		}
+		if len(r.Iterator.Tuples) > 0 {
+			return c.askToDrop(r.Iterator, as)
 		}
 		r.Iterator = nil
 	// Trimmed, like the form's: a source from a block scalar ends in a newline.
 	case r.Iterator != nil && strings.TrimSpace(r.Iterator.Source) == src && r.Iterator.As == as:
-		return
+		return nil
 	default:
 		if r.Iterator == nil {
 			r.Iterator = &mapping.Iterator{}
@@ -234,6 +252,32 @@ func (c *iterForm) commit() {
 		r.Iterator.Source, r.Iterator.As = src, as
 	}
 	c.s.post(docChangedMsg{})
+	return nil
+}
+
+// askToDrop asks before it goes with its tuples. The source goes back to what
+// the form opened with first: the keys that cleared it were committed on the
+// way, and a "no" must not leave half a source behind. As is the form's: it is
+// an edit of its own, and no commit wrote one made after the source went blank.
+func (c *iterForm) askToDrop(it *mapping.Iterator, as string) *confirmDelete {
+	if it.Source != c.openedAt || it.As != as {
+		it.Source, it.As = c.openedAt, as
+		c.s.post(docChangedMsg{})
+	}
+	s, i := c.s, c.at.Rule
+	return &confirmDelete{
+		s: s, kind: "iterator", at: c.at, index: i,
+		subject: it.Source + " and its " + mapping.Plural(len(it.Tuples), "tuple"),
+		drop: func() func() {
+			r := s.rule(i)
+			if r == nil || r.Iterator == nil {
+				return nil
+			}
+			had := r.Iterator
+			r.Iterator = nil
+			return func() { s.rule(i).Iterator = had }
+		},
+	}
 }
 
 // commitLive commits as the user types, but never the blank-source drop: that
@@ -245,6 +289,8 @@ func (c *iterForm) commitLive() {
 	}
 }
 
+func (c *iterForm) shownForm() *field.Form { return c.form }
+
 func (c *iterForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -252,11 +298,11 @@ func (c *iterForm) View(width, height int) string {
 }
 
 func (c *iterForm) Keys() []string {
-	return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 }
 
 func (c *iterForm) heading() (string, string) {
-	return "Iterator", "What to walk, and what to call each item."
+	return "Iterator", "What to walk, and what to call each item"
 }
 
 func (c *iterForm) typing() bool { return true }

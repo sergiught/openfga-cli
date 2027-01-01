@@ -1,10 +1,10 @@
-// Package shell renders the Crush-style playground frame: a left sidebar
-// (gradient logo + context + nav + status footer), a main content pane, and a
-// bottom status bar, composited flat on a lipgloss canvas with no painted
-// panel backgrounds — structure comes from headers and rules. The one boxed
-// exception is the centered modal dialog (with dim scrim and drop shadow);
-// a bottom-right toast layers on top of everything. Styling is driven by the
-// active theme via the style package.
+// Package shell renders the frame: a header (badge, breadcrumb, connection), a
+// sidebar of nav items or the rail it closes to, the main pane with its heading
+// row, a command bar and a status row. Over these go the sidebar of a narrow
+// window, the centred modal dialog (over a dim scrim) and the bottom-right
+// toast. What can be pressed is marked as it is drawn and read back from the
+// finished frame.
+// Styling is driven by the active theme via the style package.
 package shell
 
 import (
@@ -15,20 +15,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	"github.com/sergiught/openfga-cli/internal/ui/logo"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
-const (
-	collapseBelow = 76 // total width under which the sidebar hides
-	sidebarMin    = 24
-	sidebarMax    = 34
-	statusHeight  = 1
-)
-
-// Focus identifies which region owns the highlight: the sidebar (tab
-// selection) lights up its hatch bands + version; the main panel lights up its
-// section header. Exactly one is focused at a time.
+// Focus identifies which region owns the highlight: the sidebar's selected
+// item keeps its bar, and the main panel lights its heading row. Exactly one is
+// focused at a time.
 type Focus int
 
 const (
@@ -41,236 +34,228 @@ type NavItem struct {
 	Label string
 	Icon  string
 	Badge string
-	// Key is an accelerator advertised as a faint "[k]" prefix; "" renders
-	// none. In the collapsed one-line strip (navStrip) it is not shown at all
-	// unless the item has no Icon to show in its place, and the active item
-	// there always renders as an icon+label pill. Nothing constrains its
-	// length: the strip and the expanded rows both budget for a short chord, so
-	// a long Key ("ctrl+shift+q") eats the width the label needed and truncates
-	// the label instead of itself.
+	// Key is the item's accelerator, beside the icon in the rail. Elsewhere it
+	// shows only for an item with no Icon.
 	Key    string
 	Active bool
+	// Group names the sidebar group the item belongs to. A faint heading is
+	// drawn wherever a non-empty Group differs from the previous item's.
+	Group string
 }
 
-// Status describes the segmented bottom bar.
+// Status is what the status row says besides the actions.
 type Status struct {
-	Profile string   // filled identity chip, shown first (empty = none)
-	Mode    string   // filled keyword chip, e.g. "CHECK" (empty = none)
-	Store   string   // raised chip (empty = none)
-	Model   string   // raised chip (empty = none)
-	Spinner string   // prepended to Left when non-empty
-	Left    string   // free status text
-	Keys    []string // right-aligned keycaps
+	Position string   // faint at the far end, e.g. "→ scroll"
+	Spinner  string   // prepended to Left when non-empty
+	Left     string   // free status text
+	Keys     []string // key hints, "key label"
+	Typing   []string // the hints, as drawn, that belong to the text being typed
 }
 
 // Shell holds the current size and the content of each region.
 type Shell struct {
 	width, height int
 
-	context []string
-	nav     []NavItem
-	footer  string
+	nav []NavItem
 
 	mainTitle string
+	mainSub   string
 	mainBody  string
 
-	tagline, version string
+	mainFilter   func(w int) string
+	filterTyping bool // keys go to the filter
+	mainActions  []widget.Button
+	saidByButton []string
+	crumb        string // a part of the title that takes a press, as crumbID
+	crumbID      string
+	mainHints    []string // action keys the heading shows when the footer cannot
+	panel        *Panel
+	menu         string
+
+	version string
+	server  string
+
+	topLeft, topRight, mainMeta string
+	shortMeta                   []string
+	topBar                      *TopBar
 
 	focus Focus
 
 	status Status
 
 	dialogTitle, dialogBody string
+	dialogFooter            string      // key-hint block pinned as the dialog's last lines
 	dialogAccent            color.Color // border + title tint (defaults to Primary)
+	dialogScroll            int         // body lines scrolled off the top of a tall dialog
 	dialogWide              bool        // the dialog spans the terminal instead of half of it
+	dialogButtons           []widget.Button
 	toast                   string
+	toastByList             bool   // it stands left of a panel beside the list
+	message                 string // on the status row, in place of the toast
 
-	drift         float64
+	navGlide      float64 // fractional bar row; -1 = at the active item
+	dialogP       float64 // dialog open progress, 0..1
+	toastIn       float64 // toast slide-in progress, 0..1
 	entranceFrac  float64
+	logoP         float64 // sidebar mark entrance progress, 0..1
+	markOf        markOf  // what markRows was drawn for
+	markRows      []string
 	entranceGhost bool
 
-	// navTop is the screen row (0-indexed, in the full frame) of the first nav
-	// item, recorded during renderSidebar for mouse hit-testing.
-	navTop int
-	// statusRow and keySpans are the footer's row and per-key column spans,
-	// recorded during renderStatus for mouse hit-testing.
-	statusRow int
-	keySpans  []keySpan
+	sidebar SidebarMode
+	bar     CommandBar
+	hover   string
+	regions hit.Map // of the last View
+	actions []Action
+	// headHints are the actions the heading names because the footer had to drop
+	// one of them, recorded during renderStatus.
+	headHints []Action
 }
 
-type keySpan struct {
-	start, end int
-	hint       string
-}
+// Action is one section-level footer action: a key and what it does.
+type Action struct{ Key, Label string }
 
-// KeyHit returns the footer key-hint text at screen cell (x, y), or "" if the
-// click didn't land on a footer keycap.
-func (s *Shell) KeyHit(x, y int) string {
-	if y != s.statusRow {
-		return ""
-	}
-	for _, sp := range s.keySpans {
-		if x >= sp.start && x < sp.end {
-			return sp.hint
+// SetActions sets the actions the footer shows. With none set they are those in
+// Status.Keys.
+func (s *Shell) SetActions(a []Action) { s.actions = a }
+
+// SplitKeys separates status-style hints ("key label") into footer actions and
+// the right-hand tail: the first exit hint, then "? help". The tail keeps only
+// what actions don't already say.
+func SplitKeys(keys []string) (actions []Action, tail []string) {
+	exit, help := "", ""
+	for _, k := range keys {
+		switch {
+		case k == helpHint:
+			help = k
+		case exit == "" && isExitHint(k):
+			exit = k
+		default:
+			key, label, _ := strings.Cut(k, " ")
+			actions = append(actions, Action{Key: key, Label: label})
 		}
 	}
-	return ""
+	for _, t := range []string{exit, help} {
+		if t != "" {
+			tail = append(tail, t)
+		}
+	}
+	return actions, tail
 }
 
-// NavHit returns the nav index at screen cell (x, y), or -1 if the click didn't
-// land on a nav item (sidebar collapsed, click in the panel, or off the list).
-func (s *Shell) NavHit(x, y int) int {
-	if s.Collapsed() || x >= s.sidebarOccupied() {
-		return -1
-	}
-	idx := y - s.navTop
-	if idx < 0 || idx >= len(s.nav) {
-		return -1
-	}
-	return idx
-}
+// SetHover names the region under the pointer, "" for none.
+func (s *Shell) SetHover(id string) { s.hover = id }
 
-// InSidebar reports whether screen column x falls in the sidebar (vs the panel).
-func (s *Shell) InSidebar(x int) bool {
-	return !s.Collapsed() && x < s.sidebarOccupied()
+// Regions is what can be pressed in the last View.
+func (s *Shell) Regions() hit.Map { return s.regions }
+
+// InSidebar reports whether screen cell (x, y) falls in the sidebar or the rail.
+func (s *Shell) InSidebar(x, y int) bool {
+	if y < topRows || y >= topRows+s.bodyHeight() {
+		return false
+	}
+	if s.sidebarOver() {
+		return x < SidebarWidth
+	}
+	return x < s.sideWidth()
 }
 
 // MainBodyOrigin returns the screen cell (x, y) of the top-left of the main
-// pane's body — below the section header and its blank rule line — for mouse
-// hit-testing. The main pane has a 1-col left padding and renders as
-// "header\n\nbody", so the body starts at row 2.
+// pane's body, the row under its heading, for mouse hit-testing.
 func (s *Shell) MainBodyOrigin() (int, int) {
-	y := 2
-	if s.Collapsed() {
-		y = 3 // the collapsed tab strip adds one row above the header
-	}
-	return s.sidebarOccupied() + 1, y
+	return s.sideWidth() + s.startMargin(), topRows + s.headRows()
 }
 
-// InDialog reports whether screen cell (x, y) is inside the currently-open
-// dialog box. It mirrors the centering used when the dialog layer is drawn.
-func (s *Shell) InDialog(x, y int) bool {
-	if s.dialogTitle == "" && s.dialogBody == "" {
-		return false
-	}
-	dlg := s.renderDialog()
-	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
-	dx := (s.width - dw) / 2
-	dy := (s.height - dh) / 2
-	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
+// OverlayOrigin is the top-left screen cell of a w x h overlay (dialog,
+// palette or help) centred in the whole window. An overlay larger than the
+// window sits at the edge, never at a negative offset.
+func (s *Shell) OverlayOrigin(w, h int) (int, int) {
+	return max((s.width-w)/2, 0), max((s.height-h)/2, 0)
 }
+
+// topRows is the number of rows above the body: the header.
+const topRows = 1
+
+// bottomRows is the number of rows below the body: the status row.
+const bottomRows = 1
+
+// shortHeight is the terminal height under which a panel's heading has no row of
+// air below it.
+const shortHeight = 24
+
+// tallHeight is the terminal height from which headings have air on both sides.
+const tallHeight = 30
 
 // New returns an empty shell.
-func New() *Shell { return &Shell{} }
+func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1, logoP: 1} }
+
+// SetNavGlide sets the selection bar's fractional nav row (-1 = at the active
+// item). Otherwise the bar is drawn on row round(pos), clamped to the nav range;
+// hit-testing is unaffected.
+// The collapsed nav strip ignores glide.
+func (s *Shell) SetNavGlide(pos float64) { s.navGlide = pos }
+
+// SetDialogProgress sets the dialog's open progress (1 = settled). It only
+// changes colours and a one-row rise; the dialog's box never moves for hit-testing.
+func (s *Shell) SetDialogProgress(p float64) { s.dialogP = p }
+
+// SetToastMotion sets the toast's slide-in progress (1 = settled).
+func (s *Shell) SetToastMotion(in float64) { s.toastIn = in }
 
 // SetSize records the available terminal size.
 func (s *Shell) SetSize(w, h int) { s.width, s.height = w, h }
 
-// Collapsed reports whether the sidebar is hidden at the current width.
-func (s *Shell) Collapsed() bool { return s.width < collapseBelow }
-
-// sidebarWidth returns the CONTENT width passed to lipgloss Width().
-// The sidebar's total column occupation = sidebarWidth() + 2 (padding) + 1 (border).
-func (s *Shell) sidebarWidth() int {
-	if s.Collapsed() {
-		return 0
-	}
-	w := s.width / 4
-	if w < sidebarMin {
-		w = sidebarMin
-	}
-	if w > sidebarMax {
-		w = sidebarMax
-	}
-	return w
-}
-
-// sidebarOccupied returns the column count the sidebar takes up. The sidebar is
-// a flat column with no border; Width(w) already includes its padding in
-// lipgloss v1. Zero when collapsed.
-func (s *Shell) sidebarOccupied() int {
-	if s.Collapsed() {
-		return 0
-	}
-	return s.sidebarWidth()
-}
+// Collapsed reports whether the sidebar is closed to the rail.
+func (s *Shell) Collapsed() bool { return s.SidebarShown() != SidebarOpen }
 
 func (s *Shell) bodyHeight() int {
-	h := s.height - statusHeight
-	if h < 1 {
-		h = 1
-	}
-	return h
+	return max(s.height-bottomRows-topRows, 1)
 }
 
-// MainSize returns the drawable interior for main-pane content: the pane is
-// flat (1-col margins, header + blank row) — no border rows or columns.
+// MainSize returns the drawable interior for main-pane content: the window less
+// the sidebar or rail, the margins, and the rows of the header, the heading, the
+// command bar and the status row.
 func (s *Shell) MainSize() (int, int) {
-	w := s.width - s.sidebarOccupied() - 2 // margins
-	if w < 1 {
-		w = 1
-	}
-	h := s.bodyHeight() - 2 // header + blank
-	if h < 1 {
-		h = 1
-	}
-	return w, h
+	return max(s.width-s.sideWidth()-s.startMargin()-s.endMargin(), 1), max(s.bodyHeight()-s.headRows(), 1)
 }
 
-// SetSidebar sets the sidebar content. The logo is rendered by the shell itself
-// (sized to the sidebar width).
-func (s *Shell) SetSidebar(context []string, nav []NavItem, footer string) {
-	s.context, s.nav, s.footer = context, nav, footer
+// endMargin is the columns after the content: two, or one in a narrow window.
+func (s *Shell) endMargin() int {
+	if s.width < RailNarrowBelow {
+		return 1
+	}
+	return 2
 }
 
-// SetMain sets the main pane title and body.
-func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
+// startMargin is the columns before the content, as many as after it. The
+// sidebar's last column is one of them.
+func (s *Shell) startMargin() int {
+	if len(s.nav) == 0 {
+		return s.endMargin()
+	}
+	return 1
+}
 
-// SetBrand sets the sidebar's tagline (left) and version (right), rendered
-// dim inside the wordmark's hatch band area.
-func (s *Shell) SetBrand(tagline, version string) { s.tagline, s.version = tagline, version }
+// SetSidebar sets the sidebar's nav items.
+func (s *Shell) SetSidebar(nav []NavItem) { s.nav = nav }
+
+// SetBrand sets the versions of the CLI and of the OpenFGA server embedded in
+// it ("" when there is none to name).
+func (s *Shell) SetBrand(version, server string) { s.version, s.server = version, server }
 
 // SetStatus sets the bottom status bar's segments.
 func (s *Shell) SetStatus(st Status) { s.status = st }
 
-// SetDialog sets (or clears, when both title and body are empty) the centered
-// modal dialog.
-func (s *Shell) SetDialog(title, body string, accent ...color.Color) {
-	s.dialogTitle, s.dialogBody, s.dialogAccent = title, body, style.Primary
-	s.dialogWide = false
-	if len(accent) > 0 && accent[0] != nil {
-		s.dialogAccent = accent[0]
-	}
-}
-
-// SetWideDialog is SetDialog for content that needs room: the dialog spans
-// the terminal (width-8) instead of half of it.
-func (s *Shell) SetWideDialog(title, body string, accent ...color.Color) {
-	s.SetDialog(title, body, accent...)
-	s.dialogWide = true
-}
-
-// dialogOuterWidth is the dialog's outer width: half the terminal (or
-// width-8 when wide), at least 36, at most width-4.
-func (s *Shell) dialogOuterWidth(wide bool) int {
-	dw := s.width / 2
-	if wide {
-		dw = s.width - 8
-	}
-	if dw < 36 {
-		dw = 36
-	}
-	if dw > s.width-4 {
-		dw = s.width - 4
-	}
-	return dw
-}
-
 // SetToast sets (or clears, when empty) the bottom-right toast slot.
 func (s *Shell) SetToast(view string) { s.toast = view }
 
-// SetDrift sets the ambient gradient phase for the wordmark and active pill.
-func (s *Shell) SetDrift(p float64) { s.drift = p }
+// SetToastClearOfPanel stands the toast under the list, left of a panel beside
+// it, so that it does not cover what the panel says.
+func (s *Shell) SetToastClearOfPanel(on bool) { s.toastByList = on }
+
+// SetMessage sets (or clears, when empty) a one-row message at the right end of
+// the status row. It takes the place of the toast.
+func (s *Shell) SetMessage(line string) { s.message = line }
 
 // SetFocus sets which region carries the focus highlight (sidebar or panel).
 func (s *Shell) SetFocus(f Focus) { s.focus = f }
@@ -282,17 +267,24 @@ func (s *Shell) SetEntrance(frac float64, ghost bool) {
 	s.entranceFrac, s.entranceGhost = frac, ghost
 }
 
-// View composes the full frame on a canvas: a flat sidebar/main/status base
-// with no painted surface backgrounds, an optional dimmed scrim + shadowed
-// dialog centered on top, and a bottom-right toast layered above everything.
+// View composes the full frame: the header, the sidebar or rail beside the main
+// pane and the command bar, the status row; over them the sidebar of a narrow
+// window, or the dialog on a dimmed scrim, and the toast on top. Each layer's
+// regions are read before it is composed, which drops the marks.
 func (s *Shell) View() string {
-	body := s.bodyHeight()
+	side := s.sideWidth()
+	dialog := s.dialogTitle != "" || s.dialogBody != ""
+	// Entrance: the sidebar slides in from the left as its own layer; the rest
+	// stays at its final position.
+	sliding := !dialog && s.entranceFrac > 0 && side > 0
+
+	// First: the heading shows what the footer has no room for.
+	foot := s.renderFoot()
+	middle := s.composeTop(sliding)
 	// Safety net: never emit more than height rows or wider than width. Any
 	// residual overflow would scroll the terminal and corrupt the layout.
-	base := clampFrame(
-		s.composeTop(body)+"\n"+s.renderStatus(),
-		s.width, s.height,
-	)
+	base, regions := s.scan(clampFrame(s.renderTopBar()+"\n"+middle+"\n"+foot, s.width, s.height))
+	s.regions = regions
 
 	// Layers are collected and drawn through a single Compositor: a bare
 	// Layer's X()/Y()/Z() only take effect once the layer hierarchy has been
@@ -300,68 +292,123 @@ func (s *Shell) View() string {
 	// Layer straight onto a Canvas draws it at the canvas origin regardless of
 	// its offset.
 	var layers []*lipgloss.Layer
-	if s.dialogTitle != "" || s.dialogBody != "" {
-		// Dim the base frame into a scrim behind the dialog.
-		dim := lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(base))
-		layers = append(layers, lipgloss.NewLayer(dim).X(0).Y(0).Z(0))
-
+	add := func(view string, x, y, z int) {
+		view, top := s.scan(view)
+		s.regions = s.regions.Over(top, x, y, lipgloss.Width(view), lipgloss.Height(view))
+		layers = append(layers, lipgloss.NewLayer(view).X(x).Y(y).Z(z))
+	}
+	if sliding {
+		add(s.sideColumn(side == SidebarWidth, s.bodyHeight()), -int(s.entranceFrac*float64(side)), topRows, 1)
+	}
+	if !dialog && s.sidebarOver() {
+		side := s.sideColumn(true, s.bodyHeight())
+		if s.menu != "" {
+			side = style.Recede(side, 1) // and the menu's own cover is what is pressed
+		} else {
+			s.regions = s.regions.Over(hit.Cover("do:sidebar-outside", s.width, s.height), 0, 0, s.width, s.height)
+		}
+		add(side, 0, topRows, 1)
+	}
+	if !dialog && s.menu != "" {
+		// The status row stays in reach: the menu is typed into it.
+		base = s.recede(base, 1)
+		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
+		menu := s.renderMenu()
+		add(menu, min(menuIndent, max(s.width-lipgloss.Width(menu), 0)),
+			max(s.height-bottomRows-lipgloss.Height(menu), 0), 2)
+	}
+	if dialog {
 		dlg := s.renderDialog()
 		dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
-		dx := (s.width - dw) / 2
-		dy := (s.height - dh) / 2
-		// Shadow: a BgOverlay-filled block offset +1,+1 behind the dialog.
-		shadow := lipgloss.NewStyle().Background(style.BgOverlay).
-			Width(dw).Height(dh).Render("")
-		layers = append(layers,
-			lipgloss.NewLayer(shadow).X(dx+1).Y(dy+1).Z(1),
-			lipgloss.NewLayer(dlg).X(dx).Y(dy).Z(2),
-		)
-	} else if s.entranceFrac > 0 && !s.Collapsed() {
-		// Entrance: sidebar slides in from the left as its own layer; the
-		// main pane and status stay at their final positions.
-		off := int(s.entranceFrac * float64(s.sidebarOccupied()))
-		rest := lipgloss.JoinVertical(lipgloss.Left,
-			lipgloss.JoinHorizontal(lipgloss.Top,
-				strings.Repeat(" ", s.sidebarOccupied()), s.renderMain(body)),
-			s.renderStatus(),
-		)
-		rest = clampFrame(rest, s.width, s.height)
-		layers = append(layers,
-			lipgloss.NewLayer(rest).X(0).Y(0).Z(0),
-			lipgloss.NewLayer(s.renderSidebar(body)).X(-off).Y(0).Z(1),
-		)
-	} else if s.toast == "" {
+		dx, dy := s.dialogOrigin(dw, dh)
+		if s.dialogP < 0.5 {
+			if dy > topRows {
+				dy-- // rises into place, never above the body area
+			}
+		}
+		base = s.recede(base, s.dialogP)
+		// The status row's hints work in a dialog too, so the cover stops
+		// short of it.
+		s.regions = s.regions.Over(hit.Cover("do:dialog-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
+		add(dlg, dx, dy, 3)
+	}
+	if s.toast != "" && s.message == "" {
+		tw, th := lipgloss.Width(s.toast), lipgloss.Height(s.toast)
+		tx := max(s.width-tw-2, 0)
+		if s.toastByList && s.panel != nil && s.SideBySide() {
+			list, _ := s.ListSize()
+			tx = max(s.sideWidth()+s.startMargin()+list-tw, 0)
+		}
+		ty := max(s.height-th-bottomRows, 0)
+		if s.toastIn < 1 {
+			tx += int((1 - max(s.toastIn, 0)) * float64(tw+2))
+		}
+		add(s.toast, tx, ty, 4)
+	}
+	if len(layers) == 0 {
 		// Nothing layered on top: the base frame is the frame. Drawing it
 		// through a canvas re-parses every cell of the screen, the single
 		// largest cost of a redraw on a big terminal.
 		return base
-	} else {
-		layers = append(layers, lipgloss.NewLayer(base).X(0).Y(0).Z(0))
-	}
-	if s.toast != "" {
-		tx := s.width - lipgloss.Width(s.toast) - 2
-		ty := s.height - lipgloss.Height(s.toast) - 2
-		if tx < 0 {
-			tx = 0
-		}
-		if ty < 0 {
-			ty = 0
-		}
-		layers = append(layers, lipgloss.NewLayer(s.toast).X(tx).Y(ty).Z(3))
 	}
 
 	cv := lipgloss.NewCanvas(s.width, s.height)
-	cv.Compose(lipgloss.NewCompositor(layers...))
+	cv.Compose(lipgloss.NewCompositor(append(layers, lipgloss.NewLayer(base).X(0).Y(0).Z(0))...))
 	return cv.Render()
 }
 
-// composeTop lays out the sidebar (when shown) beside the main pane.
-func (s *Shell) composeTop(body int) string {
-	main := s.renderMain(body)
-	if s.Collapsed() {
-		return main
+// scan takes the marks out of one layer, lighting up what is under the pointer.
+func (s *Shell) scan(view string) (string, hit.Map) {
+	return hit.Scan(view, s.hover, style.HoverPaint)
+}
+
+// recede turns the base frame into the backdrop of a menu or a dialog: it stays
+// visible in its own colours, p of the way to dim. The status row, which says
+// what works here, stays readable.
+func (s *Shell) recede(base string, p float64) string {
+	last := strings.LastIndexByte(base, '\n')
+	if last < 0 {
+		return base
 	}
-	return joinColumns(s.renderSidebar(body), s.sidebarOccupied(), main)
+	return style.Recede(base[:last], p) + base[last:]
+}
+
+// composeTop lays out the sidebar or rail beside the main pane. While it slides
+// in, its columns are left blank for its own layer.
+func (s *Shell) composeTop(sliding bool) string {
+	main := s.renderMain(s.bodyHeight())
+	side := s.sideWidth()
+	switch {
+	case side == 0:
+		return main
+	case sliding:
+		return joinColumns("", side, main)
+	}
+	return joinColumns(s.sideColumn(side == SidebarWidth, s.bodyHeight()), side, main)
+}
+
+// versionLines names the CLI and the OpenFGA server built into it, with their
+// versions, which are drawn brighter than the names.
+func (s *Shell) versionLines() []string {
+	line := func(name, version string) string {
+		return style.Faint.Render(name) + " " + style.Subtitle.Render(version)
+	}
+	lines := []string{line(cliName, s.version)}
+	if s.server != "" {
+		lines = append(lines, line("embedded OpenFGA server", s.server))
+	}
+	return lines
+}
+
+// MouseHelp is the mouse's part of a help overlay. The program captures the
+// mouse, so selecting text takes a modifier.
+func MouseHelp() string {
+	return style.Faint.Render("MOUSE") + "\nshift+drag selects text (macOS: option or fn)"
+}
+
+// VersionsHelp is versionLines as the last group of a help overlay.
+func (s *Shell) VersionsHelp() string {
+	return style.Faint.Render("VERSIONS") + "\n" + strings.Join(s.versionLines(), "\n")
 }
 
 // joinColumns puts left, a block every line of which is exactly leftW columns
@@ -388,45 +435,19 @@ func joinColumns(left string, leftW int, right string) string {
 	return b.String()
 }
 
-// renderDialog draws the modal box: a rounded, primary-bordered panel with the
-// title bold above the body. The interior is flat (base surface) — the active
-// form field carries the only highlight; the drop shadow and dimmed scrim give
-// the modal its depth.
-func (s *Shell) renderDialog() string {
-	dw := s.dialogOuterWidth(s.dialogWide)
-	accent := s.dialogAccent
-	if accent == nil {
-		accent = style.Primary
+// solidify keeps bg active across the resets that pre-styled segments emit, so
+// a dialog's text cells never fall back to the terminal (or the layer below).
+// A colourless bg (mono) leaves s untouched.
+func solidify(s string, bg color.Color) string {
+	probe := lipgloss.NewStyle().Background(bg).Render("x")
+	pre, _, ok := strings.Cut(probe, "x")
+	if !ok || pre == "" || !strings.HasPrefix(pre, "\x1b[") {
+		return s
 	}
-	title := lipgloss.NewStyle().Bold(true).Foreground(accent).Render(s.dialogTitle)
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).BorderForeground(accent).
-		Width(dw).Padding(0, 2).
-		Render(title + "\n\n" + s.dialogBody)
-}
-
-// DialogSize returns the interior content budget of the modal dialog:
-// renderDialog's width math (half the terminal, min 36, max width-4) minus
-// its border+padding, and a height that leaves the dialog fully on-screen.
-func (s *Shell) DialogSize() (int, int) { return s.dialogSize(false) }
-
-func (s *Shell) dialogSize(wide bool) (int, int) {
-	dw := s.dialogOuterWidth(wide)
-	w := dw - 6 // border(2) + padding(4)
-	if w < 1 {
-		w = 1
+	for _, reset := range []string{"\x1b[m", "\x1b[0m"} {
+		s = strings.ReplaceAll(s, reset, reset+pre)
 	}
-	h := s.height - 8 // border(2), title+blank(2), hint(1), margins(3)
-	if h < 1 {
-		h = 1
-	}
-	return w, h
-}
-
-// WideDialogSize is DialogSize for a dialog set with SetWideDialog: the same
-// height, with the interior width of the wide dialog (width-8 outer).
-func (s *Shell) WideDialogSize() (int, int) {
-	return s.dialogSize(true)
+	return strings.ReplaceAll(pre+s, "\n", "\n"+pre)
 }
 
 // fitLines truncates every line of s to at most w display columns (ANSI-aware)
@@ -459,281 +480,176 @@ func clampFrame(s string, w, h int) string {
 	return strings.Join(lines, "\n")
 }
 
-func (s *Shell) renderSidebar(height int) string {
-	w := s.sidebarWidth()
-	inner := w - 2
-	var b strings.Builder
-	// Logo: the stacked OPENFGA block wordmark when the sidebar is wide and
-	// tall enough, otherwise a single-line gradient "OpenFGA" with a diagonal
-	// field tail (Crush's small-logo treatment).
-	// The hatch bands + version are the sidebar's focus indicator: dim when the
-	// panel owns focus, lit to bold Primary when the sidebar (tab selection)
-	// does.
-	frameStyle := lipgloss.NewStyle().Foreground(style.Faintc)
-	if s.focus == FocusSidebar {
-		frameStyle = lipgloss.NewStyle().Foreground(style.Primary).Bold(true)
-	}
-	hatch := frameStyle.Render(strings.Repeat("╱", inner))
-	hatchDown := frameStyle.Render(strings.Repeat("╲", inner))
-	mw, _ := logo.WordmarkSize()
-	if inner >= mw && height >= 26 {
-		var art string
-		if s.entranceFrac > 0 {
-			art = logo.Wordmark(1 - s.entranceFrac)
-		} else {
-			art = logo.Wordmark(-1)
-		}
-		// Tuck the version onto the wordmark's baseline (the FGA row),
-		// right-aligned to the sidebar edge; it shares the frame's focus tint.
-		lines := strings.Split(art, "\n")
-		last := strings.TrimRight(lines[len(lines)-1], " ")
-		ver := frameStyle.Render(s.version)
-		gap := inner - lipgloss.Width(last) - lipgloss.Width(ver)
-		if gap < 1 {
-			gap = 1
-		}
-		lines[len(lines)-1] = last + strings.Repeat(" ", gap) + ver
-		art = strings.Join(lines, "\n")
-		// Hatch bands frame the title with one blank line of breathing room on
-		// each side; the bottom band mirrors the top with the inverse diagonal.
-		b.WriteString(hatch + "\n\n")
-		b.WriteString(art + "\n\n")
-		b.WriteString(hatchDown + "\n\n")
-	} else {
-		line := style.Gradient("OpenFGA")
-		if rem := inner - lipgloss.Width(line) - 1; rem > 0 {
-			line += " " + frameStyle.Render(strings.Repeat("╱", rem))
-		}
-		b.WriteString(line + "\n")
-		b.WriteString(s.brandLine(inner, frameStyle) + "\n\n")
-	}
-	// The context lines carry the same 1-col horizontal padding that a keyless
-	// nav row opens with, so their icon (e.g. the connection dot) aligns with
-	// the tab icons in that case. A nav row with a Key prefix shifts its icon
-	// right by the "[k]" width and no longer lines up with the context lines.
-	for _, line := range s.context {
-		b.WriteString(lipgloss.NewStyle().Padding(0, 1).Render(line) + "\n")
-	}
-	b.WriteString("\n")
-	// Record the row where the nav list starts, for mouse hit-testing. The
-	// sidebar is the first element in the frame, so this row is also the
-	// absolute screen row.
-	s.navTop = strings.Count(b.String(), "\n")
-	for _, n := range s.nav {
-		b.WriteString(s.renderNav(n) + "\n")
-	}
-	content := b.String()
-	footer := s.footer
-	gap := height - lipgloss.Height(content) - 1
-	if gap > 0 {
-		content += strings.Repeat("\n", gap)
-	}
-	content += footer
-	// Truncate each line to the interior width (Width(w) includes the 2 padding
-	// cols in lipgloss v1) so long store names/IDs never wrap and push rows down.
-	content = fitLines(content, w-2)
-	// Cap to the available height: lipgloss's Height() only pads content that's
-	// shorter than requested, it never truncates content that's taller (the
-	// block wordmark + context + nav can easily exceed a short terminal's
-	// budget), which would silently grow the sidebar past `height` and push the
-	// status bar off the bottom of the frame.
-	if lines := strings.Split(content, "\n"); len(lines) > height {
-		content = strings.Join(lines[:height], "\n")
-	}
-
-	// Content stays fg-only: no Background() here. The sidebar is a flat
-	// column on the shared base background — structure comes from the hatch
-	// bands and typography, not a painted panel fill.
-	return padBlock(content, w, height)
-}
-
-// brandLine sets the tagline (left) and version (right) in the frame's focus
-// tone, space-filled to width — the fallback brand row for the narrow sidebar.
-func (s *Shell) brandLine(width int, st lipgloss.Style) string {
-	tag := st.Render(s.tagline)
-	ver := st.Render(s.version)
-	gap := width - lipgloss.Width(tag) - lipgloss.Width(ver)
-	if gap < 1 {
-		return ansi.Truncate(tag, width, "…")
-	}
-	return tag + strings.Repeat(" ", gap) + ver
-}
-
-func (s *Shell) renderNav(n NavItem) string {
-	label := strings.TrimSpace(n.Icon + " " + n.Label)
-	// The key prefix sits outside the pill/padding, immediately before it, and
-	// deliberately carries no trailing space of its own: both the active pill
-	// and the inactive Padding(0,1) below already open with a literal leading
-	// space, so the prefix borrows that space as its separator instead of
-	// doubling it. style.Keycap is intentionally not used here: it paints a
-	// BgRaised background that would fight the active row's gradient pill.
-	var prefix string
-	if n.Key != "" {
-		prefix = style.Faint.Render("[" + n.Key + "]")
-	}
-	if n.Active {
-		out := prefix + style.GradientPillPhase(label, s.drift)
-		if n.Badge != "" {
-			out += " " + style.Chip(n.Badge, style.Muted, style.BgHighlight)
-		}
-		return out
-	}
-	out := prefix + lipgloss.NewStyle().Padding(0, 1).Foreground(style.Muted).Render(label)
-	if n.Badge != "" {
-		out += " " + style.Chip(n.Badge, style.Muted, style.BgHighlight)
-	}
-	return out
-}
-
 func (s *Shell) renderMain(height int) string {
-	// Flat main pane: a section header + hairline rule over left-aligned
-	// content, on the shared base background. Structure comes from typography
-	// and whitespace; dialogs are the only boxed surface.
-	mainTotal := s.width - s.sidebarOccupied()
-	if mainTotal < 6 {
-		mainTotal = 6
-	}
-	innerW := mainTotal - 2 // 1-col margin each side
-	header := style.SectionHeader(s.mainTitle, innerW)
-	if s.focus == FocusPanel {
-		title := s.mainTitle
-		// Under the mono theme the Primary focus tint collapses to no color, so
-		// add a caret marker to keep the focused panel distinguishable.
-		if style.Active.Name == "mono" {
-			title = "▸ " + title
+	innerW, _ := s.MainSize()
+	start, end := strings.Repeat(" ", s.startMargin()), strings.Repeat(" ", s.endMargin())
+	head := s.headRows()
+	boxH := max(height-head, 0)
+	listW := innerW
+	var panel []string
+	gap := ""
+	if s.panel != nil {
+		panel = s.renderPanel(boxH)
+		gap = strings.Repeat(" ", s.panelGap())
+		listW, _ = s.ListSize()
+		if !s.SideBySide() {
+			listW = 0 // the panel covers the list
 		}
-		header = style.SectionHeaderFocused(title, innerW)
 	}
-	body := fitLines(s.mainBody, innerW)
+	body := s.mainBody
 	if s.entranceGhost {
-		body = lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(body))
+		body = ghost(fitLines(body, listW))
 	}
-	content := header + "\n\n" + body
-	// When the sidebar is hidden, prepend a compact tab strip so the section
-	// context (and the other sections) stay visible.
-	if s.Collapsed() {
-		content = s.navStrip(innerW) + "\n" + content
+	lines := strings.Split(body, "\n")
+	if len(lines) > boxH {
+		lines = lines[:boxH]
 	}
-	return padBlock(content, mainTotal, height)
-}
-
-// padBlock lays content out as a block w columns wide and at least h lines
-// tall: each line gets a column of padding on both sides, lines over the
-// interior width are truncated, and blank lines fill to h. It replaces a
-// lipgloss style with Width, Height and Padding(0, 1), which measured, wrapped
-// and aligned every line several times over and dominated a redraw of a large
-// terminal; padBlock measures each line once, and its lines are exactly w
-// columns, so blocks can be joined side by side without measuring again.
-func padBlock(content string, w, h int) string {
-	content = strings.ReplaceAll(content, "\r\n", "\n")
-	content = strings.ReplaceAll(content, "\t", "    ")
-	inner := max(0, w-2)
-	lines := strings.Split(content, "\n")
-	var b strings.Builder
-	b.Grow(len(content) + max(len(lines), h)*(w+1))
-	for i := range max(len(lines), h) {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
+	for len(lines) < boxH {
+		lines = append(lines, "")
+	}
+	headW := s.headingWidth()
+	headEnd := strings.Repeat(" ", innerW+s.endMargin()-headW)
+	lines = append(s.renderHeading(headW), lines...)
+	out := make([]string, height)
+	for i := range out {
 		ln := ""
 		if i < len(lines) {
 			ln = lines[i]
 		}
-		lw := ansi.StringWidth(ln)
-		if lw > inner {
-			ln, lw = ansi.Truncate(ln, inner, ""), inner
+		switch {
+		case i < head:
+			out[i] = start + padLine(ln, headW) + headEnd
+		case panel == nil:
+			out[i] = start + padLine(ln, innerW) + end
+		case listW == 0:
+			out[i] = panel[i-head]
+		default:
+			out[i] = start + padLine(ln, listW) + gap + panel[i-head]
 		}
-		b.WriteByte(' ')
-		b.WriteString(ln)
-		b.WriteString(strings.Repeat(" ", max(0, w-1-lw)))
 	}
-	return b.String()
+	return strings.Join(out, "\n")
 }
 
-// navStrip renders a one-line horizontal tab strip for the collapsed layout:
-// the active section as a labeled pill, the rest as dim icons.
-func (s *Shell) navStrip(width int) string {
-	segs := make([]string, 0, len(s.nav))
-	for _, n := range s.nav {
-		if n.Active {
-			segs = append(segs, style.GradientPillPhase(strings.TrimSpace(n.Icon+" "+n.Label), s.drift))
-		} else {
-			// "[k]" is three columns where an icon is one, so keying every
-			// inactive item costs the nine-tab strip ~16 columns and truncates
-			// its tail at the documented 40-column minimum — dropping the very
-			// tabs the strip exists to advertise. Fall back to the key only
-			// when the glyph set is off and the icon would be blank.
-			seg := n.Icon
-			if seg == "" && n.Key != "" {
-				seg = "[" + n.Key + "]"
+// ghost is s with its own colours and marks gone, as the launch shows it.
+func ghost(s string) string {
+	return lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(s))
+}
+
+// padLine cuts or pads ln to w columns.
+func padLine(ln string, w int) string {
+	// Each line is measured once: it is the dearest part of a redraw.
+	n := ansi.StringWidth(ln)
+	if n > w {
+		ln = ansi.Truncate(ln, w, "…")
+		n = ansi.StringWidth(ln)
+	}
+	return ln + strings.Repeat(" ", max(w-n, 0))
+}
+
+// EmptyState renders a "nothing here" pane exactly h lines of w cells: a
+// centred block (icon, blank, title, hint) sitting at about 40% of the height.
+// The hint may hold several lines split on "\n", each centred and cut on its
+// own; one that starts with a "[k]" token shows k as a keycap. Panes too small
+// for the block (h < 5, w < 24 or fewer rows than it has) get the title alone on
+// one faint line.
+func EmptyState(icon, title, hint string, w, h int) string {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	pad := func(s string) string {
+		s = ansi.Truncate(s, w, "…")
+		return s + strings.Repeat(" ", max(w-lipgloss.Width(s), 0))
+	}
+	center := func(s string) string {
+		s = ansi.Truncate(s, w, "…")
+		gap := max(w-lipgloss.Width(s), 0)
+		l := gap / 2
+		return strings.Repeat(" ", l) + s + strings.Repeat(" ", gap-l)
+	}
+	var block []string
+	if h >= 5 && w >= 24 {
+		if icon != "" {
+			block = append(block, center(lipgloss.NewStyle().Foreground(style.Muted).Render(icon)), center(""))
+		}
+		block = append(block, center(lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(title)))
+		if hint != "" {
+			for _, line := range strings.Split(hint, "\n") {
+				// A hint with a keycap is a button for that key.
+				s := ansi.Truncate(emptyHint(line), w, "…")
+				if key, _, ok := hintKey(line); ok {
+					s = hit.Mark("key:"+key, s)
+				}
+				block = append(block, center(s))
 			}
-			segs = append(segs, lipgloss.NewStyle().Foreground(style.Muted).Render(seg))
 		}
 	}
-	return ansi.Truncate(strings.Join(segs, " "), width, "…")
+	if len(block) == 0 || len(block) > h {
+		block = []string{pad(style.Faint.Render(title))}
+	}
+	top := 0
+	if len(block) < h {
+		top = max((h*2/5)-len(block)/2, 0)
+		top = min(top, h-len(block))
+	}
+	lines := make([]string, 0, h)
+	for i := 0; i < top; i++ {
+		lines = append(lines, pad(""))
+	}
+	lines = append(lines, block...)
+	for len(lines) < h {
+		lines = append(lines, pad(""))
+	}
+	return strings.Join(lines[:h], "\n")
 }
 
-// capChip wraps a filled chip with powerline end caps when the active icon
-// rung provides them; otherwise it returns the plain chip.
-func capChip(text string, fg, bg color.Color) string {
-	ic := icons.I()
-	chip := style.Chip(text, fg, bg)
-	if ic.CapL == "" {
-		return chip
-	}
-	capSt := lipgloss.NewStyle().Foreground(bg)
-	return capSt.Render(ic.CapL) + chip + capSt.Render(ic.CapR)
+// hintKey splits an empty-state hint that starts with "[k]" into k and the rest.
+func hintKey(hint string) (key, after string, ok bool) {
+	rest, ok := strings.CutPrefix(hint, "[")
+	key, after, found := strings.Cut(rest, "]")
+	return key, after, ok && found
 }
 
-func (s *Shell) renderStatus() string {
-	var segs []string
-	if s.status.Profile != "" {
-		segs = append(segs, capChip(s.status.Profile, style.OnAccent, style.Primary))
+// emptyHint styles an empty-state hint, turning a leading "[k]" into a keycap.
+func emptyHint(hint string) string {
+	key, after, ok := hintKey(hint)
+	if !ok {
+		return style.Faint.Render(hint)
 	}
-	if s.status.Mode != "" {
-		segs = append(segs, capChip(s.status.Mode, style.OnAccent, style.Violet))
+	keycap := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Background(style.BgHighlight).Padding(0, 1)
+	if style.Active.Name == "mono" {
+		keycap = lipgloss.NewStyle().Bold(true).Reverse(true).Padding(0, 1)
 	}
-	if s.status.Store != "" {
-		segs = append(segs, capChip(s.status.Store, style.Fg, style.BgHighlight))
-	}
-	if s.status.Model != "" {
-		segs = append(segs, capChip(s.status.Model, style.Muted, style.BgHighlight))
-	}
-	left := strings.Join(segs, " ")
-	txt := s.status.Left
-	if s.status.Spinner != "" {
-		txt = s.status.Spinner + " " + txt
-	}
-	if txt != "" {
-		left += " " + lipgloss.NewStyle().Foreground(style.Faintc).Render(txt)
-	}
-	var keys []string
-	for _, k := range s.status.Keys {
-		keys = append(keys, style.Keycap(k))
-	}
-	right := strings.Join(keys, " ")
-	rw := lipgloss.Width(right)
+	return keycap.Render(key) + style.Faint.Render(after)
+}
 
-	// Record each keycap's column span (right-aligned block) and the footer row
-	// for mouse hit-testing.
-	s.statusRow = s.bodyHeight()
-	s.keySpans = s.keySpans[:0]
-	kx := s.width - rw
-	for i, k := range s.status.Keys {
-		w := lipgloss.Width(keys[i])
-		s.keySpans = append(s.keySpans, keySpan{start: kx, end: kx + w, hint: k})
-		kx += w + 1 // + separator space
+// WrapHint wraps a key-hint line to w columns, breaking only between actions
+// (at " · "): the spaces inside an action are non-breaking while wrapping and
+// restored afterwards, and a "·" leads the action it introduces.
+func WrapHint(hint string, w int) string {
+	const nbsp = "\u00a0"
+	parts := strings.Split(hint, " · ")
+	for i, p := range parts {
+		parts[i] = strings.ReplaceAll(p, " ", nbsp)
 	}
-	// Truncate the (possibly long) status text so the bar fits one line and never
-	// wraps; keep the right-side key hints visible.
-	maxLeft := s.width - rw - 1
-	if maxLeft < 0 {
-		maxLeft = 0
+	glued := strings.Join(parts, " ·"+nbsp)
+	return strings.ReplaceAll(ansi.Wrap(glued, w, ""), nbsp, " ")
+}
+
+// cutModelID shortens a model ID to n columns from its middle, once: the IDs of
+// one store start alike, so its last characters stay. An ID the caller already
+// elided keeps its one ellipsis.
+func cutModelID(txt string, n int) string {
+	w := ansi.StringWidth(txt)
+	if n <= 0 || w <= n {
+		return txt
 	}
-	left = ansi.Truncate(left, maxLeft, "…")
-	gap := s.width - lipgloss.Width(left) - rw
-	if gap < 1 {
-		gap = 1
+	head, tail, ok := strings.Cut(txt, "…")
+	if !ok {
+		tail = ansi.TruncateLeft(txt, w-4, "")
 	}
-	return ansi.Truncate(left+strings.Repeat(" ", gap)+right, s.width, "")
+	tail = ansi.TruncateLeft(tail, ansi.StringWidth(tail)-(n-1)/2, "")
+	return ansi.Truncate(head, n-1-ansi.StringWidth(tail), "") + "…" + tail
 }

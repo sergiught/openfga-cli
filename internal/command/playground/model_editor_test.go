@@ -3,6 +3,8 @@ package playground
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"
 
@@ -105,52 +107,46 @@ func TestModelEditorApplyErrorKeepsEditorOpen(t *testing.T) {
 	}
 }
 
-// Clicking a sidebar tab while the DSL editor is open must be a no-op.
-// handleKey routes every keystroke into the editor for as long as editorOpen
-// is set, so swapping the section behind its back draws one section while
-// typing goes to another — and clearing the flag instead would silently drop
-// the unsaved edits the discard confirm exists to protect.
-func TestNavClickIgnoredWhileModelEditorOpen(t *testing.T) {
+// A press on a section with the DSL editor open goes there, unless the editor
+// holds edits: then it asks first, and keeps the editor until answered.
+func TestNavClickWithModelEditorOpen(t *testing.T) {
 	configtest.Isolate(t)
-	tm := newTestModel()
-	tm, _ = tm.Update(key("3"))     // Model section
-	tm, _ = tm.Update(key("enter")) // descend into the panel
-	tm, _ = tm.Update(key("e"))     // open the editor
-	m := tm.(Model)
-	if !m.editorOpen {
-		t.Fatal("e should open the model editor")
-	}
-
-	// NavHit's row origin is recorded while rendering, so hit-test only after a
-	// frame exists. navTop is unexported; probe for the Profiles row.
-	_ = m.viewString()
-	x, y := -1, -1
-	for row := 0; row < 32 && y < 0; row++ {
-		if m.sh.NavHit(1, row) == int(secProfiles) {
-			x, y = 1, row
+	for _, edited := range []bool{false, true} {
+		tm := newTestModel()
+		tm, _ = tm.Update(key("3"))     // Model section
+		tm, _ = tm.Update(key("enter")) // descend into the panel
+		tm, _ = tm.Update(key("e"))     // open the editor
+		m := sized(t, tm.(Model), 140, 32)
+		require.True(t, m.editorOpen)
+		if edited {
+			for _, k := range []string{"i", "x", "esc"} {
+				m = press(t, m, k)
+			}
 		}
-	}
-	if y < 0 {
-		t.Fatal("could not locate the Profiles nav row; the sidebar must have collapsed")
-	}
 
-	tm2, _ := tea.Model(m).Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-	clicked := tm2.(Model)
-	if clicked.section != secModel {
-		t.Fatalf("a nav click with the editor open must not change section; got %v", clicked.section)
-	}
-	if !clicked.editorOpen {
-		t.Fatal("a nav click is not a discard; the editor must stay open")
+		m = clickID(t, m, nav(secProfiles))
+		if !edited {
+			assert.Equal(t, secProfiles, m.section)
+			assert.False(t, m.editorOpen)
+			continue
+		}
+		assert.Equal(t, secModel, m.section, "unsaved edits keep the section")
+		assert.True(t, m.editorOpen, "a nav click is not a discard")
+		assert.Contains(t, seen(m), "Discard the edits?")
+		assert.Contains(t, seen(m), "The changes to the model are not applied yet.")
 	}
 }
 
 func TestModelEditorApplySuccessClosesEditor(t *testing.T) {
-	m := newTestModel()
+	// No assertions to leave behind, so that applying asks nothing.
+	tm, _ := newTestModel().Update(assertionsLoadedMsg{modelID: "model-1"})
+	m := tm
 	m, _ = m.Update(key("3"))
 	m, _ = m.Update(key("enter")) // descend into the panel
 	m, _ = m.Update(key("e"))
-	// Simulate a successful apply
-	m, _ = m.Update(modelAppliedMsg{err: nil, modelID: "new-model-id"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	mod := m.(Model)
+	m, _ = m.Update(modelAppliedMsg{origin: mod.mutationOrigin(mod.storeID, mod.modelID, mod.modelApplyGen), modelID: "new-model-id"})
 	if m.(Model).editorOpen {
 		t.Error("editor should close on success")
 	}

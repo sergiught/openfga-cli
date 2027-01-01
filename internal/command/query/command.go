@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -331,11 +333,9 @@ func (c *Command) batchCheckCmd() *cobra.Command {
 					failed++
 				}
 			}
+			failure := batchCheckErr(callErr, failed, len(items))
 			if c.cli.JSON || c.cli.YAML {
-				if err := output.Emit(cmd.OutOrStdout(), c.cli.YAML, res); err != nil {
-					return err
-				}
-				return batchCheckErr(callErr, failed, len(items))
+				return preferFailure(failure, output.Emit(cmd.OutOrStdout(), c.cli.YAML, res))
 			}
 			for i, o := range outcomes {
 				if output.Plain {
@@ -344,13 +344,13 @@ func (c *Command) batchCheckCmd() *cobra.Command {
 						word = "error"
 					}
 					if err := writePlainBatchResult(cmd.OutOrStdout(), word, labels[i], o.detail); err != nil {
-						return err
+						return preferFailure(failure, err)
 					}
 				} else if err := writeBatchResult(cmd.OutOrStdout(), o, labels[i]); err != nil {
-					return err
+					return preferFailure(failure, err)
 				}
 			}
-			return batchCheckErr(callErr, failed, len(items))
+			return failure
 		},
 	}
 	cmd.Flags().StringArrayVar(&checks, "check", nil, "a check as user,relation,object (repeatable)")
@@ -433,6 +433,10 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 			"--relation narrows that to the ones you name (repeatable).\n\n" +
 			"This issues one batch-check per chunk of relations, so it needs OpenFGA >= 1.8.0.",
 		Args: cobra.MaximumNArgs(2),
+		// As for batch-check: an undecided relation fails the command after the
+		// others were printed, and a usage dump would pollute that output.
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			values, err := resolveArgs(args, []string{fUser, fObj}, []string{"user", "object"})
 			if err != nil {
@@ -477,20 +481,41 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 					return clierr.WithCode(clierr.CodeUsage, err)
 				}
 			}
-			allowed, err := cl.Relationships.ListRelations(cmd.Context(), &openfga.ListRelationsRequest{
-				User:             user,
-				Object:           object,
-				Relations:        candidates,
-				Context:          cx,
-				ContextualTuples: ct,
-			}, ropts...)
-			if err != nil {
-				return err
+			// Not the SDK's ListRelations: it drops the per-relation error, so
+			// a relation the server could not decide would read as "no".
+			items := make([]openfga.BatchCheckItem, len(candidates))
+			for i, rel := range candidates {
+				items[i] = openfga.BatchCheckItem{
+					TupleKey:         openfga.CheckRequestTupleKey{User: user, Relation: rel, Object: object},
+					Context:          cx,
+					ContextualTuples: ct,
+					// By position: a relation name may not be a legal correlation ID.
+					CorrelationID: strconv.Itoa(i),
+				}
 			}
+			res, callErr := cl.Relationships.BatchCheckAll(cmd.Context(), &openfga.BatchCheckRequest{Checks: items}, ropts...)
+			// Nothing answered: the request's own error is all there is to say.
+			if res == nil || (callErr != nil && len(res.Result) == 0) {
+				return callErr
+			}
+			allowed := make([]string, 0, len(candidates)) // [] rather than null in JSON
+			var undecided, reasons []string
+			for i, rel := range candidates {
+				switch o := resolveBatchOutcome(res, items[i].CorrelationID); {
+				case o.isError:
+					undecided = append(undecided, output.SanitizeField(rel))
+					if why := output.SanitizeField(o.detail); !slices.Contains(reasons, why) {
+						reasons = append(reasons, why)
+					}
+				case o.allowed:
+					allowed = append(allowed, rel)
+				}
+			}
+			failure := undecidedErr(callErr, undecided, reasons, len(candidates))
 			if c.cli.JSON || c.cli.YAML {
-				return output.Emit(cmd.OutOrStdout(), c.cli.YAML, allowed)
+				return preferFailure(failure, output.Emit(cmd.OutOrStdout(), c.cli.YAML, allowed))
 			}
-			if len(allowed) == 0 {
+			if len(allowed) == 0 && failure == nil {
 				output.Infof(cmd.ErrOrStderr(), "no relations")
 				return nil
 			}
@@ -498,15 +523,15 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 				safe := output.SanitizeField(r)
 				if output.Plain {
 					if _, err := fmt.Fprintln(cmd.OutOrStdout(), safe); err != nil {
-						return err
+						return preferFailure(failure, err)
 					}
 				} else {
 					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", style.Bullet(), safe); err != nil {
-						return err
+						return preferFailure(failure, err)
 					}
 				}
 			}
-			return nil
+			return failure
 		},
 	}
 	cmd.Flags().StringVar(&fUser, "user", "", "user (alternative to the positional arg)")
@@ -519,6 +544,29 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 	_ = cmd.MarkFlagFilename("contextual-tuples-file")
 	cli.RegisterConsistencyFlag(cmd, &fConsistency)
 	return cmd
+}
+
+// preferFailure picks between a failed check and a failed write of the output:
+// main ignores a closed pipe, and must not ignore the check along with it.
+func preferFailure(failure, writeErr error) error {
+	if failure != nil {
+		return failure
+	}
+	return writeErr
+}
+
+// undecidedErr is list-relations' exit error: like batchCheckErr, but naming
+// the relations nobody could decide and what the server said about them.
+func undecidedErr(callErr error, undecided, reasons []string, total int) error {
+	if len(undecided) == 0 {
+		return callErr
+	}
+	err := fmt.Errorf("%d of %d relation(s) could not be checked (%s): %s",
+		len(undecided), total, strings.Join(undecided, ", "), strings.Join(reasons, "; "))
+	if callErr != nil {
+		return fmt.Errorf("%w: %w", err, callErr)
+	}
+	return err
 }
 
 // firstDuplicate reports the first value that appears twice. The SDK rejects a

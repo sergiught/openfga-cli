@@ -1,6 +1,8 @@
 package apilog
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,7 +60,7 @@ func redactBody(b []byte) []byte {
 }
 
 // Transport returns an http.RoundTripper that records each attempt into rec.
-// It sits beneath the SDK's auth/retry chain (installed via WithBaseTransport),
+// It sits beneath the SDK's auth chain (installed via WithBaseTransport),
 // so it sees the fully-decorated request and the raw response, and re-wraps both
 // body streams so the SDK's own reads are never disturbed.
 //
@@ -85,15 +87,22 @@ func Transport(base http.RoundTripper, rec Sink, apiURL string, configuredHeader
 	return &roundTripper{base: base, rec: rec, apiHost: apiHost, configuredHeaders: configuredHeaders}
 }
 
+// starter is a Sink that also lists a request before it is answered.
+type starter interface{ Start(Entry) uint64 }
+
 type roundTripper struct {
 	base              http.RoundTripper
 	rec               Sink
 	apiHost           string
 	configuredHeaders []string
+}
 
-	mu      sync.Mutex
-	lastURL string
-	attempt int
+type attemptKey struct{}
+
+// WithAttempt says which attempt of its call a request sent with ctx is, counted
+// from 1. Only the layer that sends a request again knows.
+func WithAttempt(ctx context.Context, n int) context.Context {
+	return context.WithValue(ctx, attemptKey{}, n)
 }
 
 func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -104,25 +113,38 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	e := Entry{
 		Time:       time.Now(),
 		Method:     req.Method,
-		URL:        redactURL(req.URL),
+		URL:        RedactURL(req.URL),
 		ReqHeaders: redactHeaders(req.Header, rt.configuredHeaders),
+		Attempt:    1,
 	}
+	if n, ok := req.Context().Value(attemptKey{}).(int); ok {
+		e.Attempt = n
+	}
+	e.Tag, _ = req.Context().Value(tagKey{}).(int)
+	// A copy of the body is read before sending, so that a request which is
+	// waiting, or never gets through, still shows what it asked.
 	var reqCapture *bodyCapture
-	if req.Body != nil {
+	if c := copyBody(req); c != nil {
+		e.ReqBody, e.ReqCut = c.body()
+	} else if req.Body != nil {
 		reqCapture = newBodyCapture()
 		req.Body = &capturingReadCloser{ReadCloser: req.Body, capture: reqCapture}
+	}
+
+	if s, ok := rt.rec.(starter); ok {
+		e.ID = s.Start(e)
 	}
 
 	start := time.Now()
 	resp, err := rt.base.RoundTrip(req)
 	e.Elapsed = time.Since(start)
-	e.Attempt = rt.nextAttempt(e.URL)
 	if reqCapture != nil {
-		e.ReqBody = reqCapture.body()
+		e.ReqBody, e.ReqCut = reqCapture.body()
 	}
 
 	if err != nil {
-		e.Err = err.Error()
+		e.Err = RedactText(err.Error())
+		e.Stopped = errors.Is(req.Context().Err(), context.Canceled)
 		rt.rec.Add(e)
 		return resp, err
 	}
@@ -145,7 +167,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 			ReadCloser: resp.Body,
 			capture:    capture,
 			finish: func() {
-				e.RespBody = capture.body()
+				e.RespBody, _ = capture.body()
 				rt.rec.Add(e)
 			},
 		}
@@ -154,7 +176,28 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// copyBody captures what req is going to send without using its body up, or
+// returns nil where req can't give a second copy.
+func copyBody(req *http.Request) *bodyCapture {
+	if req.Body == nil || req.GetBody == nil {
+		return nil
+	}
+	r, err := req.GetBody()
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = r.Close() }()
+	c := newBodyCapture()
+	if _, err := io.Copy(io.Discard, &capturingReadCloser{ReadCloser: r, capture: c}); err != nil {
+		return nil
+	}
+	return c
+}
+
+// bodyCapture has a lock because net/http may still be reading a request's body
+// when the answer is in.
 type bodyCapture struct {
+	mu    sync.Mutex
 	data  []byte
 	total int64
 }
@@ -164,6 +207,8 @@ func newBodyCapture() *bodyCapture {
 }
 
 func (c *bodyCapture) add(p []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.total += int64(len(p))
 	remaining := maxBodyBytes - len(c.data)
 	if remaining > 0 {
@@ -171,12 +216,16 @@ func (c *bodyCapture) add(p []byte) {
 	}
 }
 
-func (c *bodyCapture) body() []byte {
-	out := redactBody(append([]byte(nil), c.data...))
-	if c.total > maxBodyBytes {
+// body is what was read so far, and whether it was cut short.
+func (c *bodyCapture) body() (out []byte, cut bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out = redactBody(append([]byte(nil), c.data...))
+	cut = c.total > maxBodyBytes
+	if cut {
 		out = append(out, []byte(fmt.Sprintf("\n… [truncated, %d bytes total]", c.total))...)
 	}
-	return out
+	return out, cut
 }
 
 type capturingReadCloser struct {
@@ -212,20 +261,6 @@ func (r *recordingBody) Close() error {
 	return err
 }
 
-// nextAttempt returns 1 for a fresh URL and increments for consecutive
-// RoundTrips of the same URL, so back-to-back SDK retries roll up as attempts.
-func (rt *roundTripper) nextAttempt(url string) int {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if url == rt.lastURL {
-		rt.attempt++
-	} else {
-		rt.lastURL = url
-		rt.attempt = 1
-	}
-	return rt.attempt
-}
-
 // redactHeaders clones h and masks credentials and session material commonly
 // carried in request or response headers, plus the headers the user configured
 // themselves (--header / a profile's headers list). Those exist to authenticate
@@ -238,8 +273,12 @@ func redactHeaders(h http.Header, configured []string) http.Header {
 		return http.Header{}
 	}
 
-	if _, ok := c["Authorization"]; ok {
-		c.Set("Authorization", "Bearer ***redacted***")
+	if v, ok := c["Authorization"]; ok {
+		scheme := "Bearer"
+		if len(v) > 0 && strings.HasPrefix(v[0], "Basic ") {
+			scheme = "Basic" // Go's own, from a user and password in the address
+		}
+		c.Set("Authorization", scheme+" ***redacted***")
 	}
 	names := []string{
 		"Proxy-Authorization",
@@ -256,30 +295,10 @@ func redactHeaders(h http.Header, configured []string) http.Header {
 	return c
 }
 
-func redactURL(u *url.URL) string {
+// RedactURL is MaskURL for a parsed address.
+func RedactURL(u *url.URL) string {
 	if u == nil {
 		return ""
 	}
-	copy := *u
-	// url.URL.String() writes userinfo out in full, so an API URL configured
-	// with basic-auth credentials (http://user:pass@host) would otherwise print
-	// its password on every traced line.
-	if copy.User != nil {
-		if _, hasPassword := copy.User.Password(); hasPassword {
-			copy.User = url.UserPassword(copy.User.Username(), "******")
-		}
-	}
-	query := copy.Query()
-	for _, key := range sensitiveBodyFields {
-		if query.Has(key) {
-			query.Set(key, "******")
-		}
-	}
-	for _, key := range []string{"token", "api_key"} {
-		if query.Has(key) {
-			query.Set(key, "******")
-		}
-	}
-	copy.RawQuery = query.Encode()
-	return copy.String()
+	return MaskURL(u.String())
 }

@@ -32,17 +32,15 @@ Type "ofga mappings" Sleep 400ms Enter
 Sleep 2s
 Enter Sleep 2s
 
-# The model dialog preselects model.fga, the file beside the mapping.
-Enter Sleep 2s
-
-# Rules: open the first rule; the preview shows the tuples its sample makes.
+# Rules: model.fga, the file beside the mapping, is used without asking. Open
+# the first rule; the preview shows the tuples its sample makes.
 Enter Sleep 3s
 
 # Check, then Tests.
 Type "2" Sleep 2500ms
 Type "3" Sleep 2500ms
 
-# Apply: select every listed event, plan them, and stop at the plan.
+# Apply: select the first four events, plan them, and stop at the plan.
 Type "4" Sleep 2s
 Space Sleep 400ms
 Down Space Sleep 400ms

@@ -123,6 +123,11 @@ func termString(t Term) string {
 	return t.Computed
 }
 
+// implied says that whoever is in a is in b already.
+func implied(a, b Term) string {
+	return fmt.Sprintf("Everyone with `%s` already has `%s`", termString(a), termString(b))
+}
+
 // unionRule finds union operands (selected by droppable) contained in another
 // operand of the same union. It yields one candidate per droppable operand;
 // Rewrite applies at most one per relation per pass, so a candidate the
@@ -130,7 +135,7 @@ func termString(t Term) string {
 // one) is defensive: aliases are one-way and OpenFGA rejects computed cycles,
 // so Equivalent holds only for identical keys, already excluded as syntactic
 // duplicates, and degenerate TTU pairs.
-func unionRule(m *Model, l *Lattice, id, reason string, droppable func(Term) bool) []Finding {
+func unionRule(m *Model, l *Lattice, id string, droppable func(Term) bool) []Finding {
 	var out []Finding
 	for _, td := range m.Proto.GetTypeDefinitions() {
 		typ := td.GetType()
@@ -159,6 +164,7 @@ func unionRule(m *Model, l *Lattice, id, reason string, droppable func(Term) boo
 					}
 					idx := i
 					proof := fmt.Sprintf("%s#%s ⊆ %s#%s", typ, termString(terms[i]), typ, termString(terms[j]))
+					reason := fmt.Sprintf("%s, so `or %s` adds nothing.", implied(terms[i], terms[j]), termString(terms[i]))
 					f, good := newFinding(m, id, typ, rel, reason, proof, func(mm *Model) { dropOperand(mm, typ, rel, idx) })
 					if good && l.admit != nil && !l.admit(f) {
 						continue // rejected: try the next candidate
@@ -176,13 +182,13 @@ func unionRule(m *Model, l *Lattice, id, reason string, droppable func(Term) boo
 
 // ruleS1 drops a computed-userset union operand contained in another operand.
 func ruleS1(m *Model, l *Lattice) []Finding {
-	return unionRule(m, l, "S1", "operand is already included by another operand of the union",
+	return unionRule(m, l, "S1",
 		func(t Term) bool { return t.TTU == nil && t.Direct == "" })
 }
 
 // ruleS4 drops a tuple-to-userset union operand contained in another operand.
 func ruleS4(m *Model, l *Lattice) []Finding {
-	return unionRule(m, l, "S4", "tuple-to-userset operand is already included by another operand of the union",
+	return unionRule(m, l, "S4",
 		func(t Term) bool { return t.TTU != nil })
 }
 
@@ -218,7 +224,8 @@ func ruleS2(m *Model, l *Lattice) []Finding {
 				kept, other = b, a
 			}
 			proof := fmt.Sprintf("%s#%s ⊆ %s#%s", typ, kept.Computed, typ, other.Computed)
-			f, good := newFinding(m, "S2", typ, rel, "intersection operand is already implied by the other", proof, func(mm *Model) {
+			reason := fmt.Sprintf("%s, so `and %s` changes nothing.", implied(kept, other), other.Computed)
+			f, good := newFinding(m, "S2", typ, rel, reason, proof, func(mm *Model) {
 				for _, d := range mm.Proto.GetTypeDefinitions() {
 					if d.GetType() == typ {
 						d.GetRelations()[rel] = d.GetRelations()[rel].GetIntersection().GetChild()[keep]
@@ -262,7 +269,13 @@ func ruleS3(m *Model, l *Lattice) []Finding {
 						continue
 					}
 					idx := j
-					f, good := newFinding(m, "S3", typ, rel, "duplicate union operand", "operands are syntactically identical: "+duplicateName(kids[j]),
+					reason := fmt.Sprintf("`%s` has the same part twice.", rel)
+					proof := "operands are syntactically identical"
+					if name := duplicateName(kids[j]); name != "" { // "" for a nested operand
+						reason = fmt.Sprintf("`%s` lists `%s` twice.", rel, name)
+						proof += ": " + name
+					}
+					f, good := newFinding(m, "S3", typ, rel, reason, proof,
 						func(mm *Model) { dropOperand(mm, typ, rel, idx) })
 					if good && l.admit != nil && !l.admit(f) {
 						break // rejected: look for a duplicate of another operand

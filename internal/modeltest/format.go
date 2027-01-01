@@ -17,6 +17,10 @@ type Workspace struct {
 	// patterns. Test files reference fixtures by that name. Nil for a bare test
 	// file loaded without a manifest.
 	Fixtures map[string]string
+	// only is the one test file the workspace was restricted to, and flags the
+	// options that replaced fields of the manifest. Reload applies both again.
+	only  string
+	flags WorkspaceOptions
 }
 
 // TestFileID returns a stable workspace-relative identifier without the
@@ -50,6 +54,8 @@ type TestFile struct {
 	Fixtures []string `yaml:"fixtures"`
 	Tuples   []string `yaml:"tuples"`
 	Tests    []Test   `yaml:"tests"`
+	// Err is why Reload could not read the file; it then has no tests.
+	Err error `yaml:"-"`
 }
 
 type Test struct {

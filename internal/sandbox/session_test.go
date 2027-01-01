@@ -436,6 +436,9 @@ func TestSession_FailedSaveKeepsScratch(t *testing.T) {
 	s := startSession(t, Options{SavedPath: filepath.Join(blocker, "playground.db")})
 	writeTuple(t, storeClient(t, s, "github"), "user:zed", "reader", "repo:acme/foo")
 	// The saved path's parent becomes a regular file, so the data dir cannot be created.
+	if err := os.RemoveAll(blocker); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +561,7 @@ func TestLoadSaved_DigestMatchesLoadedContent(t *testing.T) {
 		t.Fatalf("digest %x does not match loaded content %x", digest, loaded)
 	}
 
-	// --reset: hash only, no copy.
+	// Before a save: hash only, no copy.
 	digest, restored, err = loadSaved(src, "")
 	if err != nil || restored || !bytes.Equal(digest, want[:]) {
 		t.Fatalf("hash-only = %x restored %v err %v", digest, restored, err)

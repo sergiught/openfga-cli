@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/spf13/pflag"
 	"golang.org/x/oauth2"
 )
@@ -209,7 +210,7 @@ func Friendly(err error) string {
 	if cause != "" {
 		out += "\n  " + cause
 	}
-	return out
+	return apilog.RedactText(out)
 }
 
 // friendlyParts splits Friendly's output into its headline, an optional
@@ -219,13 +220,13 @@ func friendlyParts(err error) (headline, hint, cause string) {
 	var authErr *openfga.AuthenticationError
 	if errors.As(err, &authErr) {
 		return "authentication failed — check your token or credentials with `ofga profiles show`.",
-			"the token may be expired, or the profile's auth method may be wrong.", err.Error()
+			"the token may be expired, or the profile's sign-in may be wrong.", err.Error()
 	}
 	// A token-endpoint credential rejection reaches us wrapped inside the API
 	// request's url.Error (which implements net.Error), so it would otherwise be
 	// misreported as an unreachable API server. The endpoint was reached — the
 	// credentials were refused — so point the fix at token_url/client_secret.
-	if isTokenExchangeRejection(err) {
+	if IsTokenExchangeRejection(err) {
 		return "authentication failed at the OAuth token endpoint — check client_secret, token_url, and audience.",
 			"", err.Error()
 	}
@@ -236,11 +237,11 @@ func friendlyParts(err error) (headline, hint, cause string) {
 		return err.Error(), "", ""
 	}
 	if IsConnErr(err) {
-		if connToTokenEndpoint(err) {
-			return "cannot reach the OAuth token endpoint. Is it running, and is token_url correct?",
+		if ConnToTokenEndpoint(err) {
+			return "could not reach the OAuth token endpoint. Is it running, and is token_url correct?",
 				"set it with OPENFGA_TOKEN_URL or `ofga profiles set token_url <url>`", err.Error()
 		}
-		return "cannot reach the OpenFGA server. Is it running, and is the API URL correct?",
+		return "could not reach the OpenFGA server. Is it running, and is the API URL correct?",
 			"set the URL with OPENFGA_API_URL or `ofga profiles set api_url <url>`", err.Error()
 	}
 	// A WithHint remediation the message does not already spell out is shown
@@ -262,12 +263,12 @@ func tidyHeadline(s string) string {
 	return strings.TrimRight(multierrorPreamble.ReplaceAllString(s, ""), "\n")
 }
 
-// isTokenExchangeRejection reports whether the OAuth token exchange itself was
+// IsTokenExchangeRejection reports whether the OAuth token exchange itself was
 // rejected by a reachable token endpoint (bad client_secret/audience/token_url),
 // as opposed to the endpoint being unreachable. The SDK surfaces this as an
 // x/oauth2 *RetrieveError (client_credentials) or an "openfga: token endpoint
 // returned N" error, wrapped inside the API request's url.Error.
-func isTokenExchangeRejection(err error) bool {
+func IsTokenExchangeRejection(err error) bool {
 	var re *oauth2.RetrieveError
 	if errors.As(err, &re) {
 		return true
@@ -275,12 +276,12 @@ func isTokenExchangeRejection(err error) bool {
 	return strings.Contains(err.Error(), "token endpoint returned")
 }
 
-// connToTokenEndpoint reports whether a connection failure was to an OAuth token
+// ConnToTokenEndpoint reports whether a connection failure was to an OAuth token
 // endpoint rather than the API server. While serving an API call the SDK makes
 // one secondary request — the token POST to token_url — so a POST url.Error
 // nested below the outermost (API request) url.Error, targeting a different host,
 // points the fix at token_url rather than api_url.
-func connToTokenEndpoint(err error) bool {
+func ConnToTokenEndpoint(err error) bool {
 	apiHost := ""
 	seenAPI := false
 	for e := err; e != nil; e = errors.Unwrap(e) {

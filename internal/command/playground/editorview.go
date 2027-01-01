@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
@@ -76,19 +77,14 @@ func (m Model) editorPane(width, height int) string {
 	lines := m.editorLines(m.editorTop, height)
 
 	diagByLine := make(map[int]dsl.Diagnostic, len(m.editorDiags))
-	for _, d := range m.editorDiags {
+	for _, d := range m.shownDiags() {
 		if _, seen := diagByLine[d.Line]; !seen {
 			diagByLine[d.Line] = d
 		}
 	}
 
-	gutterW := len(strconv.Itoa(m.editor.LineCount()))
-	// gutter marker(1) + number(gutterW) + separator(1).
-	textW := max(1, width-gutterW-2)
-
+	gutterW, textW, xoff := m.editorCols(width)
 	cur := m.editor.Cursor()
-	// Scroll sideways just far enough that the cursor's column is on screen.
-	xoff := max(0, cur.Col-textW+1)
 	sel, hasSel := m.editor.Selection()
 
 	rows := make([]string, 0, height)
@@ -105,11 +101,55 @@ func (m Model) editorPane(width, height int) string {
 		if hasSel {
 			lr.selFrom, lr.selTo = selectionCols(sel, row, len(cells))
 		}
-		gutter := renderGutter(row+1, gutterW, hasDiag)
-		rows = append(rows, gutter+" "+lr.render(cells))
+		if row == cur.Row && style.Active.Name != "mono" {
+			lr.bg = style.BgRaised
+		}
+		rows = append(rows, fitRow(renderGutter(row+1, gutterW, hasDiag, lr.bg)+lr.render(cells), width, lr.bg))
 	}
 
 	return strings.Join(rows, "\n")
+}
+
+// fitRow cuts or pads a drawn row to exactly width cells as the terminal
+// library measures it: runes that join are not as wide together as one by one.
+// Padded, so a press past the end of a line still lands on it.
+func fitRow(row string, width int, bg color.Color) string {
+	row = ansi.Truncate(row, width, "")
+	pad := strings.Repeat(" ", max(0, width-ansi.StringWidth(row)))
+	if bg != nil && pad != "" {
+		pad = ansi.Style{}.BackgroundColor(bg).Styled(pad)
+	}
+	return row + pad
+}
+
+// editorCols lays out a row of the editor pane: the digits of the line number,
+// the cells left for text and the first column shown.
+func (m Model) editorCols(width int) (gutterW, textW, xoff int) {
+	gutterW = len(strconv.Itoa(m.editor.LineCount()))
+	// gutter marker(1) + number(gutterW) + separator(1).
+	textW = max(1, width-gutterW-2)
+	if m.editorPanned {
+		return gutterW, textW, m.editorLeft
+	}
+	// Scroll sideways just far enough that the cursor's cell is on screen.
+	cur := m.editor.Cursor()
+	line := m.editor.Line(cur.Row)
+	xoff = min(cur.Col, len(line))
+	used := 1 // past the end of the line
+	if xoff < len(line) {
+		used = max(1, vimedit.CellWidth(line[xoff]))
+	}
+	for xoff > 0 && used+vimedit.CellWidth(line[xoff-1]) <= textW {
+		xoff--
+		used += vimedit.CellWidth(line[xoff])
+	}
+	return gutterW, textW, xoff
+}
+
+// editorColAt is the column of row drawn at cell x of a pane of that width.
+func (m Model) editorColAt(row, x, width int) int {
+	gutterW, _, xoff := m.editorCols(width)
+	return vimedit.ColAt(m.editor.Line(row), xoff, max(x-gutterW-2, 0))
 }
 
 // selectionCols is the inclusive column span of sel on row, or (-1, -1) when
@@ -145,29 +185,35 @@ func splitCellLines(cells []dsl.Cell) [][]dsl.Cell {
 }
 
 // renderGutter renders a line number, right-aligned in numW, prefixed by a red
-// marker on diagnostic lines (a space otherwise) so columns stay aligned.
-func renderGutter(lineNum, numW int, hasDiag bool) string {
+// marker on diagnostic lines (a space otherwise) so columns stay aligned, and
+// followed by the space before the text.
+func renderGutter(lineNum, numW int, hasDiag bool, bg color.Color) string {
 	num := strconv.Itoa(lineNum)
 	if pad := numW - len(num); pad > 0 {
 		num = strings.Repeat(" ", pad) + num
 	}
-	if hasDiag {
-		return style.Failure.Render("▸" + num)
+	st := lipgloss.NewStyle()
+	if bg != nil {
+		st = st.Background(bg)
 	}
-	return " " + lipgloss.NewStyle().Foreground(style.Muted).Render(num)
+	if hasDiag {
+		return st.Bold(true).Foreground(style.Red).Render(icons.ASCII("▸")+num) + st.Render(" ")
+	}
+	return st.Foreground(style.Faintc).Render(" "+num) + st.Render(" ")
 }
 
-// lineRender is how one buffer line is drawn: width visible columns starting
-// at column xoff, with the cursor, error and selection columns marked (-1 for
+// lineRender is how one buffer line is drawn: width cells starting at column
+// xoff, with the cursor, error and selection columns marked (-1 for
 // none; the selection span is inclusive).
 type lineRender struct {
 	width, xoff    int
 	cursorCol      int
 	errCol         int
 	selFrom, selTo int
+	bg             color.Color // raises the whole row; nil for none
 }
 
-// render draws cells, one column per rune, coloring each and marking the
+// render draws cells into at most width cells, coloring each and marking the
 // cursor (a block past the last rune when it sits at end of line), error and
 // selection columns. Runs of cells that look the same share one escape
 // sequence: styling every rune separately dominated the redraw of a large
@@ -195,9 +241,19 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 		run.WriteRune(r)
 	}
 	drawn := 0
-	for j := lr.xoff; j < len(cells) && drawn < lr.width; j++ {
-		put(lr.sgr(j, cells[j].Color), cellRune(cells[j].R))
-		drawn++
+	for j := lr.xoff; j < len(cells); j++ {
+		// A wide rune that only half fits is left blank.
+		w := vimedit.CellWidth(cells[j].R)
+		if drawn+w > lr.width {
+			break
+		}
+		sgr, r := lr.sgr(j, cells[j].Color), cellRune(cells[j].R)
+		put(sgr, r)
+		// The dot of a wide hidden character takes both of its cells.
+		if r == '·' && w == 2 && cells[j].R != '·' {
+			put(sgr, ' ')
+		}
+		drawn += w
 	}
 	if drawn < lr.width {
 		switch {
@@ -214,6 +270,9 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 // sgr is the escape sequence for column j drawn in color fg ("" for plain).
 func (lr lineRender) sgr(j int, fg color.Color) string {
 	var st ansi.Style
+	if lr.bg != nil && j != lr.cursorCol {
+		st = st.BackgroundColor(lr.bg)
+	}
 	switch j {
 	case lr.cursorCol:
 		st = st.Reverse(true)
@@ -234,10 +293,14 @@ func (lr lineRender) sgr(j int, fg color.Color) string {
 }
 
 // cellRune is the rune drawn for r: a space for a tab, a control rune or
-// anything else the terminal sanitizer drops, so every rune keeps its column.
+// anything else the terminal sanitizer drops, and a dot for a hidden character,
+// so every rune keeps its column.
 func cellRune(r rune) rune {
 	if r >= 0x20 && r < 0x7f {
 		return r
+	}
+	if style.Invisible(r) {
+		return '·'
 	}
 	if r == '\t' || style.SanitizeTerminal(string(r)) == "" {
 		return ' '
