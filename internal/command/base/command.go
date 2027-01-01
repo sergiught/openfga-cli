@@ -371,9 +371,15 @@ func (c *Command) applyEnvironment() error {
 	output.JSONL = a.Output == "jsonl"
 	output.Interactive = term.IsTerminal(os.Stdout.Fd())
 
-	// A wrong --appearance is a bad invocation with or without colour, but the
-	// error is printed like any other output, so it waits until that is set up.
+	// A wrong --appearance or --theme is a bad invocation with or without colour,
+	// but the error is printed like any other output, so it waits until that is
+	// set up. A theme from the config file never fails: a stale config must not
+	// block the CLI.
 	light, err := resolveAppearance(a)
+	if _, ok := theme.Get(a.ThemeName); err == nil && a.ThemeName != "" && !ok {
+		err = clierr.WithCode(clierr.CodeUsage,
+			fmt.Errorf("unknown theme %q (available: %s)", a.ThemeName, themeList()))
+	}
 
 	// --plain is an explicit machine-output mode: always unstyled and
 	// tab-separated regardless of FORCE_COLOR or a TTY, so scripts get a
@@ -404,23 +410,13 @@ func (c *Command) applyEnvironment() error {
 
 	// Set light/dark once, before any theme is chosen, so every later
 	// SetTheme (flag, config, palette preview) picks the same variant.
+	style.SetLight(light)
 	if err != nil {
-		// The appearance is unresolved and the command is failing, so dark is fine.
-		style.Apply(theme.Default())
+		style.SetTheme(theme.Default().Name)
 		return err
 	}
-	style.SetLight(light)
-
-	// An explicit --theme with an unknown value is a bad invocation, just like
-	// any other invalid flag value, so it fails the same way the `theme`
-	// subcommand does. A theme coming only from the config file keeps the
-	// silent fallback below, so a stale config never blocks the CLI.
 	if a.ThemeName != "" {
-		if !style.SetTheme(a.ThemeName) {
-			style.SetTheme(theme.Default().Name)
-			return clierr.WithCode(clierr.CodeUsage,
-				fmt.Errorf("unknown theme %q (available: %s)", a.ThemeName, themeList()))
-		}
+		style.SetTheme(a.ThemeName)
 		return nil
 	}
 	name := a.Config.Theme
