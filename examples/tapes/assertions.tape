@@ -22,6 +22,8 @@ Type "ofga model write --file examples/model.fga" Enter
 Sleep 2s
 Type "ofga tuples write user:anne writer repo:acme/backend" Enter
 Sleep 1s
+# Work in a temporary folder, so assertions.json is not left in the repo.
+Type `cd "$(mktemp -d)"` Enter
 Type `printf '[{"tuple_key":{"user":"user:anne","relation":"writer","object":"repo:acme/backend"},"expectation":true},{"tuple_key":{"user":"user:bob","relation":"admin","object":"repo:acme/backend"},"expectation":false}]' > assertions.json` Enter
 Sleep 500ms
 Type "clear" Enter
