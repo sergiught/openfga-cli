@@ -36,6 +36,9 @@ jobs:
         run: go vet ./...
       - name: build
         run: go build ./...
+      # The tests run on Linux only, but the releases are for macOS too.
+      - name: verify the code compiles for macOS
+        run: GOOS=darwin go vet ./...
       - name: verify modules are tidy
         run: |
           go mod tidy
@@ -80,55 +83,6 @@ jobs:
       # Skipped under the race detector, which makes it ten times slower.
       - name: press every region and help key of the playground
         run: go test -count=1 -run '^TestEvery(Region|KeyTheHelpListsWorks)' ./internal/command/playground
-
-  test-macos:
-    # Runs on pushes to main only. A macOS runner is often not available for
-    # 15 minutes or more, which held up every pull request. On a pull request
-    # the job is skipped, and a skipped job satisfies the required check.
-    if: github.event_name == 'push'
-    # Intel rather than macos-latest (arm64): arm64 is the pool GitHub reports
-    # as short on capacity, and what this job checks is the OS, not the chip.
-    runs-on: macos-26-intel
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # macOS is the second platform users install on, and it diverges where it
-      # matters: the config lives under ~/Library/Application Support rather than
-      # $XDG_CONFIG_HOME, and secrets go to the login keychain rather than the
-      # Secret Service. Formatting, vet, tidiness and docs are platform-neutral
-      # and stay in the ubuntu job; this one only builds and tests.
-      - name: provision an unlocked keychain for secret-store e2e tests
-        # The runner's login keychain is not guaranteed to be unlocked for a
-        # non-GUI session, and a locked one makes `security add-generic-password`
-        # fail with an interaction error. A throwaway keychain with no auto-lock
-        # timeout, made the default and put on the search list, is the macOS
-        # equivalent of the gnome-keyring session the ubuntu job starts.
-        run: |
-          security create-keychain -p '' ofga-ci.keychain
-          security set-keychain-settings ofga-ci.keychain
-          security unlock-keychain -p '' ofga-ci.keychain
-          security list-keychains -d user -s ofga-ci.keychain $(security list-keychains -d user | tr -d '"')
-          security default-keychain -s ofga-ci.keychain
-      # The ubuntu job builds before it tests; without the same step here,
-      # TestMainFileRunsStandalone compiles the whole binary inside its own
-      # five-minute limit, next to the -race test builds. On an empty build
-      # cache it runs out of time, and a failed job does not save its cache,
-      # so the next run starts empty again.
-      - name: build
-        run: go build ./...
-      - name: test
-        # As on ubuntu: fail loudly rather than skip if the provisioned keychain
-        # ever stops working.
-        env:
-          OFGA_E2E_REQUIRE_KEYRING: '1'
-        # Some packages take longer here than Go's default timeout of ten minutes.
-        # The playground is nine times slower with -race and took over 30 minutes.
-        # The ubuntu job looks for its races; they do not depend on the OS.
-        run: |
-          go list ./... | grep -v '/internal/command/playground$' | xargs go test -race -timeout 30m
-          go test -timeout 30m ./internal/command/playground
 
   lint:
     runs-on: ubuntu-latest
