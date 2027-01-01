@@ -68,6 +68,10 @@ jobs:
   # Every test, without the race detector. The playground's take the longest, and
   # mostly run one at a time, so here and below more jobs share them: what one
   # runs, the last one skips.
+  #
+  # TestProfilesLifecycle skips itself here, for want of a keyring. It has one in
+  # race-commands, and is the same test there: it runs the built program, which
+  # never has the detector.
   tests:
     name: tests (${{ matrix.name }})
     runs-on: ubuntu-latest
