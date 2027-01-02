@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.272.0](https://github.com/sergiught/openfga-cli/compare/v0.271.0...v0.272.0) (2027-01-02)
+
+
+### Features
+
+* **init:** redesign the setup wizard, with mouse support and profile editing ([c4a1fee](https://github.com/sergiught/openfga-cli/commit/c4a1feea10e374c33d06b84a4e70d57ee3b299f8))
+* **mappings:** backfill a store from an Auth0 tenant ([#243](https://github.com/sergiught/openfga-cli/issues/243)) ([712da3e](https://github.com/sergiught/openfga-cli/commit/712da3e87d148fa674e55bd2624a0154e5ad2130))
+* **mappings:** find and fix drift between Auth0 and a store ([#244](https://github.com/sergiught/openfga-cli/issues/244)) ([39af13c](https://github.com/sergiught/openfga-cli/commit/39af13c5cca58c0f1da57c69085c43ff4cb794c5))
+* **mappings:** redesign the workspace, with mouse support, undo and a preview by rule ([#286](https://github.com/sergiught/openfga-cli/issues/286)) ([0a9df68](https://github.com/sergiught/openfga-cli/commit/0a9df6877cd96fa4a15e55696a1cb66e6188000f))
+* **model:** explain failed model tests through groups, exclusions and bans ([fa23595](https://github.com/sergiught/openfga-cli/commit/fa23595b9683fe004a9af2e8127996cd9622a5e6))
+* **model:** show relation cost by shape as well as color in model graph ([fa23595](https://github.com/sergiught/openfga-cli/commit/fa23595b9683fe004a9af2e8127996cd9622a5e6))
+* **playground:** add the missing tuple straight from a denied check ([132d47b](https://github.com/sergiught/openfga-cli/commit/132d47bca95f17257f105adaa24943a1c74e2798))
+* **playground:** copy any request as curl ([e8963fe](https://github.com/sergiught/openfga-cli/commit/e8963feca269f70b1e04cf19ed5a237e3a368875))
+* **playground:** explain each relation in plain words beside the diagram ([132d47b](https://github.com/sergiught/openfga-cli/commit/132d47bca95f17257f105adaa24943a1c74e2798))
+* **playground:** keep sandbox changes after a crash, and reopen your last store ([e8963fe](https://github.com/sergiught/openfga-cli/commit/e8963feca269f70b1e04cf19ed5a237e3a368875))
+* **playground:** preview themes live from the command palette ([f212553](https://github.com/sergiught/openfga-cli/commit/f2125530cfe20d1e3c47501606a58dc7ba8f33a8))
+* **playground:** redesign the layout, with mouse support and a store overview ([f212553](https://github.com/sergiught/openfga-cli/commit/f2125530cfe20d1e3c47501606a58dc7ba8f33a8))
+* **playground:** review the tuples and assertions a model change leaves behind ([132d47b](https://github.com/sergiught/openfga-cli/commit/132d47bca95f17257f105adaa24943a1c74e2798))
+* **playground:** save a check as an assertion ([e8963fe](https://github.com/sergiught/openfga-cli/commit/e8963feca269f70b1e04cf19ed5a237e3a368875))
+* **playground:** see why a test failed, and follow requests in the API logs ([e8963fe](https://github.com/sergiught/openfga-cli/commit/e8963feca269f70b1e04cf19ed5a237e3a368875))
+* **playground:** show why access is granted or denied, in queries and in the model ([132d47b](https://github.com/sergiught/openfga-cli/commit/132d47bca95f17257f105adaa24943a1c74e2798))
+* **playground:** undo a deleted tuple, and write another like the last ([f212553](https://github.com/sergiught/openfga-cli/commit/f2125530cfe20d1e3c47501606a58dc7ba8f33a8))
+* **theme:** add light versions of every theme and an appearance setting ([9007889](https://github.com/sergiught/openfga-cli/commit/900788984e1b8bdc611c4e8559d1f259cadd6928))
+
+
+### Bug fixes
+
+* **api:** never send a request, or your credentials, to a server other than the configured one ([#277](https://github.com/sergiught/openfga-cli/issues/277)) ([d873d7c](https://github.com/sergiught/openfga-cli/commit/d873d7cb16030f7bec57ce272d420e8a834fa683))
+* **client:** never send a write twice, and say clearly why a connection failed ([#279](https://github.com/sergiught/openfga-cli/issues/279)) ([1c86cb8](https://github.com/sergiught/openfga-cli/commit/1c86cb87fac9d0d79f1f4f1a80a78ed33dd5521d))
+* **cli:** hide passwords and tokens in errors, logs and profile output ([#277](https://github.com/sergiught/openfga-cli/issues/277)) ([d873d7c](https://github.com/sergiught/openfga-cli/commit/d873d7cb16030f7bec57ce272d420e8a834fa683))
+* **cli:** reject an unknown --theme when color is off ([#292](https://github.com/sergiught/openfga-cli/issues/292)) ([8a7d075](https://github.com/sergiught/openfga-cli/commit/8a7d075b889d5421420bb2a74a08d4f59aeb14b2))
+* **cli:** show hidden characters in names instead of dropping them ([9007889](https://github.com/sergiught/openfga-cli/commit/900788984e1b8bdc611c4e8559d1f259cadd6928))
+* **cli:** stop right away on ctrl+c at a prompt and when the terminal closes ([#278](https://github.com/sergiught/openfga-cli/issues/278)) ([f04ab77](https://github.com/sergiught/openfga-cli/commit/f04ab7755d653884a5da76f1b23ff74f1b3543b2))
+* **config:** keep changes another program made, and say why a save failed ([#280](https://github.com/sergiught/openfga-cli/issues/280)) ([1ab8d4d](https://github.com/sergiught/openfga-cli/commit/1ab8d4d7d4e75bd577705ef4d60ee7acec0100dc))
+* **config:** use the sign-in from the environment with a profile set to "none" ([c4a1fee](https://github.com/sergiught/openfga-cli/commit/c4a1feea10e374c33d06b84a4e70d57ee3b299f8))
+* **deps:** require go 1.27.5 and bump x/net to clear govulncheck ([#259](https://github.com/sergiught/openfga-cli/issues/259)) ([7ae7eab](https://github.com/sergiught/openfga-cli/commit/7ae7eabc58236dedec0469958cedaabbf80c6d58))
+* **init:** keep a profile's headers, store and model when updating it with --force ([c4a1fee](https://github.com/sergiught/openfga-cli/commit/c4a1feea10e374c33d06b84a4e70d57ee3b299f8))
+* **mappings:** do not read a "#" inside an interpolation as the userset separator ([#241](https://github.com/sergiught/openfga-cli/issues/241)) ([4a82a1b](https://github.com/sergiught/openfga-cli/commit/4a82a1bdab2f258cc2c5352e50531296e37a8e03))
+* **mappings:** report a cancel as canceled when it cuts off an in-flight read ([#263](https://github.com/sergiught/openfga-cli/issues/263)) ([84feca0](https://github.com/sergiught/openfga-cli/commit/84feca05f32daab9f1ea6e0e1a507006e9154f18))
+* **mappings:** say when Auth0 is the one out of reach, and keep templates readable on light terminals ([#302](https://github.com/sergiught/openfga-cli/issues/302)) ([7bdd8b6](https://github.com/sergiught/openfga-cli/commit/7bdd8b6c1432040995ba1d2399e8411e4484d337))
+* **mappings:** show the store id in apply when the store's name cannot be read ([#242](https://github.com/sergiught/openfga-cli/issues/242)) ([9a72f8b](https://github.com/sergiught/openfga-cli/commit/9a72f8b0404dc0b1a81db233c1b79688ecde7e83))
+* **model:** stop correct list tests from failing on a busy machine ([#296](https://github.com/sergiught/openfga-cli/issues/296)) ([8354289](https://github.com/sergiught/openfga-cli/commit/8354289f4e0b52e80801571bd5e3b2c56b6643db))
+* **playground:** ask a failed question again with r, and name the right key, reason and next step ([#303](https://github.com/sergiught/openfga-cli/issues/303)) ([1616f7c](https://github.com/sergiught/openfga-cli/commit/1616f7c0c1cca6dd040cc5fa80c71dbccde36867))
+* **playground:** list a bulk load in Changes when a few changes follow it ([#301](https://github.com/sergiught/openfga-cli/issues/301)) ([b78b1d9](https://github.com/sergiught/openfga-cli/commit/b78b1d9b1dfc614ef8589bffd4b7974683f9bdfb))
+* **playground:** offer the tuple that allows a check even when another tuple lacks context ([#298](https://github.com/sergiught/openfga-cli/issues/298)) ([f8ffb27](https://github.com/sergiught/openfga-cli/commit/f8ffb27685729e22b3a590a61c77c8ae0378cbc2))
+* **playground:** save a database opened by its path after another playground has started ([#299](https://github.com/sergiught/openfga-cli/issues/299)) ([2df4303](https://github.com/sergiught/openfga-cli/commit/2df430364d19b47d3b0aea5918af83042ff279b1))
+* **query:** make list-relations fail when a relation could not be checked ([#281](https://github.com/sergiught/openfga-cli/issues/281)) ([795cdb3](https://github.com/sergiught/openfga-cli/commit/795cdb3f8deae2dfda0d5d5638e5443066368026))
+
+
+### Tests
+
+* ignore the shell's OPENFGA_* and NO_COLOR settings ([#300](https://github.com/sergiught/openfga-cli/issues/300)) ([e897d6e](https://github.com/sergiught/openfga-cli/commit/e897d6e6f61deaaf9bcb78063da2c138dfdae686))
+* stop network tests from failing by chance ([#295](https://github.com/sergiught/openfga-cli/issues/295)) ([ef24761](https://github.com/sergiught/openfga-cli/commit/ef2476112ba85045a1c830aecad94c0b85499c95))
+
+
+### Documentation
+
+* **mappings:** a guide to backfill and drift ([#245](https://github.com/sergiught/openfga-cli/issues/245)) ([b4e442b](https://github.com/sergiught/openfga-cli/commit/b4e442b75dac79f488bf29bd068c93651837332f))
+* **site:** redesign the docs site to match the TUI ([#307](https://github.com/sergiught/openfga-cli/issues/307)) ([e1a86f2](https://github.com/sergiught/openfga-cli/commit/e1a86f23e185f79ab805c6be36cca303a9023fab))
+
 ## [0.271.0](https://github.com/sergiught/openfga-cli/compare/v0.270.0...v0.271.0) (2026-11-11)
 
 
