@@ -84,6 +84,7 @@ type storeState struct {
 	tupleFilters tupleFilters // server-side /read filter; see the type
 	models       []openfga.AuthorizationModel
 	modelPicking bool
+	modelsFailed bool // the last read for the picker did not get through
 	modelsCapped bool // the picker lists only the newest modelsDisplayCap
 	// modelBefore is the version under the last listed one of a capped list.
 	modelBefore *openfga.AuthorizationModel

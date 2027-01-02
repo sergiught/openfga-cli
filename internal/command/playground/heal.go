@@ -66,6 +66,16 @@ func (m Model) retriesOnR() bool {
 	return m.outage && m.section != secTestResults && !m.advertisesKey("r")
 }
 
+// failedQuestion is the question on screen that the server's being away left
+// without an answer.
+func (m Model) failedQuestion() (histEntry, bool) {
+	r := m.result
+	if m.section != secQuery || !m.resultShown() || r.mode == "" || m.explaining() || !outageErr(r.err) {
+		return histEntry{}, false
+	}
+	return histEntry{mode: r.mode, vals: r.vals, qctx: r.qctx}, true
+}
+
 // retry is r for such a section. It loads what failed, or else the stores, to
 // learn whether the server is back. The person asked, so unlike heal's loads
 // these count as any other.

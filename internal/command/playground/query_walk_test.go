@@ -254,7 +254,7 @@ func TestWalkAsksTheCheckForEachKindOfList(t *testing.T) {
 		{"list-users", []string{"team", "viewer", "document:a"}, "team:core#member", []string{"team:core#member", "viewer", "document:a"}},
 		{"list-users", []string{"user", "viewer", "document:a"}, "user:*", []string{"user:*", "viewer", "document:a"}},
 		{"list-objects", objectsAsked, "document:a", []string{"user:anne", "viewer", "document:a"}},
-		{"list-relations", []string{"user:anne", "document:a"}, "editor", []string{"user:anne", "editor", "document:a"}},
+		{"list-relations", []string{"user:anne", "document:a"}, "owner", []string{"user:anne", "owner", "document:a"}},
 	} {
 		t.Run(c.mode+" "+c.name, func(t *testing.T) {
 			var vals [3]string

@@ -31,7 +31,7 @@ func apiLogActions() []action {
 		{help: [2]string{"b/f/space", "page the section"}, when: apiLogDetailScrolls},
 		// A detail in front hides the URL.
 		{help: [2]string{"←→", "scroll the URL"}, when: func(m Model) bool { return hasRequests(m) && !m.detailShown() }},
-		{key: "v", label: "raw/pretty", name: "Raw or pretty bodies", words: "json format", help: [2]string{"v", "pretty / raw bodies"}, when: func(m Model) bool { return m.apiLogTabIsBody() && m.apiLogDetailDrawn() }},
+		{key: "v", label: "raw/pretty", name: "Raw or pretty bodies", words: "json format", help: [2]string{"v", "pretty / raw bodies"}, when: func(m Model) bool { return m.apiLogTabIsBody() && m.panelShown() }},
 		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.recorder != nil && m.recorder.Held() > 0 }},
 		{help: [2]string{"wheel", "scroll list or body"}, when: hasRequests},
 	}...)

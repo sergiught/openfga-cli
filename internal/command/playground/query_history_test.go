@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -19,6 +20,7 @@ func queryModelWithHistory() tea.Model {
 	m := newTestModel().(Model)
 	m.section = secQuery
 	m.focus = shell.FocusPanel
+	m.graph = fga.Graph{} // the questions are of another model
 	m.history = []histEntry{
 		{mode: "check", vals: [3]string{"user:anne", "reader", "doc:budget"}, ok: true},
 		{mode: "check", vals: [3]string{"user:bob", "owner", "doc:plan"}, ok: false},

@@ -647,7 +647,7 @@ func graphKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			cmd := m.sayNoStore()
 			return handled(m, cmd)
 		}
-		m.modelPicking = true
+		m.modelPicking, m.modelsFailed = true, false
 		m.beginLoad()
 		// A rapid close/reopen of the picker must not let an older list
 		// response (from a previous open) overwrite the model list a newer

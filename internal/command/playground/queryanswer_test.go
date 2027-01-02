@@ -211,6 +211,7 @@ func TestPressingARecentQuestionAsksItAgain(t *testing.T) {
 		editing := c.editing
 		m := inMode(t, c.w, c.h, "list-objects")
 		m.history = recentChecks(3)
+		m.graph = fga.Graph{} // the questions are of another model
 		m.editing = editing
 		m = clickID(t, m, "do:recent:1")
 		assert.Equal(t, "check", queryModes[m.qmode], "editing %v", editing)
