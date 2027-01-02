@@ -12,6 +12,13 @@
       "groupName": "go modules"
     },
     {
+      "description": "Temporary: stay on go-grpc-middleware v1 until OpenFGA moves off it. The model optimizer reads dispatch_count from the v1 tags package, where the OpenFGA server writes it, and v2 has no such package. Remove this rule when TestCountingEngine_CountsReadsAndDispatches fails on an OpenFGA update because the count is gone.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/grpc-ecosystem/go-grpc-middleware"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Group all GitHub Actions updates into one PR",
       "matchManagers": ["github-actions"],
       "groupName": "github-actions"
