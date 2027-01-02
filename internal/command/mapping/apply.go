@@ -214,10 +214,12 @@ func (c *Command) runApply(cmd *cobra.Command, path, eventsPath string, fromEven
 //
 // The name is a courtesy: a credential may be allowed to read and write
 // tuples but not the store itself, so an API answer of 401, 403 or 404 to
-// this lookup just shows the id. Anything else (cancellation, an unreachable
-// server, a failed token exchange, any other status) is not explained by a
-// missing name and would likely fail the requests that follow, so stop before
-// planning rather than offer a prompt we cannot honour.
+// this lookup just shows the id. A 404 that says the store does not exist is
+// final, since such a store would read as an empty one. Anything else
+// (cancellation, an unreachable server, a failed token exchange, any other
+// status) is not explained by a missing name and would likely fail the requests
+// that follow, so stop before planning rather than offer a prompt we cannot
+// honour.
 func storeName(ctx context.Context, cl *openfga.Client, id string) (name, label string, err error) {
 	s, serr := cl.Stores.Get(ctx, id)
 	if serr == nil {
@@ -233,15 +235,18 @@ func storeName(ctx context.Context, cl *openfga.Client, id string) (name, label 
 }
 
 // nameUnavailable reports whether err is the server declining to show the
-// store: an API answer of 401, 403 or 404.
+// store: an API answer of 401 or 403, or a 404 that does not say there is no
+// such store.
 func nameUnavailable(err error) bool {
 	var resp *openfga.ErrorResponse
 	if !errors.As(err, &resp) {
 		return false
 	}
 	switch resp.StatusCode() {
-	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+	case http.StatusUnauthorized, http.StatusForbidden:
 		return true
+	case http.StatusNotFound:
+		return resp.Code != "store_id_not_found"
 	}
 	return false
 }

@@ -394,6 +394,25 @@ func TestMappingPanesNeverOverflow(t *testing.T) {
 	}
 }
 
+// The theme is chosen after the program starts, so the colour of a template may
+// not be fixed before that.
+func TestTemplatesTakeTheThemesColour(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	for _, name := range []string{"aurora", "nord"} {
+		for _, light := range []bool{true, false} {
+			th, ok := theme.GetVariant(name, light)
+			if !ok {
+				t.Fatalf("no theme %s", name)
+			}
+			style.Apply(th)
+			want := lipgloss.NewStyle().Foreground(style.Keyword).Render("{{ input.id }}")
+			if got, _ := highlightTemplates("user:{{ input.id }}", false); got != "user:"+want {
+				t.Errorf("%s, light %v: got %q, want %q", name, light, got, "user:"+want)
+			}
+		}
+	}
+}
+
 // A plan is coloured and wrapped once, and again when what it shows, the width
 // or the theme changes.
 func TestAPlanIsDrawnOnce(t *testing.T) {

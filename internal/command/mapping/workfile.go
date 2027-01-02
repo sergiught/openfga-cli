@@ -152,9 +152,9 @@ func createWork(cmd *cobra.Command, path string, meta workfile.Meta) (*workfile.
 		at := old.Meta().CreatedAt
 		_ = old.Close()
 		if at.IsZero() {
-			output.Notef(cmd.ErrOrStderr(), "discarding the unfinished run at %s", path)
+			output.Notef(cmd.ErrOrStderr(), "discarding the earlier run at %s", path)
 		} else {
-			output.Notef(cmd.ErrOrStderr(), "discarding the unfinished run from %s at %s", at.UTC().Format("2006-01-02 15:04")+" UTC", path)
+			output.Notef(cmd.ErrOrStderr(), "discarding the earlier run from %s at %s", at.UTC().Format("2006-01-02 15:04")+" UTC", path)
 		}
 	}
 	f, err := workfile.Create(path, meta)
@@ -190,7 +190,7 @@ func openNew(cmd *cobra.Command, path string, meta workfile.Meta, adopt bool) (*
 	switch {
 	case err == nil:
 		if wf.Recall(storeRunFinishedKey) != "1" {
-			output.Notef(cmd.ErrOrStderr(), "discarding the unfinished run at %s; keeping its store copy", path)
+			output.Notef(cmd.ErrOrStderr(), "discarding the earlier run at %s; keeping its store copy", path)
 		}
 		if err := wf.Remember(storeRunFinishedKey, ""); err != nil {
 			_ = wf.Close()

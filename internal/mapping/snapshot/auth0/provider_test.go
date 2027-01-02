@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -713,6 +715,31 @@ func seq(from, to int) []int {
 	}
 
 	return out
+}
+
+// Auth0 being out of reach says nothing about the OpenFGA server, so it must
+// not send anyone to check that server's address.
+func TestAuth0OutOfReachIsNotBlamedOnTheOpenFGAServer(t *testing.T) {
+	t.Parallel()
+	for name, addr := range map[string]string{
+		"a read":    "https://tenant.auth0.com/api/v2/organizations",
+		"the token": "https://tenant.auth0.com/oauth/token",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			down := &url.Error{Op: "Get", URL: addr, Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}
+			err := readError(context.Background(), down, "organizations", nil)
+			said := clierr.Friendly(fmt.Errorf("drift: %w", err))
+			contains(t, said, "could not reach Auth0 reading organizations")
+			contains(t, said, "connection refused")
+			for _, wrong := range []string{"OpenFGA", "api_url", "token_url"} {
+				if strings.Contains(said, wrong) {
+					t.Errorf("the message mentions %s:\n%s", wrong, said)
+				}
+			}
+			equal(t, clierr.CodeNetwork, clierr.Code(err))
+		})
+	}
 }
 
 func TestSnapshotRetriesRateLimit(t *testing.T) {

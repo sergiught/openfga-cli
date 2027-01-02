@@ -75,6 +75,26 @@ func TestStoreNameLookupRejectedFallsBackToTheID(t *testing.T) {
 	}
 }
 
+// A store the server says does not exist would read as an empty one: every
+// tuple missing, and nothing wrong until the first write.
+func TestAStoreThatDoesNotExistStopsTheCommand(t *testing.T) {
+	for _, r := range storeNameRuns() {
+		t.Run(r.name, func(t *testing.T) {
+			configtest.Isolate(t)
+			fs := newFakeStore(t)
+			fs.getStoreStatus, fs.getStoreCode = http.StatusNotFound, "store_id_not_found"
+
+			stderr, err := r.run(t, fs)
+			if err == nil || !strings.Contains(err.Error(), "store_id_not_found") {
+				t.Fatalf("err = %v, want the server's answer\n%s", err, stderr)
+			}
+			if fs.writeCount() != 0 {
+				t.Fatalf("wrote %d requests to a store that does not exist", fs.writeCount())
+			}
+		})
+	}
+}
+
 // Any other failure of the lookup stops the command before it writes: it is
 // not one the name's absence explains.
 func TestStoreNameLookupOtherFailuresStayFatal(t *testing.T) {
