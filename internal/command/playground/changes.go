@@ -92,7 +92,8 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 	lo, hi := first[len(first)-1-keep].Timestamp, now
 	windows := []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour}
 	var best, recent []openfga.TupleChange
-	few := false // the last window held too few
+	few := false    // the last window held too few
+	failed := false // a read went wrong, so no more are sent
 	// span is how long a page of changes takes from lo on.
 	span := first[len(first)-1].Timestamp.Sub(lo)
 	// The rest of the budget is kept for reading on from lo, see below.
@@ -147,13 +148,14 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 			span = rows[min(len(rows), changesPageSize)-1].Timestamp.Sub(lo)
 			recent = newestFirst(rows, min(keep, changesPageSize))
 		}
-		if err != nil || (drained && len(rows) >= keep/2) {
+		failed = err != nil
+		if failed || (drained && len(rows) >= keep/2) {
 			break
 		}
 	}
 	// The changes that follow lo may be too close together to part, as after a
 	// bulk load. Reading all of them finds the newest, if they are not too many.
-	if len(best) < keep/2 {
+	if !failed && len(best) < keep/2 {
 		rows, drained, err := walk(lo, func([]openfga.TupleChange) bool { return false })
 		if err != nil && ctx.Err() != nil {
 			return changeFeed{}, err
