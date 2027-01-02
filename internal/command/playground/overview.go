@@ -29,7 +29,7 @@ const (
 	// With the one model read these bound an overview to 17 requests.
 	overviewTuplePages    = tuplesDisplayCap/tuplesPageSize + 1
 	overviewChangesKeep   = 100
-	overviewChangesBudget = 10
+	overviewChangesBudget = 15
 
 	overviewMaxRows = 10
 	unreadable      = "could not be read"

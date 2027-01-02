@@ -204,6 +204,80 @@ func TestImportThenAFewChangesShowsThoseFew(t *testing.T) {
 	wantRows(t, changeFeed{changes: feed.changes[:3]}, few)
 }
 
+// bulkThenFew is n changes written 100 to a request, each request's changes at
+// one time and 3ms after the last, then few changes a second apart, the last of
+// them a minute ago. gap is the quiet between the two.
+func bulkThenFew(n, few int, gap time.Duration) []time.Time {
+	first := feedNow.Add(-time.Minute - time.Duration(few-1)*time.Second)
+	after := spread(few, first, time.Second)
+	start := first.Add(-gap - time.Duration(n/100)*3*time.Millisecond)
+	times := make([]time.Time, n)
+	for i := range times {
+		times[i] = start.Add(time.Duration(i/100) * 3 * time.Millisecond)
+	}
+	return append(times, after...)
+}
+
+func TestABulkLoadIsListedBelowTheFewChangesAfterIt(t *testing.T) {
+	for _, c := range []struct {
+		n, keep, budget int
+		longest         time.Duration
+	}{
+		{300, changesDisplayCap, changesRequestCap, 100 * 24 * time.Hour},
+		{730, changesDisplayCap, changesRequestCap, 100 * 24 * time.Hour},
+		{3000, changesDisplayCap, changesRequestCap, 72 * time.Hour},
+		{5000, changesDisplayCap, changesRequestCap, 72 * time.Hour},
+		{300, overviewChangesKeep, overviewChangesBudget, 100 * 24 * time.Hour},
+	} {
+		for _, gap := range []time.Duration{5 * time.Second, time.Hour, 72 * time.Hour, 100 * 24 * time.Hour} {
+			if gap > c.longest {
+				continue
+			}
+			t.Run(fmt.Sprintf("keep %d of %d after %v", c.keep, c.n, gap), func(t *testing.T) {
+				f := &fakeFeed{times: bulkThenFew(c.n, 2, gap)}
+				feed, err := readLatestChanges(context.Background(), f.read, feedNow, c.keep, c.budget)
+				if err != nil {
+					t.Fatalf("readLatestChanges: %v", err)
+				}
+				t.Logf("%d requests, %d rows, kind %d", f.requests, len(feed.changes), feed.kind)
+				if f.requests > c.budget {
+					t.Fatalf("%d requests, want at most %d", f.requests, c.budget)
+				}
+				if feed.kind != feedLatest {
+					t.Fatalf("kind %d, want latest", feed.kind)
+				}
+				if rows := len(feed.changes); rows < c.keep/2 || rows > c.keep {
+					t.Fatalf("%d rows, want %d to %d", rows, c.keep/2, c.keep)
+				}
+				wantRows(t, feed, f.times[len(f.times)-len(feed.changes):])
+			})
+		}
+	}
+}
+
+// What came before a bulk load, or a pace that never changes, must not use up
+// the requests that the newest changes need.
+func TestTheNewestChangesAreFoundWhateverCameBefore(t *testing.T) {
+	load := bulkThenFew(5000, 2, 5*time.Second)
+	for name, times := range map[string][]time.Time{
+		"a bulk load after older changes": append(spread(300, load[0].Add(-10*24*time.Hour), time.Second), load...),
+		"a steady pace ten days ago":      spread(5000, feedNow.Add(-10*24*time.Hour-4999*time.Second), time.Second),
+		"a bulk load and nothing after":   bulkThenFew(800, 0, time.Hour),
+		"a bulk load after another":       append(bulkThenFew(5500, 0, 72*time.Hour), bulkThenFew(200, 0, time.Hour)...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			feed := readFeed(t, &fakeFeed{times: times})
+			if feed.kind != feedLatest {
+				t.Fatalf("kind %d, want latest", feed.kind)
+			}
+			if n := len(feed.changes); n < changesDisplayCap/2 {
+				t.Fatalf("%d rows, want at least %d", n, changesDisplayCap/2)
+			}
+			wantRows(t, feed, times[len(times)-len(feed.changes):])
+		})
+	}
+}
+
 func TestServerIgnoringStartTimeIsLabelledOldest(t *testing.T) {
 	f := &fakeFeed{times: endingAt(50_000, feedNow), ignoreStart: true}
 	feed := readFeed(t, f)

@@ -3,6 +3,7 @@ package playground
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 // changesRequestCap bounds what opening a store costs against its rate limit,
 // however long its history is.
 const (
-	changesRequestCap = 20
+	changesRequestCap = 30
 	changesPageSize   = 100
 )
 
@@ -91,8 +92,21 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 	lo, hi := first[len(first)-1-keep].Timestamp, now
 	windows := []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour}
 	var best, recent []openfga.TupleChange
-	for requests < budget && hi.Sub(lo) >= time.Millisecond {
-		t := lo.Add(hi.Sub(lo) / 2)
+	few := false    // the last window held too few
+	failed := false // a read went wrong, so no more are sent
+	// span is how long a page of changes takes from lo on.
+	span := first[len(first)-1].Timestamp.Sub(lo)
+	// The rest of the budget is kept for reading on from lo, see below.
+	for hi.Sub(lo) >= time.Millisecond && requests < budget*2/3 {
+		ahead := hi.Sub(lo) / 2
+		if few {
+			// A bulk load puts thousands of changes within moments of lo, and
+			// halving days would take too long to get there. The pace at lo
+			// says how long such a moment is.
+			pace := float64(max(span, time.Millisecond))
+			ahead = min(ahead, time.Duration(math.Sqrt(pace*float64(hi.Sub(lo)))))
+		}
+		t := lo.Add(ahead)
 		for len(windows) > 0 {
 			w := now.Add(-windows[0])
 			windows = windows[1:]
@@ -121,16 +135,33 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 		}
 		switch {
 		case drained:
-			hi = t
+			hi, few = t, true
 			if len(rows) > 0 {
 				best = newestFirst(rows, keep)
 			}
 		case len(rows) > 0:
-			lo = t // too many changes follow it
+			// Too many changes follow it, and the first of them may be much later.
+			lo, few = rows[0].Timestamp, false
+			if lo.Before(t) {
+				lo = t
+			}
+			span = rows[min(len(rows), changesPageSize)-1].Timestamp.Sub(lo)
 			recent = newestFirst(rows, min(keep, changesPageSize))
 		}
-		if err != nil || (drained && len(rows) >= keep/2) {
+		failed = err != nil
+		if failed || (drained && len(rows) >= keep/2) {
 			break
+		}
+	}
+	// The changes that follow lo may be too close together to part, as after a
+	// bulk load. Reading all of them finds the newest, if they are not too many.
+	if !failed && len(best) < keep/2 {
+		rows, drained, err := walk(lo, func([]openfga.TupleChange) bool { return false })
+		if err != nil && ctx.Err() != nil {
+			return changeFeed{}, err
+		}
+		if drained {
+			best = newestFirst(rows, keep)
 		}
 	}
 	switch {
