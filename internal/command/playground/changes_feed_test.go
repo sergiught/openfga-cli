@@ -208,8 +208,9 @@ func TestImportThenAFewChangesShowsThoseFew(t *testing.T) {
 // one time and 3ms after the last, then few changes a second apart, the last of
 // them a minute ago. gap is the quiet between the two.
 func bulkThenFew(n, few int, gap time.Duration) []time.Time {
-	after := spread(few, feedNow.Add(-time.Minute-time.Duration(few-1)*time.Second), time.Second)
-	start := after[0].Add(-gap - time.Duration(n/100)*3*time.Millisecond)
+	first := feedNow.Add(-time.Minute - time.Duration(few-1)*time.Second)
+	after := spread(few, first, time.Second)
+	start := first.Add(-gap - time.Duration(n/100)*3*time.Millisecond)
 	times := make([]time.Time, n)
 	for i := range times {
 		times[i] = start.Add(time.Duration(i/100) * 3 * time.Millisecond)
@@ -251,6 +252,29 @@ func TestABulkLoadIsListedBelowTheFewChangesAfterIt(t *testing.T) {
 				wantRows(t, feed, f.times[len(f.times)-len(feed.changes):])
 			})
 		}
+	}
+}
+
+// What came before a bulk load, or a pace that never changes, must not use up
+// the requests that the newest changes need.
+func TestTheNewestChangesAreFoundWhateverCameBefore(t *testing.T) {
+	load := bulkThenFew(5000, 2, 5*time.Second)
+	for name, times := range map[string][]time.Time{
+		"a bulk load after older changes": append(spread(300, load[0].Add(-10*24*time.Hour), time.Second), load...),
+		"a steady pace ten days ago":      spread(5000, feedNow.Add(-10*24*time.Hour-4999*time.Second), time.Second),
+		"a bulk load and nothing after":   bulkThenFew(800, 0, time.Hour),
+		"a bulk load after another":       append(bulkThenFew(5500, 0, 72*time.Hour), bulkThenFew(200, 0, time.Hour)...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			feed := readFeed(t, &fakeFeed{times: times})
+			if feed.kind != feedLatest {
+				t.Fatalf("kind %d, want latest", feed.kind)
+			}
+			if n := len(feed.changes); n < changesDisplayCap/2 {
+				t.Fatalf("%d rows, want at least %d", n, changesDisplayCap/2)
+			}
+			wantRows(t, feed, times[len(times)-len(feed.changes):])
+		})
 	}
 }
 
