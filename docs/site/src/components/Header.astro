@@ -1,0 +1,93 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const { id } = Astro.locals.starlightRoute;
+const tui = id === 'guide/tui';
+const tabs = [
+	{ label: 'Guide', href: `${base}guide/installation/`, on: id.startsWith('guide/') && !tui },
+	{ label: 'The TUI', href: `${base}guide/tui/`, on: tui },
+	{ label: 'Commands', href: `${base}reference/`, on: id === 'reference' || id.startsWith('reference/') },
+];
+// "page" only on the tab's own destination; elsewhere in the section, "true".
+const here = Astro.url.pathname.replace(/\/?$/, '/');
+---
+
+<div class="au-header">
+	<a class="au-brand" href={base}>
+		<span class="au-wordmark"><span aria-hidden="true">◆</span> ofga</span>
+		<span class="au-hatch" aria-hidden="true"></span>
+	</a>
+	<nav class="au-tabs" aria-label="Sections">
+		{tabs.map(({ label, href, on }) => (
+			<a class:list={['au-tab', { on }]} href={href} aria-current={on ? (href === here ? 'page' : 'true') : undefined}>{label}</a>
+		))}
+	</nav>
+	<div class="au-search print:hidden"><Search /></div>
+	<div class="au-right sl-hidden md:sl-flex print:hidden">
+		<SocialIcons />
+		<ThemeSelect />
+	</div>
+</div>
+
+<style>
+	.au-header { display: flex; align-items: center; gap: 20px; height: 100%; min-width: 0; }
+	.au-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; flex-shrink: 0; }
+	.au-wordmark {
+		font: 700 17px var(--sl-font-mono);
+		background: var(--au-grad);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+	}
+	.au-hatch { display: none; width: 92px; height: 14px; }
+	.au-tabs { display: none; align-items: center; gap: 4px; }
+	.au-tab {
+		position: relative;
+		padding: 6px 12px;
+		border-radius: 6px;
+		color: var(--au-muted);
+		font-weight: 500;
+		font-size: 14px;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.au-tab:hover { color: var(--au-text); }
+	.au-tab.on { color: var(--au-text); background: var(--au-on); }
+	.au-tab.on::after {
+		content: '';
+		position: absolute;
+		inset: auto 12px 1px;
+		height: 2px;
+		background: var(--au-grad);
+	}
+	.au-search { margin-left: auto; min-width: 0; }
+	.au-right { align-items: center; flex-shrink: 0; gap: 1rem; }
+	/* The home page has no sidebar menu to hold these links, so they stay. */
+	:global([data-has-hero]) .au-tabs { display: flex; }
+	@media (max-width: 29.99rem) {
+		:global([data-has-hero]) .au-header { gap: 8px; }
+		:global([data-has-hero]) .au-tab { padding: 6px 7px; font-size: 13px; }
+	}
+	@media (min-width: 50rem) {
+		.au-tabs { display: flex; }
+		.au-search { width: 240px; flex-shrink: 1; }
+		.au-search :global(button[data-open-modal]) {
+			background: var(--au-panel);
+			border: 1px solid var(--au-line);
+			border-radius: 6px;
+			color: var(--au-muted);
+		}
+		.au-search :global(button[data-open-modal]:hover) { border-color: var(--au-accent); color: var(--au-text); }
+		.au-search :global(button[data-open-modal] > kbd) {
+			font-family: var(--sl-font-mono);
+			background: transparent;
+			color: var(--au-accent);
+		}
+	}
+	@media (min-width: 72rem) {
+		.au-hatch { display: block; }
+	}
+</style>

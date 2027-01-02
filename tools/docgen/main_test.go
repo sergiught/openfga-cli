@@ -85,6 +85,21 @@ func TestEscapeMDX(t *testing.T) {
 	}
 }
 
+// Markdown turns a bare -- into a dash, so a flag copied from prose would not work.
+func TestEscapeMDXWritesFlagsAsCode(t *testing.T) {
+	for in, want := range map[string]string{
+		"many with --file.":             "many with `--file`.",
+		`Stdin ("--file -") has none`:   "Stdin (\"`--file` -\") has none",
+		"--json/--report-file <path>":   "`--json`/`--report-file` \\<path>",
+		"--a --b":                       "`--a` `--b`",
+		"already `--file`, one-way, --": "already `--file`, one-way, --",
+	} {
+		if got := escapeMDX(in); got != want {
+			t.Errorf("escapeMDX(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestEscapeBareURLs(t *testing.T) {
 	tests := []struct {
 		name string
@@ -148,6 +163,37 @@ func TestRenderLeafPage(t *testing.T) {
 	} {
 		if !strings.Contains(withRec, want) {
 			t.Errorf("leaf page with recording missing %q", want)
+		}
+	}
+	if strings.Index(withRec, "<CommandDemo") < strings.Index(withRec, "\nCreate a store\n") {
+		t.Errorf("the demo comes before the description\n---\n%s", withRec)
+	}
+}
+
+// Cobra examples are indented for --help, which would show in a code block.
+func TestExamplesDropTheHelpIndent(t *testing.T) {
+	got := examples(&cobra.Command{Example: "  ofga api GET /stores \\\n    --jq .stores\n\n  ofga version"})
+	want := "\n## Examples\n\n```sh\nofga api GET /stores \\\n  --jq .stores\n\nofga version\n```\n"
+	if got != want {
+		t.Errorf("examples = %q, want %q", got, want)
+	}
+}
+
+// The sidebar groups the guides by hand, so a new guide could be left out of it.
+func TestSidebarListsEveryGuide(t *testing.T) {
+	const site = "../../docs/site/"
+	config, err := os.ReadFile(site + "astro.config.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guides, err := filepath.Glob(site + "src/content/docs/guide/*.mdx")
+	if err != nil || len(guides) == 0 {
+		t.Fatalf("no guides found: %v", err)
+	}
+	for _, guide := range guides {
+		id := "guide/" + strings.TrimSuffix(filepath.Base(guide), ".mdx")
+		if !strings.Contains(string(config), "'"+id+"'") {
+			t.Errorf("%s is missing from the sidebar in docs/site/astro.config.mjs", id)
 		}
 	}
 }

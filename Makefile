@@ -155,6 +155,7 @@ gifs: build ## Record example GIFs from examples/tapes/*.tape (run `make demo` f
 		case "$$tape" in */_setup.tape) continue;; esac; \
 		echo "▶ recording $$tape"; OPENFGA_AGENT_MODE=0 PATH="$(CURDIR)/bin:$$PATH" vhs "$$tape" || exit 1; \
 	done
+	@$(MAKE) --no-print-directory recording-stills
 	@echo "✓ recorded: $$(ls examples/*.gif 2>/dev/null)"
 
 .PHONY: recordings
@@ -164,7 +165,14 @@ recordings: build ## Record per-command site demos from examples/tapes/commands/
 	@for tape in examples/tapes/commands/*.tape; do \
 		echo "▶ recording $$tape"; OPENFGA_AGENT_MODE=0 PATH="$(CURDIR)/bin:$$PATH" vhs "$$tape" || exit 1; \
 	done
+	@$(MAKE) --no-print-directory recording-stills
 	@echo "✓ $$(ls docs/site/public/recordings/*.webm 2>/dev/null | wc -l) recordings in docs/site/public/recordings"
+
+.PHONY: recording-stills
+recording-stills: ## Save each site recording's last frame, which the docs show until it plays
+	@for webm in docs/site/public/recordings/*.webm; do \
+		ffmpeg -v error -y -sseof -0.3 -i "$$webm" -frames:v 1 -c:v libwebp -quality 82 "$${webm%.webm}.webp" || exit 1; \
+	done
 
 .PHONY: docs-site
 docs-site: ## Build the docs site into docs/site/dist

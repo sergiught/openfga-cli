@@ -7,11 +7,11 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="profiles-add" />
-
 Create a named connection profile. The auth method defaults to a bearer
-token when --token* is given, otherwise none. For OAuth flows pass
---auth-method client_credentials or private_key_jwt with their fields.
+token when `--token`* is given, otherwise none. For OAuth flows pass
+`--auth-method` client_credentials or private_key_jwt with their fields.
+
+<CommandDemo slug="profiles-add" />
 
 ## Usage
 
@@ -22,11 +22,11 @@ ofga profiles add <profile> [flags]
 ## Examples
 
 ```sh
-  ofga profiles add dev --api-url http://localhost:8080 --use
-  ofga profiles add prod --api-url https://fga.example.com --token-stdin < token.txt
-  ofga profiles add ci --auth-method client_credentials \
-    --client-id abc --client-secret-stdin --token-url https://issuer/oauth/token \
-    --audience https://api.fga.example.com
+ofga profiles add dev --api-url http://localhost:8080 --use
+ofga profiles add prod --api-url https://fga.example.com --token-stdin < token.txt
+ofga profiles add ci --auth-method client_credentials \
+  --client-id abc --client-secret-stdin --token-url https://issuer/oauth/token \
+  --audience https://api.fga.example.com
 ```
 
 ## Flags

@@ -7,9 +7,7 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="profiles-set" />
-
-Set a field on the active profile (or --profile).
+Set a field on the active profile (or `--profile`).
 
 Connection: api_url, store_id, model_id.
 Auth: auth_method (none|api_token|client_credentials|private_key_jwt), token,
@@ -19,9 +17,11 @@ Headers: headers — extra request headers as 'Name: value', for a gateway
 that authenticates OpenFGA itself. Pass every header in one command; they
 replace the profile's list. Clear them with `ofga profiles unset headers`.
 
-For secrets (token, client_secret, private_key) prefer --value-file or
---value-stdin so the value never appears in `ps` output or your shell
+For secrets (token, client_secret, private_key) prefer `--value-file` or
+`--value-stdin` so the value never appears in `ps` output or your shell
 history. token, client_secret, and private_key are stored in the OS keyring.
+
+<CommandDemo slug="profiles-set" />
 
 ## Usage
 
@@ -32,12 +32,12 @@ ofga profiles set <key> <value>... [flags]
 ## Examples
 
 ```sh
-  ofga profiles set api_url http://localhost:8080
-  ofga profiles set auth_method api_token
-  ofga profiles set token --value-stdin < token.txt
-  ofga profiles set client_secret --value-file ./secret
-  ofga profiles set private_key --value-file ./key.pem
-  ofga profiles set headers 'CF-Access-Client-Id: abc' 'CF-Access-Client-Secret: xyz'
+ofga profiles set api_url http://localhost:8080
+ofga profiles set auth_method api_token
+ofga profiles set token --value-stdin < token.txt
+ofga profiles set client_secret --value-file ./secret
+ofga profiles set private_key --value-file ./key.pem
+ofga profiles set headers 'CF-Access-Client-Id: abc' 'CF-Access-Client-Secret: xyz'
 ```
 
 ## Flags

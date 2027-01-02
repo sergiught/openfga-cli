@@ -1,73 +1,65 @@
 ---
 title: ofga
-description: modern CLI & TUI OpenFGA. Manage stores, models, tuples, run checks, explore everything in full-screen terminal UI.
+description: A modern CLI & TUI for OpenFGA. Manage stores, models and tuples, run checks, or explore everything in a full-screen terminal UI.
 template: splash
+editUrl: false
+head:
+  - tag: title
+    content: 'ofga: a CLI & TUI for OpenFGA'
 hero:
-  tagline: A modern CLI & TUI for <a href="https://openfga.dev">OpenFGA</a>. Manage stores, authorization models, relationship tuples, run checks, explore everything interactively, all from terminal.
+  title: 'OpenFGA, in your terminal. A CLI and a full-screen TUI.'
+  tagline: Write models, manage tuples and ask who can do what. Script it in CI, or explore it with the keyboard or the mouse.
   actions:
     - text: Get started
       link: ./guide/installation/
       icon: right-arrow
-    - text: View on GitHub
-      link: https://github.com/sergiught/openfga-cli
-      icon: external
-      variant: minimal
+    - text: Try the playground
+      link: ./guide/tui/#the-sandbox-playground
+      variant: secondary
 ---
 
-import { Card, CardGrid, Tabs, TabItem } from '@astrojs/starlight/components';
-import CommandDemo from '../../components/CommandDemo.astro';
+<div class="au-home not-content">
 
-<CommandDemo slug="playground" />
+<p class="au-caption">This is <code>ofga playground</code>: seven sample stores in a sandbox on your machine. No server, no account.</p>
 
-## Install
+<div class="au-split">
+  <div>
+    <h2 class="au-label">From the shell <span class="au-hatch" aria-hidden="true"></span></h2>
+    <p class="au-big">Ask a question, get an answer you can pipe.</p>
+    <ul>
+      <li>JSON, JSONL, YAML or tab-separated output, and <code>{'--jq'}</code> built in</li>
+      <li>Exit codes that tell a failed test from a server that is down</li>
+      <li>Profiles for local, staging and production, with secrets in your keyring</li>
+    </ul>
+    <a href="./guide/scripting/">Scripting & automation →</a>
+  </div>
+  <div class="au-term" role="img" aria-label="Four ofga commands with their output: a check that is allowed, one that is denied, a list of objects as JSON, and a test run that passes.">
+    <div class="au-term-bar"><i></i><i></i><i></i><span>ofga</span></div>
+    {/* String expressions, because plain MDX text gets typographic quotes and dashes. */}
+    <pre aria-hidden="true"><b>❯</b>{' ofga query check user:anne writer repo:acme/backend\n'}<mark class="ok">{' ✓ ALLOWED '}</mark><s>{' user:anne writer repo:acme/backend\n\n'}</s><b>❯</b>{' ofga query check user:bob admin repo:acme/backend\n'}<mark class="no">{' ✗ DENIED '}</mark><s>{' user:bob admin repo:acme/backend\n\n'}</s><b>❯</b>{' ofga query list-objects repo reader user:anne --json\n['}<em>{'"repo:acme/docs"'}</em>,<em>{'"repo:acme/backend"'}</em>{']\n\n'}<b>❯</b>{' ofga model test examples/model-tests\n'}<em>● 13</em>{'/13 test(s) passed (0.01s)'}</pre>
+  </div>
+</div>
 
-<Tabs>
-  <TabItem label="Install script">
-    ```sh
-    curl -fsSL https://raw.githubusercontent.com/sergiught/openfga-cli/main/install.sh | bash
-    ```
-  </TabItem>
-  <TabItem label="Homebrew">
-    ```sh
-    brew install sergiught/tap/ofga
-    ```
-  </TabItem>
-  <TabItem label="Arch (AUR)">
-    ```sh
-    yay -S ofga-bin        # or: paru -S ofga-bin
-    ```
-  </TabItem>
-  <TabItem label="Go">
-    ```sh
-    go install github.com/sergiught/openfga-cli/cmd/ofga@latest
-    ```
-  </TabItem>
-  <TabItem label="Docker">
-    ```sh
-    docker run --rm -it --network host ghcr.io/sergiught/openfga-cli:latest stores list
-    ```
-  </TabItem>
-</Tabs>
+<h2 class="au-label">What you can do <span class="au-hatch" aria-hidden="true"></span></h2>
+<p class="au-big">The whole life of an authorization model</p>
 
-More options (prebuilt binaries, from source) in [installation guide](./guide/installation/).
+<div class="au-feats">
+  <a class="glass" href="./guide/tui/"><kbd>3</kbd><h3>See the model</h3><p>Your types and relations as a diagram. Open a relation to see what leads to it.</p></a>
+  <a class="glass" href="./guide/tui/"><kbd>6</kbd><h3>See why</h3><p>Ask who can do what, and get the path that grants it or the reason it is denied.</p></a>
+  <a class="glass" href="./guide/model-testing/"><kbd>8</kbd><h3>Test it</h3><p>YAML tests with coverage and a watch mode, on an embedded server. Made for CI.</p></a>
+  <a class="glass" href="./guide/model-optimizer/"><kbd>o</kbd><h3>Make it faster</h3><p>Find the relations that cost the most, and get a rewrite that gives the same answers.</p></a>
+  <a class="glass" href="./guide/mappings/"><kbd>~</kbd><h3>Sync events into tuples</h3><p>Map your app's events to tuples in a workspace, then backfill and check for drift.</p></a>
+  <a class="glass" href="./guide/ai-agents/"><kbd>&gt;_</kbd><h3>Hand it to an agent</h3><p>Compact JSON, no prompts and a schema for every output, on by itself under a coding agent.</p></a>
+</div>
 
-## Why ofga
+<h2 class="au-label">Start here <span class="au-hatch" aria-hidden="true"></span></h2>
+<div class="au-next">
+  <a class="glass" href="./guide/installation/">Install <span aria-hidden="true">→</span></a>
+  <a class="glass" href="./guide/tui/">Tour the TUI <span aria-hidden="true">→</span></a>
+  <a class="glass" href="./guide/recipes/">Recipes <span aria-hidden="true">→</span></a>
+  <a class="glass" href="./reference/">Every command <span aria-hidden="true">→</span></a>
+</div>
 
-<CardGrid stagger>
-  <Card title="Scriptable CLI" icon="seti:shell">
-    Create stores, write models, manage tuples, and run checks with consistent
-    JSON/YAML output, `--plain` tables, and meaningful exit codes.
-  </Card>
-  <Card title="Full-screen TUI" icon="laptop">
-    Run `ofga` with no arguments: browse stores, visualize models as relation
-    graphs, edit tuples, and expand query resolution trees with keyboard or mouse.
-  </Card>
-  <Card title="Model testing" icon="approve-check">
-    Run assertion suites and YAML test files with coverage, watch mode, and an
-    in-TUI test workbench.
-  </Card>
-  <Card title="Profiles" icon="setting">
-    Switch between local, staging, and production servers in one flag, with
-    OAuth and keyring-backed secrets.
-  </Card>
-</CardGrid>
+<div class="au-foot"><a href="https://github.com/sergiught/openfga-cli">ofga · MIT</a><span>An independent project, not affiliated with OpenFGA</span></div>
+
+</div>

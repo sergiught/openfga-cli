@@ -7,13 +7,13 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="mappings-validate" />
-
 Compile a mapping file with openfga/mapper and report every problem with its line and column. With no file argument it uses ./mapping.yaml.
 
-Pass --model-file (offline) or --model-from-store to also check that the authorization model has every type, relation and user type the mapping's tuples and tuple filters name. Without either, the model is not checked.
+Pass `--model-file` (offline) or `--model-from-store` to also check that the authorization model has every type, relation and user type the mapping's tuples and tuple filters name. Without either, the model is not checked.
 
 Exit codes: 0 valid · 1 invalid or error · 2 usage · 4 network.
+
+<CommandDemo slug="mappings-validate" />
 
 ## Usage
 
@@ -36,7 +36,7 @@ ofga mappings validate sync/auth0.yaml --model-file model.fga
 | Flag | Description | Default |
 | --- | --- | --- |
 | `--model-file` | check against an authorization model file (.fga or .json) |   |
-| `--model-from-store` | check against the active profile's store model (--model-id, or the latest) | `false` |
+| `--model-from-store` | check against the active profile's store model (`--model-id`, or the latest) | `false` |
 
 <details>
 <summary>Global flags</summary>

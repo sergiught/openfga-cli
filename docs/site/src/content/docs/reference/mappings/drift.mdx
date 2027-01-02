@@ -7,9 +7,9 @@ sidebar:
 
 Compare the store with what an identity provider says it should hold, and fix the difference. With no file argument it uses ./mapping.yaml.
 
-To preview, run it as it is, or with --dry-run: it reads the store and the provider, then lists the tuples that are missing, changed and stale. Nothing is written.
+To preview, run it as it is, or with `--dry-run`: it reads the store and the provider, then lists the tuples that are missing, changed and stale. Nothing is written.
 
-To apply, answer the questions, or pass --force to write the missing and changed tuples without asking. Stale tuples are deleted only with --prune.
+To apply, answer the questions, or pass `--force` to write the missing and changed tuples without asking. Stale tuples are deleted only with `--prune`.
 
 Exit codes: 0 nothing differs, or everything you approved was written · 1 error · 2 usage · 3 something differs and was not written · 4 network · 130 interrupted.
 

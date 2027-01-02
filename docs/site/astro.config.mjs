@@ -15,13 +15,22 @@ export default defineConfig({
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/sergiught/openfga-cli' },
 			],
-			customCss: ['./src/styles/custom.css'],
+			customCss: ['./src/styles/custom.css', './src/styles/home.css'],
+			components: { Header: './src/components/Header.astro', Hero: './src/components/Hero.astro' },
 			editLink: {
 				baseUrl: 'https://github.com/sergiught/openfga-cli/edit/main/docs/site/',
 			},
 			sidebar: [
-				{ label: 'Guide', items: [{ autogenerate: { directory: 'guide' } }] },
-				{ label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
+				// Guides are grouped by hand: add a new one here too (a tools/docgen test checks it).
+				{ label: 'Get started', items: ['guide/installation', 'guide/configuration', 'guide/authentication', 'guide/tui'] },
+				{ label: 'Models', items: ['guide/model-testing', 'guide/model-optimizer'] },
+				{
+					label: 'Sync tuples',
+					items: ['guide/mappings', 'guide/mappings-drift-backfill', 'guide/mappings-drift-backfill-details', 'guide/relationship-sync'],
+				},
+				{ label: 'Automate', items: ['guide/scripting', 'guide/recipes', 'guide/output-schemas', 'guide/ai-agents'] },
+				{ label: 'Help', items: ['guide/troubleshooting'] },
+				{ label: 'Commands', items: [{ autogenerate: { directory: 'reference', collapsed: true } }] },
 			],
 			// Relative links (../foo/) are deliberate (base-path robust); this plugin can only
 			// ban or ignore them, not resolution-check them. tools/docgen tests do that instead.

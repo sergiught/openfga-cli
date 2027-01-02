@@ -7,9 +7,9 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="query-list-users" />
-
 List users that have a relation on an object
+
+<CommandDemo slug="query-list-users" />
 
 ## Usage
 
@@ -20,8 +20,8 @@ ofga query list-users [object] [relation] --type <user-type> [flags]
 ## Examples
 
 ```sh
-  ofga query list-users --object document:roadmap --relation viewer --type user
-  ofga query list-users document:roadmap viewer --type user
+ofga query list-users --object document:roadmap --relation viewer --type user
+ofga query list-users document:roadmap viewer --type user
 ```
 
 ## Flags
@@ -31,7 +31,7 @@ ofga query list-users [object] [relation] --type <user-type> [flags]
 | `--consistency` | read consistency: HIGHER_CONSISTENCY, MINIMIZE_LATENCY, UNSPECIFIED (default HIGHER_CONSISTENCY) |   |
 | `--context` | JSON object of condition context |   |
 | `--contextual-tuple` | contextual tuple as user,relation,object (repeatable) | `[]` |
-| `--contextual-tuples-file` | read contextual tuples from a JSON, JSONL, YAML or CSV file (same shape as tuples write --file); "-" reads stdin |   |
+| `--contextual-tuples-file` | read contextual tuples from a JSON, JSONL, YAML or CSV file (same shape as tuples write `--file`); "-" reads stdin |   |
 | `--object` | object |   |
 | `--relation` | relation |   |
 | `--type` | user type filter, optionally type#relation (repeatable) | `[]` |

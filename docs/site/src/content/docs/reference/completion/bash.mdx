@@ -7,8 +7,6 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="completion-bash" />
-
 Generate the autocompletion script for the bash shell.
 
 This script depends on the 'bash-completion' package.
@@ -26,9 +24,11 @@ To load completions for every new session, execute once:
 
 #### macOS:
 
-	ofga completion bash > $(brew --prefix)/etc/bash_completion.d/ofga
+	ofga completion bash > $(brew `--prefix`)/etc/bash_completion.d/ofga
 
 You will need to start a new shell for this setup to take effect.
+
+<CommandDemo slug="completion-bash" />
 
 ## Usage
 

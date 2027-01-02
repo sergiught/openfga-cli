@@ -7,8 +7,6 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="completion-zsh" />
-
 Generate the autocompletion script for the zsh shell.
 
 If shell completion is not already enabled in your environment you will need
@@ -28,9 +26,11 @@ To load completions for every new session, execute once:
 
 #### macOS:
 
-	ofga completion zsh > $(brew --prefix)/share/zsh/site-functions/_ofga
+	ofga completion zsh > $(brew `--prefix`)/share/zsh/site-functions/_ofga
 
 You will need to start a new shell for this setup to take effect.
+
+<CommandDemo slug="completion-zsh" />
 
 ## Usage
 

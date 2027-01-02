@@ -1,17 +1,228 @@
-/* Accents matched to the TUI recordings (Catppuccin Mocha mauve). */
-:root {
-  --sl-color-accent-low: #2a2640;
-  --sl-color-accent: #8961e8;
-  --sl-color-accent-high: #cbc0f2;
+/* The TUI's Aurora theme, in both appearances (internal/theme/theme.go). */
+
+@font-face {
+	font-family: 'Geist';
+	src: url('/openfga-cli/fonts/Geist-Variable.woff2') format('woff2');
+	font-weight: 100 900;
+	font-display: swap;
 }
-:root[data-theme='light'] {
-  --sl-color-accent-low: #ece6fb;
-  --sl-color-accent: #6f4fd0;
-  --sl-color-accent-high: #3a2a72;
+@font-face {
+	font-family: 'Geist Mono';
+	src: url('/openfga-cli/fonts/GeistMono-Variable.woff2') format('woff2');
+	font-weight: 100 900;
+	font-display: swap;
 }
 
-.command-demo {
-  width: 100%;
-  border-radius: 0.5rem;
-  margin-top: 1rem;
+:root {
+	--au-bg: #0a0d12;
+	--au-glow-a: #0e3a46;
+	--au-glow-b: #143b2c;
+	--au-panel: rgba(150, 190, 220, 0.05);
+	--au-on: rgba(150, 190, 220, 0.11);
+	--au-line: #222d3d;
+	--au-text: #e4eaef;
+	--au-muted: #96a2b1;
+	--au-accent: #43d9e4;
+	--au-accent-2: #86eda0;
+	--au-on-accent: #071317;
+	--au-dot: #48525f;
+	--au-hatch: #33445a;
+	--au-term: #0c1016;
+	--au-term-bar: #121822;
+	--au-grad: linear-gradient(90deg, var(--au-accent), var(--au-accent-2));
+	--au-shadow: 0 30px 90px rgba(67, 217, 228, 0.14);
+
+	--sl-font: 'Geist', ui-sans-serif, system-ui, sans-serif;
+	--sl-font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+	--sl-text-h1: 2.25rem;
+	--sl-text-h2: 1.6rem;
+	--sl-text-h3: 1.25rem;
+	--sl-text-h4: 1.05rem;
+
+	--sl-color-bg: var(--au-bg);
+	--sl-color-bg-nav: #0f141c;
+	/* Starlight paints the mobile menus and the search dialog with this. */
+	--sl-color-black: #0f141c;
+	--sl-color-bg-sidebar: transparent;
+	--sl-color-bg-inline-code: rgba(67, 217, 228, 0.09);
+	--sl-color-text: #ccd5de;
+	--sl-color-white: #f4f8fb;
+	--sl-color-gray-1: #e4eaef;
+	--sl-color-gray-2: #ccd5de;
+	--sl-color-gray-3: #96a2b1;
+	--sl-color-gray-4: #768496;
+	--sl-color-gray-5: #2c394d;
+	--sl-color-gray-6: #121822;
+	--sl-color-hairline: var(--au-line);
+	--sl-color-hairline-light: var(--au-line);
+	--sl-color-accent-low: #0e3a46;
+	--sl-color-accent: #1e9aa6;
+	--sl-color-accent-high: #43d9e4;
 }
+
+:root[data-theme='light'] {
+	--au-bg: #f6f8fa;
+	--au-glow-a: #cdeef3;
+	--au-glow-b: #d8f3df;
+	--au-panel: rgba(255, 255, 255, 0.75);
+	--au-on: rgba(0, 122, 148, 0.1);
+	--au-line: #d3dae2;
+	--au-text: #16202b;
+	--au-muted: #4a5666;
+	--au-accent: #007a94;
+	--au-accent-2: #1a7f37;
+	--au-on-accent: #ffffff;
+	--au-dot: #bcc5cf;
+	--au-hatch: #b9c4d0;
+	--au-term: #ffffff;
+	--au-term-bar: #ebeef0;
+	--au-shadow: 0 24px 60px rgba(0, 80, 100, 0.14);
+
+	--sl-color-bg-nav: #ffffff;
+	--sl-color-black: #ffffff;
+	--sl-color-bg-inline-code: rgba(0, 122, 148, 0.08);
+	--sl-color-text: #2b3643;
+	--sl-color-white: #16202b;
+	--sl-color-gray-1: #16202b;
+	--sl-color-gray-2: #2b3643;
+	--sl-color-gray-3: #4a5666;
+	--sl-color-gray-4: #5f6b7a;
+	--sl-color-gray-5: #c2cbd6;
+	--sl-color-gray-6: #ebeef0;
+	--sl-color-accent-low: #cdeef3;
+	--sl-color-accent: #007a94;
+	--sl-color-accent-high: #00556a;
+}
+
+/* Fixed glow behind everything. */
+body::before {
+	content: '';
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	background:
+		radial-gradient(90% 60% at 0% 0%, var(--au-glow-a), transparent 60%),
+		radial-gradient(70% 55% at 100% 0%, var(--au-glow-b), transparent 60%);
+	opacity: 0.55;
+}
+[data-has-hero] body::before { opacity: 1; }
+
+/* The hatching the TUI draws beside its titles. */
+.au-hatch {
+	background: repeating-linear-gradient(-62deg, var(--au-hatch) 0 1px, transparent 1px 7px);
+	-webkit-mask-image: linear-gradient(90deg, #000, transparent);
+	mask-image: linear-gradient(90deg, #000, transparent);
+}
+
+.glass {
+	background: var(--au-panel);
+	border: 1px solid var(--au-line);
+	border-radius: 10px;
+}
+
+header.header {
+	background: color-mix(in srgb, var(--sl-color-bg-nav) 78%, transparent);
+	-webkit-backdrop-filter: blur(14px);
+	backdrop-filter: blur(14px);
+	border-bottom-color: var(--au-line);
+}
+
+/* Terminal window: demos, and the samples on the home page. */
+.au-term {
+	margin: 1.5rem 0;
+	overflow: hidden;
+	background: #0c1016;
+	border: 1px solid #222d3d;
+	border-radius: 10px;
+}
+.au-term-bar {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 0.5rem 0.85rem;
+	font: 0.75rem/1.5 var(--sl-font-mono);
+	color: #96a2b1;
+	background: #121822;
+	border-bottom: 1px solid #222d3d;
+}
+.au-term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #33445a; }
+.au-term-bar span { margin-inline-start: 0.5rem; }
+.au-term-bar button {
+	margin-inline-start: auto;
+	padding: 0 0.5rem;
+	font: inherit;
+	color: #43d9e4;
+	background: none;
+	border: 0;
+	border-radius: 4px;
+	cursor: pointer;
+}
+.au-term-bar button:hover { background: #1a2331; }
+.au-term video { display: block; width: 100%; height: auto; }
+
+/* Sidebar */
+.sidebar-pane { border-inline-end-color: var(--au-line); }
+.sidebar-content .top-level > li > details > summary .large,
+.sidebar-content .top-level > li > details > summary {
+	font: 500 0.72rem var(--sl-font-mono);
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--sl-color-gray-3);
+}
+.sidebar-content ul ul { border-inline-start: 0; padding-inline-start: 0; }
+.sidebar-content ul ul li { border-inline-start: 0; }
+.sidebar-content .top-level ul ul { padding-inline-start: 0.6rem; }
+.sidebar-content a { border-radius: 0 5px 5px 0; color: var(--sl-color-gray-3); }
+.sidebar-content a:hover { color: var(--au-text); background: var(--au-panel); }
+.sidebar-content a[aria-current='page'] {
+	color: var(--au-text);
+	font-weight: 500;
+	background: var(--au-on);
+	box-shadow: inset 2px 0 0 var(--au-accent);
+}
+
+/* Command groups inside "Commands": as quiet as the links around them. */
+.sidebar-content .top-level ul details > summary .large {
+	font: 400 var(--sl-text-sm) var(--sl-font-mono);
+	color: var(--sl-color-gray-3);
+}
+.sidebar-content .top-level ul details > summary:hover .large { color: var(--au-text); }
+
+/* Page text. No ligatures in code: Geist Mono joins the dashes of --flag. */
+code, pre, kbd, .expressive-code { font-variant-ligatures: none; }
+.content-panel h1, .sl-markdown-content :is(h1, h2, h3, h4) { letter-spacing: -0.02em; }
+.sl-markdown-content h2 { margin-top: 2.75rem !important; }
+.sl-markdown-content :not(pre) > code:not(:where(.not-content *)) {
+	padding: 0.1em 0.4em;
+	color: var(--au-text);
+	border-radius: 4px;
+}
+.sl-markdown-content table:not(:where(.not-content *)) { font-size: 0.9rem; }
+.sl-markdown-content th:not(:where(.not-content *)) {
+	font: 500 0.72rem var(--sl-font-mono);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--sl-color-gray-3);
+}
+.sl-markdown-content td:first-child code { white-space: nowrap; }
+
+.starlight-aside {
+	background: var(--au-panel);
+	border: 1px solid var(--au-line);
+	border-inline-start: 3px solid var(--sl-color-asides-border);
+	border-radius: 8px;
+}
+.starlight-aside--note { --sl-color-asides-border: var(--au-accent); --sl-color-asides-text-accent: var(--au-accent); }
+.starlight-aside--tip { --sl-color-asides-border: var(--au-accent-2); --sl-color-asides-text-accent: var(--au-accent-2); }
+
+.pagination-links a { background: var(--au-panel); border-color: var(--au-line); border-radius: 10px; box-shadow: none; }
+.pagination-links a:hover { border-color: var(--au-accent); }
+
+.right-sidebar-panel h2 {
+	font: 500 0.72rem var(--sl-font-mono);
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--sl-color-gray-3);
+}
+.right-sidebar-panel a[aria-current='true'] { color: var(--au-accent); }

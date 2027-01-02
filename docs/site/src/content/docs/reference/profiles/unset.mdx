@@ -7,13 +7,13 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="profiles-unset" />
-
-Clear a field on the active profile (or --profile).
+Clear a field on the active profile (or `--profile`).
 
 `auth` (alias `auth_method`) clears the ENTIRE auth config — method, client_id,
 token_url, audience and any keyring-stored secrets — not just the method. It
-prompts for confirmation unless --force is given.
+prompts for confirmation unless `--force` is given.
+
+<CommandDemo slug="profiles-unset" />
 
 ## Usage
 
@@ -24,9 +24,9 @@ ofga profiles unset <key> [flags]
 ## Examples
 
 ```sh
-  ofga profiles unset store_id
-  ofga profiles unset headers
-  ofga profiles unset auth --force
+ofga profiles unset store_id
+ofga profiles unset headers
+ofga profiles unset auth --force
 ```
 
 ## Flags

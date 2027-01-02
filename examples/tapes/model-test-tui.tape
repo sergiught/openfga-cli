@@ -4,7 +4,7 @@
 # with the workspace's world so you can drill into every result.
 # Regenerate: make demo && make gifs && make demo-down
 Output examples/model-test-tui.gif
-Output docs/site/src/assets/model-test-tui.gif
+Output docs/site/public/recordings/model-test-tui.webm
 
 Require ofga
 
@@ -15,7 +15,8 @@ Set Width 1800
 Set Height 1120
 Set Padding 20
 Set TypingSpeed 80ms
-Set Theme "Catppuccin Mocha"
+Set Theme { "name": "ofga aurora", "background": "#0C1016", "foreground": "#E4EAEF", "cursor": "#43D9E4", "selection": "#263347", "black": "#1A2331", "red": "#FF6B85", "green": "#86EDA0", "yellow": "#FFC24B", "blue": "#6CB8F5", "magenta": "#F67FC6", "cyan": "#43D9E4", "white": "#E4EAEF", "brightBlack": "#768496", "brightRed": "#FF6B85", "brightGreen": "#86EDA0", "brightYellow": "#FFC24B", "brightBlue": "#6CB8F5", "brightMagenta": "#F67FC6", "brightCyan": "#43D9E4", "brightWhite": "#FFFFFF" }
+Env PS1 "\[\e[1;36m\]❯\[\e[0m\] "
 
 # --- hidden setup: isolate config only; the embedded server needs no stack ---
 Hide

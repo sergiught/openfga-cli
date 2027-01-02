@@ -1,0 +1,168 @@
+/* Home page. Scoped to [data-has-hero], which the 404 page has too. */
+
+[data-has-hero] .au-hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	justify-items: center;
+	padding: 2.25rem 0 0;
+	text-align: center;
+}
+[data-has-hero] .au-mark { width: 104px; height: auto; }
+[data-has-hero] .au-hero h1 {
+	margin: 1.5rem 0 1rem;
+	font-size: clamp(2.1rem, 5.6vw, 3.6rem);
+	font-weight: 700;
+	line-height: 1.08;
+	letter-spacing: -0.04em;
+	color: var(--au-text);
+}
+[data-has-hero] .au-g {
+	background: var(--au-grad);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+}
+[data-has-hero] .au-lede { max-width: 38rem; margin: 0 0 1.6rem; font-size: 1.125rem; color: var(--au-muted); }
+
+[data-has-hero] .au-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.65rem; }
+[data-has-hero] .au-cta .sl-link-button { padding: 0.6rem 1.1rem; font-size: 0.9rem; font-weight: 600; border-radius: 8px; }
+[data-has-hero] .au-cta .primary { color: var(--au-on-accent); background: var(--au-accent); border-color: transparent; }
+[data-has-hero] .au-cta .primary:hover { background: color-mix(in srgb, var(--au-accent) 85%, var(--au-text)); }
+[data-has-hero] .au-cta .secondary { color: var(--au-text); background: var(--au-panel); border: 1px solid var(--au-line); }
+[data-has-hero] .au-cta .secondary:hover { border-color: var(--au-accent); }
+
+/* Install: one tab per package manager, in plain CSS. */
+[data-has-hero] .au-install {
+	width: min(100%, 50rem);
+	min-width: 0;
+	margin: 1.75rem 0 0;
+	padding: 0;
+	overflow: hidden;
+	font: 0.8rem var(--sl-font-mono);
+	text-align: start;
+}
+[data-has-hero] .au-ways {
+	display: flex;
+	align-items: center;
+	overflow-x: auto;
+	padding: 0 0.35rem;
+	color: var(--au-muted);
+	border-bottom: 1px solid var(--au-line);
+}
+[data-has-hero] .au-ways label { padding: 0.55rem 0.75rem; cursor: pointer; border-bottom: 2px solid transparent; }
+[data-has-hero] .au-ways label:hover { color: var(--au-text); }
+[data-has-hero] .au-ways label:has(:checked) { color: var(--au-accent); border-color: var(--au-accent); }
+[data-has-hero] .au-ways label:has(:focus-visible) { outline: 2px solid var(--au-accent); outline-offset: -2px; }
+[data-has-hero] .au-ways input { position: absolute; opacity: 0; }
+[data-has-hero] .au-ways > span { margin-inline-start: auto; padding: 0 0.6rem; }
+[data-has-hero] .au-cmd { display: none; align-items: center; gap: 0.75rem; padding: 0.7rem 0.95rem; }
+[data-has-hero] .au-install:has([value='0']:checked) [data-way='0'],
+[data-has-hero] .au-install:has([value='1']:checked) [data-way='1'],
+[data-has-hero] .au-install:has([value='2']:checked) [data-way='2'],
+[data-has-hero] .au-install:has([value='3']:checked) [data-way='3'],
+[data-has-hero] .au-install:has([value='4']:checked) [data-way='4'] { display: flex; }
+[data-has-hero] .au-cmd > span { color: var(--au-accent); }
+[data-has-hero] .au-cmd code { flex: 1; min-width: 0; overflow-x: auto; font: inherit; white-space: nowrap; color: var(--au-text); }
+[data-has-hero] .au-cmd button {
+	padding: 0.15rem 0.6rem;
+	font: inherit;
+	color: var(--au-text);
+	background: var(--au-on);
+	border: 1px solid var(--au-line);
+	border-radius: 5px;
+	cursor: pointer;
+}
+[data-has-hero] .au-cmd button:hover { border-color: var(--au-accent); }
+
+[data-has-hero] .au-shot { width: 100%; margin-top: 2.5rem; }
+[data-has-hero] .au-shot .au-term { margin: 0; box-shadow: var(--au-shadow); }
+[data-has-hero] .au-caption { margin: 0 0 5rem; text-align: center; font-size: 0.9rem; color: var(--au-muted); }
+[data-has-hero] .au-home code { font: 0.92em var(--sl-font-mono); color: var(--au-text); white-space: nowrap; }
+
+[data-has-hero] .au-label {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	margin: 0;
+	font: 500 0.75rem var(--sl-font-mono);
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--au-accent);
+}
+[data-has-hero] .au-label .au-hatch { flex: 1; height: 12px; }
+[data-has-hero] .au-big {
+	margin: 0.75rem 0 1.5rem;
+	font-size: clamp(1.5rem, 3vw, 2rem);
+	font-weight: 650;
+	line-height: 1.15;
+	letter-spacing: -0.03em;
+	color: var(--au-text);
+}
+
+[data-has-hero] .au-split {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+	align-items: center;
+	gap: 3rem;
+	margin-bottom: 5rem;
+}
+[data-has-hero] .au-split ul { display: grid; gap: 0.6rem; margin: 0 0 1.25rem; padding: 0; list-style: none; color: var(--au-muted); }
+[data-has-hero] .au-split li { padding-inline-start: 1.4rem; text-indent: -1.4rem; }
+[data-has-hero] .au-split li::before { content: '›'; display: inline-block; width: 1.4rem; text-indent: 0; font-family: var(--sl-font-mono); color: var(--au-accent); }
+[data-has-hero] .au-split a { color: var(--au-accent); text-decoration: none; }
+[data-has-hero] .au-split a:hover { text-decoration: underline; }
+[data-has-hero] .au-split .au-term { margin: 0; }
+/* The terminal stays dark in light mode, like the recordings. */
+[data-has-hero] .au-split pre { margin: 0; padding: 1.1rem 1.2rem 1.3rem; overflow-x: auto; font: 0.82rem/1.75 var(--sl-font-mono); color: #e4eaef; }
+[data-has-hero] pre b { color: #43d9e4; }
+[data-has-hero] pre s { color: #8593a5; text-decoration: none; }
+[data-has-hero] pre em { color: #86eda0; font-style: normal; }
+[data-has-hero] pre mark { font-weight: 700; color: #071317; }
+[data-has-hero] pre .ok { background: #86eda0; }
+[data-has-hero] pre .no { background: #ff6b85; }
+
+[data-has-hero] .au-feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 5rem; }
+[data-has-hero] .au-feats a { padding: 1.35rem; text-decoration: none; transition: border-color 0.2s; }
+[data-has-hero] :is(.au-feats, .au-next) a:hover { border-color: var(--au-accent); }
+[data-has-hero] .au-feats kbd {
+	display: inline-grid;
+	place-items: center;
+	min-width: 2rem;
+	height: 2rem;
+	padding: 0 0.5rem;
+	font: 600 0.85rem var(--sl-font-mono);
+	color: var(--au-accent);
+	background: var(--au-on);
+	border: 1px solid var(--au-line);
+	border-bottom-width: 3px;
+	border-radius: 6px;
+}
+[data-has-hero] .au-feats h3 { margin: 0.9rem 0 0.35rem; font-size: 1.05rem; color: var(--au-text); }
+[data-has-hero] .au-feats p { margin: 0; font-size: 0.9rem; color: var(--au-muted); }
+
+[data-has-hero] .au-next { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 1.25rem 0 4rem; }
+[data-has-hero] .au-next a { display: flex; justify-content: space-between; padding: 1rem; font-weight: 500; color: var(--au-text); text-decoration: none; transition: border-color 0.2s; }
+[data-has-hero] .au-next span { color: var(--au-accent); }
+
+[data-has-hero] .au-foot {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0.5rem;
+	padding: 1.5rem 0;
+	font-size: 0.8rem;
+	color: var(--au-muted);
+	border-top: 1px solid var(--au-line);
+}
+[data-has-hero] .au-foot a { color: inherit; }
+
+@media (max-width: 64rem) {
+	[data-has-hero] .au-split { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+	[data-has-hero] .au-feats { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 40rem) {
+
+	[data-has-hero] .au-ways > span { display: none; }
+	[data-has-hero] .au-feats { grid-template-columns: 1fr; }
+	[data-has-hero] .au-next { grid-template-columns: repeat(2, 1fr); }
+}
