@@ -3,6 +3,7 @@ package playground
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 // changesRequestCap bounds what opening a store costs against its rate limit,
 // however long its history is.
 const (
-	changesRequestCap = 20
+	changesRequestCap = 30
 	changesPageSize   = 100
 )
 
@@ -91,8 +92,15 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 	lo, hi := first[len(first)-1-keep].Timestamp, now
 	windows := []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour}
 	var best, recent []openfga.TupleChange
-	for requests < budget && hi.Sub(lo) >= time.Millisecond {
+	few := false // the last window held too few
+	// Half of the budget is kept for reading on from lo, see below.
+	for hi.Sub(lo) >= time.Millisecond && (requests < budget/2 || len(best) == 0 && requests < budget) {
 		t := lo.Add(hi.Sub(lo) / 2)
+		if few {
+			// A bulk load puts thousands of changes within moments of lo, and
+			// halving days would take too long to get there.
+			t = lo.Add(time.Duration(math.Sqrt(float64(time.Millisecond) * float64(hi.Sub(lo)))))
+		}
 		for len(windows) > 0 {
 			w := now.Add(-windows[0])
 			windows = windows[1:]
@@ -121,16 +129,27 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 		}
 		switch {
 		case drained:
-			hi = t
+			hi, few = t, true
 			if len(rows) > 0 {
 				best = newestFirst(rows, keep)
 			}
 		case len(rows) > 0:
-			lo = t // too many changes follow it
+			lo, few = t, false // too many changes follow it
 			recent = newestFirst(rows, min(keep, changesPageSize))
 		}
 		if err != nil || (drained && len(rows) >= keep/2) {
 			break
+		}
+	}
+	// The changes before those few may be too close together to part, as after a
+	// bulk load. Reading all that follow lo finds them, if they are not too many.
+	if len(best) > 0 && len(best) < keep/2 {
+		rows, drained, err := walk(lo, func([]openfga.TupleChange) bool { return false })
+		if err != nil && ctx.Err() != nil {
+			return changeFeed{}, err
+		}
+		if drained {
+			best = newestFirst(rows, keep)
 		}
 	}
 	switch {
