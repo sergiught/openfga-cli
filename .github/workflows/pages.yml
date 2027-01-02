@@ -7,6 +7,7 @@ on:
       - "docs/site/**"
       - "tools/docgen/**"
       - ".github/workflows/pages.yml"
+      - ".release-please-manifest.json" # the home page shows the released version
   pull_request:
     paths:
       - "docs/site/**"
