@@ -124,10 +124,47 @@ func visibleCommands(cmd *cobra.Command) []*cobra.Command {
 	return out
 }
 
-// escapeMDX escapes characters MDX would treat as JSX in prose positions.
+// flagPattern matches a --flag in prose, with the character before it.
+var flagPattern = regexp.MustCompile(`(^|[\s("'/])(--[a-z][a-z0-9-]*)`)
+
+// escapeMDX escapes characters MDX would treat as JSX in prose positions, and
+// writes flags as inline code: Markdown would turn their -- into a dash.
 func escapeMDX(s string) string {
 	s = strings.ReplaceAll(s, "{", `\{`)
-	return strings.ReplaceAll(s, "<", `\<`)
+	s = strings.ReplaceAll(s, "<", `\<`)
+	return flagPattern.ReplaceAllString(s, "$1`$2`")
+}
+
+// helpText renders a command's long help as MDX. Prose is escaped. Indented
+// lines become a code block, copied as they are, because MDX doesn't read an
+// indent as code. An indented list stays a list.
+func helpText(s string) string {
+	out := []string{}
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for i := 0; i < len(lines); {
+		text := strings.TrimLeft(lines[i], " \t")
+		indent := strings.TrimSuffix(lines[i], text)
+		end := i + 1
+		for indent != "" && end < len(lines) && strings.TrimLeft(lines[end], " \t") != lines[end] {
+			end++
+		}
+		code := indent != "" && !strings.HasPrefix(text, "- ")
+		if code {
+			out = append(out, "```")
+		}
+		for _, line := range lines[i:end] {
+			if code {
+				out = append(out, strings.TrimPrefix(line, indent))
+			} else {
+				out = append(out, escapeMDX(line))
+			}
+		}
+		if code {
+			out = append(out, "```")
+		}
+		i = end
+	}
+	return strings.Join(out, "\n")
 }
 
 // bareURLPattern matches bare http(s) URLs (e.g. inside a flag's default-value
@@ -160,13 +197,15 @@ func renderLeafPage(cmd *cobra.Command, recording bool, ups, order int) []byte {
 	if recording {
 		rel := strings.Repeat("../", ups) + "components/CommandDemo.astro"
 		fmt.Fprintf(&b, "import CommandDemo from '%s';\n\n", rel)
-		fmt.Fprintf(&b, "<CommandDemo slug=%q />\n\n", slug(cmd))
 	}
 	desc := cmd.Long
 	if desc == "" {
 		desc = cmd.Short
 	}
-	b.WriteString(escapeMDX(strings.TrimSpace(desc)) + "\n")
+	b.WriteString(helpText(desc) + "\n")
+	if recording {
+		fmt.Fprintf(&b, "\n<CommandDemo slug=%q />\n", slug(cmd))
+	}
 
 	subs := visibleCommands(cmd)
 	usage := cmd.UseLine()
@@ -216,7 +255,16 @@ func examples(cmd *cobra.Command) string {
 	if cmd.Example == "" {
 		return ""
 	}
-	return "\n## Examples\n\n```sh\n" + strings.TrimRight(cmd.Example, "\n") + "\n```\n"
+	return "\n## Examples\n\n```sh\n" + dedent(cmd.Example) + "\n```\n"
+}
+
+// dedent drops the two spaces that indent every example line for --help.
+func dedent(example string) string {
+	lines := strings.Split(strings.TrimRight(example, "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimPrefix(line, "  ")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // subcommandSection documents one subcommand: description, usage, examples
@@ -227,10 +275,10 @@ func subcommandSection(cmd *cobra.Command) string {
 	if desc == "" {
 		desc = cmd.Short
 	}
-	fmt.Fprintf(&b, "\n### %s\n\n%s\n", escapeMDX(cmd.CommandPath()), escapeMDX(strings.TrimSpace(desc)))
+	fmt.Fprintf(&b, "\n### %s\n\n%s\n", escapeMDX(cmd.CommandPath()), helpText(desc))
 	b.WriteString("\n```sh\n" + cmd.UseLine() + "\n```\n")
 	if cmd.Example != "" {
-		b.WriteString("\n**Examples**\n\n```sh\n" + strings.TrimRight(cmd.Example, "\n") + "\n```\n")
+		b.WriteString("\n**Examples**\n\n```sh\n" + dedent(cmd.Example) + "\n```\n")
 	}
 	if rows := flagRows(cmd.NonInheritedFlags()); len(rows) > 0 {
 		b.WriteString("\n" + flagTable(rows))
@@ -272,7 +320,7 @@ func renderGroupIndex(cmd *cobra.Command, order int) []byte {
 	if desc == "" {
 		desc = cmd.Short
 	}
-	b.WriteString(escapeMDX(strings.TrimSpace(desc)) + "\n")
+	b.WriteString(helpText(desc) + "\n")
 	// A group that also runs on its own with an argument (ofga mappings [file])
 	// shows that form here, since no child page does. The other groups only
 	// print their help when run bare.

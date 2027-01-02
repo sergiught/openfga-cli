@@ -7,9 +7,9 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="query-list-objects" />
-
 List objects of a type a user has a relation with
+
+<CommandDemo slug="query-list-objects" />
 
 ## Usage
 
@@ -20,8 +20,8 @@ ofga query list-objects [type] [relation] [user] [flags]
 ## Examples
 
 ```sh
-  ofga query list-objects --type document --relation viewer --user user:anne
-  ofga query list-objects document viewer user:anne
+ofga query list-objects --type document --relation viewer --user user:anne
+ofga query list-objects document viewer user:anne
 ```
 
 ## Flags
@@ -31,7 +31,7 @@ ofga query list-objects [type] [relation] [user] [flags]
 | `--consistency` | read consistency: HIGHER_CONSISTENCY, MINIMIZE_LATENCY, UNSPECIFIED (default HIGHER_CONSISTENCY) |   |
 | `--context` | JSON object of condition context |   |
 | `--contextual-tuple` | contextual tuple as user,relation,object (repeatable) | `[]` |
-| `--contextual-tuples-file` | read contextual tuples from a JSON, JSONL, YAML or CSV file (same shape as tuples write --file); "-" reads stdin |   |
+| `--contextual-tuples-file` | read contextual tuples from a JSON, JSONL, YAML or CSV file (same shape as tuples write `--file`); "-" reads stdin |   |
 | `--relation` | relation |   |
 | `--type` | object type |   |
 | `--user` | user |   |

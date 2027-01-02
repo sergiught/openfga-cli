@@ -1,19 +1,60 @@
 ---
+import path from 'node:path';
+import sharp from 'sharp';
+
 interface Props {
-  slug: string;
+	slug: string;
+	/** The command in the title bar, when the slug does not spell it. */
+	command?: string;
+	/** Keep playing, for a tour. Otherwise it plays once and rests on the result. */
+	loop?: boolean;
 }
-const { slug } = Astro.props;
+const { slug, command = `ofga ${slug.replaceAll('-', ' ')}`, loop = false } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const src = `${base}/recordings/${slug}.webm`;
-const label = `Demo of ofga ${slug.replaceAll('-', ' ')}`;
+// `make recordings` writes the still beside each recording.
+const { width, height } = await sharp(path.resolve('public/recordings', `${slug}.webp`)).metadata();
 ---
 
-<video
-  class="command-demo"
-  autoplay
-  loop
-  muted
-  playsinline
-  preload="metadata"
-  src={src}
-  aria-label={label}></video>
+<figure class="au-term not-content">
+	<figcaption class="au-term-bar">
+		<i></i><i></i><i></i>
+		<span>{command}</span>
+		<button type="button" hidden>Play</button>
+	</figcaption>
+	<video
+		muted
+		playsinline
+		preload="none"
+		loop={loop}
+		width={width}
+		height={height}
+		poster={`${base}/recordings/${slug}.webp`}
+		src={`${base}/recordings/${slug}.webm`}
+		aria-label={`Demo of ${command}`}></video>
+</figure>
+
+<script>
+	const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	document.querySelectorAll<HTMLElement>('.au-term:has(video)').forEach((term) => {
+		const video = term.querySelector('video')!;
+		const button = term.querySelector('button')!;
+		// Scrolling away pauses it, but never restarts one the reader stopped.
+		let wanted = !still;
+		const label = () => (button.textContent = video.ended ? 'Replay' : video.paused ? 'Play' : 'Pause');
+		for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, label);
+		video.addEventListener('ended', () => (wanted = false));
+		button.hidden = false;
+		button.addEventListener('click', () => {
+			wanted = video.paused;
+			if (wanted) video.play();
+			else video.pause();
+		});
+		new IntersectionObserver(
+			([entry]) => {
+				if (entry.isIntersecting && wanted) video.play().catch(() => {});
+				else video.pause();
+			},
+			{ threshold: 0.4 },
+		).observe(video);
+	});
+</script>

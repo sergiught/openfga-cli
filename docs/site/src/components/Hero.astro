@@ -1,0 +1,66 @@
+---
+import { LinkButton } from '@astrojs/starlight/components';
+import CommandDemo from './CommandDemo.astro';
+import Mark from './Mark.astro';
+import { siteVersion } from '../lib/version';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero || {};
+const isHome = Astro.locals.starlightRoute.id === '';
+// The title stays plain text in the frontmatter (llms.txt uses it as a
+// heading); on the home page its second sentence is the gradient line.
+const [lead, rest] = isHome ? title.split(/(?<=\.) /, 2) : [title];
+const installs = [
+	['Script', 'curl -fsSL https://raw.githubusercontent.com/sergiught/openfga-cli/main/install.sh | bash'],
+	['Homebrew', 'brew install sergiught/tap/ofga'],
+	['Arch', 'yay -S ofga-bin'],
+	['Go', 'go install github.com/sergiught/openfga-cli/cmd/ofga@latest'],
+	['Docker', 'docker run --rm -it --network host ghcr.io/sergiught/openfga-cli:latest stores list'],
+];
+---
+
+<div class="au-hero">
+	{isHome && <Mark />}
+	<h1 id="_top" data-page-title>{lead}{rest && <><br /><span class="au-g">{rest}</span></>}</h1>
+	{tagline && <p class="au-lede" set:html={tagline} />}
+	<div class="au-cta">
+		{actions.map(({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
+			<LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>{text}</LinkButton>
+		))}
+	</div>
+	{isHome && (
+		<>
+			<fieldset class="au-install glass">
+				<legend class="sr-only">Install ofga with</legend>
+				<div class="au-ways">
+					{installs.map(([name], i) => (
+						<label><input type="radio" name="install" value={i} checked={i === 0} />{name}</label>
+					))}
+					<span>{siteVersion()}</span>
+				</div>
+				{installs.map(([, command], i) => (
+					<div class="au-cmd" data-way={i}>
+						<span aria-hidden="true">$</span>
+						<code>{command}</code>
+						<button type="button" data-command={command}>Copy</button>
+					</div>
+				))}
+			</fieldset>
+			<div class="au-shot"><CommandDemo slug="playground" loop /></div>
+		</>
+	)}
+</div>
+
+<script>
+	document.querySelectorAll<HTMLButtonElement>('[data-command]').forEach((button) => {
+		button.addEventListener('click', async () => {
+			try {
+				await navigator.clipboard.writeText(button.dataset.command!);
+				button.textContent = 'Copied';
+			} catch {
+				button.textContent = 'Copy failed';
+			}
+			setTimeout(() => (button.textContent = 'Copy'), 2000);
+		});
+	});
+</script>

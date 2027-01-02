@@ -7,11 +7,11 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="model-get" />
-
 Fetch one authorization model by ID.
 
-Output: the `.fga` DSL by default, the raw model JSON/YAML with --json/--yaml, and a compact model_id/schema/types summary with --plain (or -o table).
+Output: the `.fga` DSL by default, the raw model JSON/YAML with `--json`/`--yaml`, and a compact model_id/schema/types summary with `--plain` (or -o table).
+
+<CommandDemo slug="model-get" />
 
 ## Usage
 
@@ -22,8 +22,8 @@ ofga model get <model-id>
 ## Examples
 
 ```sh
-  ofga model get 01ARZ3NDEKTSV4RRFFQ69G5FAV
-  ofga model get 01ARZ3NDEKTSV4RRFFQ69G5FAV --json
+ofga model get 01ARZ3NDEKTSV4RRFFQ69G5FAV
+ofga model get 01ARZ3NDEKTSV4RRFFQ69G5FAV --json
 ```
 
 <details>

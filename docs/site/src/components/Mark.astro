@@ -1,0 +1,49 @@
+---
+// The TUI's logo mark: same dots, links and order as internal/ui/logo/mark.go.
+const dots: [col: number, row: number, linked: boolean][] = [
+	[2, 0, true], [4, 0, true], [6, 0, false],
+	[1, 1, false], [3, 1, true], [5, 1, true], [7, 1, false],
+	[0, 2, false], [2, 2, true], [6, 2, false], [8, 2, true],
+	[1, 3, true], [3, 3, true], [5, 3, true], [7, 3, false],
+	[2, 4, false], [4, 4, true], [6, 4, true],
+];
+const links: [row: number, from: number, to: number][] = [
+	[0, 2, 4], [1, 3, 5], [3, 1, 3], [3, 3, 5], [4, 4, 6],
+];
+const x = (col: number) => 10 + col * 21;
+const y = (row: number) => 10 + row * 38;
+const t = (col: number, row: number) => (col / 8) * 0.6 + (row / 4) * 0.4;
+---
+
+<svg class="au-mark" viewBox="0 0 188 172" aria-hidden="true">
+	<defs>
+		<linearGradient id="au-mark-g" gradientUnits="userSpaceOnUse" x1="10" y1="10" x2="178" y2="162">
+			<stop class="from"></stop>
+			<stop class="to" offset="1"></stop>
+		</linearGradient>
+	</defs>
+	{links.map(([row, from, to], i) => (
+		<path d={`M${x(from)} ${y(row)}H${x(to)}.01`} pathLength="1" style={`--d:${0.45 + i * 0.16}s`} />
+	))}
+	{dots.map(([col, row, linked]) => (
+		<circle class:list={{ linked }} cx={x(col)} cy={y(row)} r="8.5" style={`--d:${(t(col, row) * 0.45).toFixed(2)}s`} />
+	))}
+</svg>
+
+<style>
+	.from { stop-color: var(--au-accent); }
+	.to { stop-color: var(--au-accent-2); }
+	circle { fill: var(--au-dot); animation: dot 0.35s var(--d) both ease-out; }
+	circle.linked { fill: url(#au-mark-g); }
+	path {
+		stroke: url(#au-mark-g);
+		stroke-width: 3;
+		stroke-dasharray: 1;
+		animation: link 0.3s var(--d) both ease-out;
+	}
+	@keyframes dot { from { opacity: 0; } }
+	@keyframes link { from { stroke-dashoffset: 1; } }
+	@media (prefers-reduced-motion: reduce) {
+		circle, path { animation: none; }
+	}
+</style>

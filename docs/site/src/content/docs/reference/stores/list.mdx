@@ -7,9 +7,9 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="stores-list" />
+List stores. By default all stores are returned (the CLI auto-pages); `--max-results` caps the total returned and stops paging once reached. `--name` filters server-side to stores with that exact name (the API matches exactly, not as a substring or pattern).
 
-List stores. By default all stores are returned (the CLI auto-pages); --max-results caps the total returned and stops paging once reached. --name filters server-side to stores with that exact name (the API matches exactly, not as a substring or pattern).
+<CommandDemo slug="stores-list" />
 
 ## Usage
 
@@ -20,15 +20,15 @@ ofga stores list [flags]
 ## Examples
 
 ```sh
-  ofga stores list
-  ofga stores list --name dev
+ofga stores list
+ofga stores list --name dev
 ```
 
 ## Flags
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `--limit` | alias for --max-results | `0` |
+| `--limit` | alias for `--max-results` | `0` |
 | `--max-results` | cap the total number of stores returned (0 = unbounded) | `0` |
 | `--name` | only stores with this exact name (filtered server-side) |   |
 

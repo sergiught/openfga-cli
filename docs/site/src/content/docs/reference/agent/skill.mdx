@@ -19,10 +19,10 @@ ofga agent skill
 
 Install the SKILL.md that ships inside this ofga binary.
 
-By default it goes to ~/.claude/skills/ofga/SKILL.md (Claude Code). --project
-installs to ./.claude/skills/ofga/SKILL.md instead, and --dir \<path> to
+By default it goes to ~/.claude/skills/ofga/SKILL.md (Claude Code). `--project`
+installs to ./.claude/skills/ofga/SKILL.md instead, and `--dir` \<path> to
 \<path>/ofga/SKILL.md for any other agent. A file with identical content is left
-alone; a different one is replaced only after confirmation or with --force.
+alone; a different one is replaced only after confirmation or with `--force`.
 
 ```sh
 ofga agent skill install [flags]
@@ -31,9 +31,9 @@ ofga agent skill install [flags]
 **Examples**
 
 ```sh
-  ofga agent skill install
-  ofga agent skill install --project
-  ofga agent skill install --dir ~/.config/other-agent/skills --force
+ofga agent skill install
+ofga agent skill install --project
+ofga agent skill install --dir ~/.config/other-agent/skills --force
 ```
 
 | Flag | Description | Default |
@@ -53,7 +53,7 @@ ofga agent skill show
 **Examples**
 
 ```sh
-  ofga agent skill show
+ofga agent skill show
 ```
 
 <details>

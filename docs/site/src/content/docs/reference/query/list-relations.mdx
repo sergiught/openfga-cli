@@ -5,7 +5,7 @@ sidebar:
   order: 104
 ---
 
-List the relations a user has on an object. Without --relation, every relation defined on the object's type in the latest authorization model is tested; --relation narrows that to the ones you name (repeatable).
+List the relations a user has on an object. Without `--relation`, every relation defined on the object's type in the latest authorization model is tested; `--relation` narrows that to the ones you name (repeatable).
 
 This issues one batch-check per chunk of relations, so it needs OpenFGA >= 1.8.0.
 
@@ -18,9 +18,9 @@ ofga query list-relations [user] [object] [flags]
 ## Examples
 
 ```sh
-  ofga query list-relations user:anne document:roadmap
-  ofga query list-relations --user user:anne --object document:roadmap
-  ofga query list-relations user:anne document:roadmap --relation viewer --relation editor
+ofga query list-relations user:anne document:roadmap
+ofga query list-relations --user user:anne --object document:roadmap
+ofga query list-relations user:anne document:roadmap --relation viewer --relation editor
 ```
 
 ## Flags
@@ -30,7 +30,7 @@ ofga query list-relations [user] [object] [flags]
 | `--consistency` | read consistency: HIGHER_CONSISTENCY, MINIMIZE_LATENCY, UNSPECIFIED (default HIGHER_CONSISTENCY) |   |
 | `--context` | JSON object of condition context |   |
 | `--contextual-tuple` | contextual tuple as user,relation,object (repeatable) | `[]` |
-| `--contextual-tuples-file` | read contextual tuples from a JSON, JSONL, YAML or CSV file (same shape as tuples write --file); "-" reads stdin |   |
+| `--contextual-tuples-file` | read contextual tuples from a JSON, JSONL, YAML or CSV file (same shape as tuples write `--file`); "-" reads stdin |   |
 | `--object` | object (alternative to the positional arg) |   |
 | `--relation` | relation to test (repeatable; default: every relation on the object's type) | `[]` |
 | `--user` | user (alternative to the positional arg) |   |

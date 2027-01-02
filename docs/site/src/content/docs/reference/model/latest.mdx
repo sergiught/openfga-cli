@@ -7,11 +7,11 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="model-latest" />
-
 Fetch the store's most recent authorization model.
 
-Output: the `.fga` DSL by default, the raw model JSON/YAML with --json/--yaml, and a compact model_id/schema/types summary with --plain (or -o table).
+Output: the `.fga` DSL by default, the raw model JSON/YAML with `--json`/`--yaml`, and a compact model_id/schema/types summary with `--plain` (or -o table).
+
+<CommandDemo slug="model-latest" />
 
 ## Usage
 
@@ -22,8 +22,8 @@ ofga model latest
 ## Examples
 
 ```sh
-  ofga model latest
-  ofga model latest --json
+ofga model latest
+ofga model latest --json
 ```
 
 <details>

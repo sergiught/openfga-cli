@@ -13,7 +13,8 @@ Set Width 2000
 Set Height 1300
 Set Padding 20
 Set TypingSpeed 80ms
-Set Theme "Catppuccin Mocha"
+Set Theme { "name": "ofga aurora", "background": "#0C1016", "foreground": "#E4EAEF", "cursor": "#43D9E4", "selection": "#263347", "black": "#1A2331", "red": "#FF6B85", "green": "#86EDA0", "yellow": "#FFC24B", "blue": "#6CB8F5", "magenta": "#F67FC6", "cyan": "#43D9E4", "white": "#E4EAEF", "brightBlack": "#768496", "brightRed": "#FF6B85", "brightGreen": "#86EDA0", "brightYellow": "#FFC24B", "brightBlue": "#6CB8F5", "brightMagenta": "#F67FC6", "brightCyan": "#43D9E4", "brightWhite": "#FFFFFF" }
+Env PS1 "\[\e[1;36m\]❯\[\e[0m\] "
 
 # --- hidden setup: isolate config, point at the `make demo` stack, and seed a
 # fresh store with the folder/document hierarchy example (one safe rewrite plus
@@ -29,11 +30,12 @@ Type "ofga profiles set audience https://api.openfga.local/" Enter
 Type "ofga store create optimize-demo --use" Enter Sleep 1s
 Type "ofga model write --file examples/model-optimize/hierarchy.fga" Enter Sleep 1s
 Type "clear" Enter
-Show
-
-# --- launch the TUI on the fresh store and open the Model tab ---
 Type "ofga" Enter
 Sleep 2s
+Show
+
+# --- open the Model tab ---
+Sleep 1s
 Type "3" Sleep 2s
 
 # Benchmark the model on synthesized data, then step through the check rows.
@@ -55,5 +57,6 @@ Type "w" Sleep 4s
 Type "y" Sleep 3s
 
 # quit cleanly
+Hide
 Ctrl+C
 Sleep 1s

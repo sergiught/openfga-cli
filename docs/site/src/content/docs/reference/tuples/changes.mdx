@@ -7,9 +7,9 @@ sidebar:
 
 import CommandDemo from '../../../../components/CommandDemo.astro';
 
-<CommandDemo slug="tuples-changes" />
+Show tuple changes. By default all currently available changes are returned (the CLI auto-pages); `--max-results` (alias `--limit`) caps the total returned. `--page-size` only tunes the per-request page.
 
-Show tuple changes. By default all currently available changes are returned (the CLI auto-pages); --max-results (alias --limit) caps the total returned. --page-size only tunes the per-request page.
+<CommandDemo slug="tuples-changes" />
 
 ## Usage
 
@@ -20,9 +20,9 @@ ofga tuples changes [flags]
 ## Examples
 
 ```sh
-  ofga tuples changes
-  ofga tuples changes --type document
-  ofga tuples changes --max-results 100
+ofga tuples changes
+ofga tuples changes --type document
+ofga tuples changes --max-results 100
 ```
 
 ## Flags
@@ -30,8 +30,8 @@ ofga tuples changes [flags]
 | Flag | Description | Default |
 | --- | --- | --- |
 | `--continuation-token` | resume from a token returned by an earlier run |   |
-| `--cursor-file` | write the next continuation token to this file (read it back with --continuation-token) |   |
-| `--limit` | alias for --max-results | `0` |
+| `--cursor-file` | write the next continuation token to this file (read it back with `--continuation-token`) |   |
+| `--limit` | alias for `--max-results` | `0` |
 | `--max-results` | cap the total number of changes returned (0 = unbounded) | `0` |
 | `--page-size` | per-request page size (0 = server default; not a total cap) | `50` |
 | `--start-time` | only changes at/after this RFC3339 time |   |
