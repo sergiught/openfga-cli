@@ -23,11 +23,13 @@ json and yaml accept three shapes:
 jsonl is one such tuple (or read-export entry) per line.
 
 csv columns, in any order (unknown columns are an error):
-  user_type, user_id, user_relation, relation, object_type, object_id,
-  condition_name, condition_context
-  user_type, user_id, relation, object_type and object_id are required.
-  user_relation builds a userset subject (group:eng#member).
-  condition_context is a JSON object inside a single csv field.
+```
+user_type, user_id, user_relation, relation, object_type, object_id,
+condition_name, condition_context
+user_type, user_id, relation, object_type and object_id are required.
+user_relation builds a userset subject (group:eng#member).
+condition_context is a JSON object inside a single csv field.
+```
 
 Unknown fields are rejected rather than silently ignored.
 

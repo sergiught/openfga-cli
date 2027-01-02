@@ -100,6 +100,14 @@ func TestEscapeMDXWritesFlagsAsCode(t *testing.T) {
 	}
 }
 
+func TestHelpTextFencesIndentedLines(t *testing.T) {
+	in := "Load it with --now:\n\n\tofga x > \"${f[1]}/$(brew --prefix)\"\n\nForms:\n  check <user>\n    more\n\nShapes:\n\n  - a {user}\n    or --file\n"
+	want := "Load it with `--now`:\n\n```\nofga x > \"${f[1]}/$(brew --prefix)\"\n```\n\nForms:\n```\ncheck <user>\n  more\n```\n\nShapes:\n\n  - a \\{user}\n    or `--file`"
+	if got := helpText(in); got != want {
+		t.Errorf("helpText =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestEscapeBareURLs(t *testing.T) {
 	tests := []struct {
 		name string

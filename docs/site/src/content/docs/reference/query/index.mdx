@@ -8,11 +8,13 @@ sidebar:
 Ask authorization questions.
 
 Positional argument order mirrors the OpenFGA API for each call, so it differs between subcommands:
-  check        \<user> \<relation> \<object>   (user first)
-  list-objects \<type> \<relation> \<user>     (user last)
-  list-users   \<object> \<relation>          (object first, `--type` for the user filter)
-  list-relations \<user> \<object>            (user first)
-  expand       \<relation> \<object>
+```
+check        <user> <relation> <object>   (user first)
+list-objects <type> <relation> <user>     (user last)
+list-users   <object> <relation>          (object first, --type for the user filter)
+list-relations <user> <object>            (user first)
+expand       <relation> <object>
+```
 Use the named flags (`--user`/`--relation`/`--object`) where available if the order is easy to mix up.
 
 | Command | Description |
