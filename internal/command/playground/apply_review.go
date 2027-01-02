@@ -672,5 +672,8 @@ func appliedWords(msg modelAppliedMsg) (string, bool) {
 	case msg.behind > 1:
 		return wrote + ". " + itoa(msg.behind) + " assertions stay on the old one (m switches)", false
 	}
+	if msg.origin.modelID == "" {
+		return "Wrote the model", false
+	}
 	return wrote + "; the old one stays (m switches)", false
 }

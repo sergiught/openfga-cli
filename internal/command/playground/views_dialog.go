@@ -452,6 +452,8 @@ func (m Model) dialogContent() (string, string) {
 		if m.loading && len(m.models) == 0 {
 			w, _ := m.sh.DialogSize()
 			inner = m.loadingLine("loading models…", w)
+		} else if m.modelsFailed && len(m.models) == 0 {
+			inner = style.Faint.Render("Could not load the versions. Close this and press m to try again.")
 		}
 		// As tall as all the models need, filtered or not, so the box does not
 		// move while a filter is typed: the filter's row, then two per model.

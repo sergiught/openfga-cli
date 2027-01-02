@@ -346,13 +346,6 @@ func (m Model) apiLogTabIsBody() bool {
 	return m.apiLogTab == apiLogTabReqBody || m.apiLogTab == apiLogTabRespBody
 }
 
-// apiLogDetailDrawn is whether the API Logs detail pane is on screen: beside
-// the list, or full-width once tab opened it in a narrow window. "v" only
-// changes what that pane shows.
-func (m Model) apiLogDetailDrawn() bool {
-	return m.hasDetail() && (!m.splitNarrow() || m.detailFull)
-}
-
 // filterTyping is whether the active list's "/" filter is taking the keys.
 func (m Model) filterTyping() bool {
 	if m.section == secAPILogs && m.apiLogFiltering {

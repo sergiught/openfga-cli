@@ -442,7 +442,7 @@ func authMethodIndex(m string) int {
 //
 //	add:  [name, api_url, store_id, model_id, auth_method, <method fields…>]
 //	edit: [api_url, store_id, model_id, auth_method, <method fields…>]
-func buildProfileForm(add bool, method string, w int, secret func(string) error) *field.Form {
+func buildProfileForm(add bool, method string, w int, keeps bool, secret func(string) error) *field.Form {
 	var fields []*field.Field
 	if add {
 		fields = append(fields, field.NewExample("Profile name", "staging").WithSubmitCheck(vRequired("Profile name required")))
@@ -454,20 +454,20 @@ func buildProfileForm(add bool, method string, w int, secret func(string) error)
 		field.NewSelect(authMethod, authMethods, authMethodIndex(method)),
 	)
 	// On edit we never pre-fill stored secrets, so the placeholder tells the
-	// user that leaving a secret blank keeps the current one.
-	secretPlaceholder := func(add bool, hint string) string {
-		if add {
+	// user that leaving a secret blank keeps the current one, if there is one.
+	secretPlaceholder := func(hint string) string {
+		if !keeps {
 			return hint
 		}
 		return "leave blank to keep current"
 	}
 	switch method {
 	case config.AuthAPIToken:
-		fields = append(fields, field.New("API token", secretPlaceholder(add, "token")).Secret().WithSubmitCheck(secret))
+		fields = append(fields, field.New("API token", secretPlaceholder("token")).Secret().WithSubmitCheck(secret))
 	case config.AuthClientCredentials:
 		fields = append(fields,
 			field.New("Client ID", "client id"),
-			field.New("Client secret", secretPlaceholder(add, "client secret")).Secret().WithSubmitCheck(secret),
+			field.New("Client secret", secretPlaceholder("client secret")).Secret().WithSubmitCheck(secret),
 			field.New("Token URL", issuerURLExample).WithValidate(vTokenURL).Masked(cli.RedactedURL),
 			field.New("Audience", "https://api.us1.fga.dev/"),
 			field.New("Scopes", "space-separated (optional)"),

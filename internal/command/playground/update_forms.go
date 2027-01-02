@@ -450,7 +450,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if err != nil {
 				if saved {
-					m.populateProfiles()
+					m.refreshProfileRows()
 					var reconnect tea.Cmd
 					if connectErr != nil {
 						reconnect = m.cannotConnectCmd(name, connectErr)
@@ -483,7 +483,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd := m.configSaveErrCmd(err)
 				return m, cmd
 			}
-			m.populateProfiles()
+			m.refreshProfileRows()
 			if connectErr != nil {
 				cmd := m.cannotConnectCmd(name, connectErr)
 				return m, cmd
@@ -736,18 +736,8 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refuseNoModel()
 			return m, nil
 		}
-		// A relation the object's type lacks could only come back as an error.
-		// With no model loaded there is nothing to judge it by.
-		if mode != "list-relations" && len(m.graph.Types) > 0 {
-			// list-objects asks for a bare type.
-			typ, _, _ := strings.Cut(c, ":")
-			has, err := m.graph.RelationsForObject(typ + ":")
-			if err != nil {
-				return refuse(2, upperFirst(err.Error()))
-			}
-			if !slices.Contains(has, b) {
-				return refuse(1, noRelation(typ, b, has))
-			}
+		if at, why := m.questionMisfit(mode, b, c); why != "" {
+			return refuse(at, why)
 		}
 		// list-relations tests every relation on the object's type; resolve them
 		// from the model up front so a missing or relationless type surfaces as a
@@ -768,6 +758,25 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, send
 	}
 	return m, cmd
+}
+
+// questionMisfit is the part of mode's question that the model does not have,
+// and the field it is in, or "". It could only come back as an error. With no
+// model loaded there is nothing to judge it by.
+func (m Model) questionMisfit(mode, relation, object string) (int, string) {
+	if mode == "list-relations" || len(m.graph.Types) == 0 {
+		return 0, ""
+	}
+	// list-objects asks for a bare type.
+	typ, _, _ := strings.Cut(object, ":")
+	has, err := m.graph.RelationsForObject(typ + ":")
+	if err != nil {
+		return 2, upperFirst(err.Error())
+	}
+	if !slices.Contains(has, relation) {
+		return 1, noRelation(typ, relation, has)
+	}
+	return 0, ""
 }
 
 // sendQuery starts mode's query. Who has the letters is the caller's: the user
@@ -858,6 +867,11 @@ func (m Model) fillAndSend(mode string, values [3]string, qctx queryCtx) (tea.Mo
 		m.qform.Blur()
 	}
 	m.refreshQuerySuggestions()
+	// A recorded question or a tuple can be older than the model.
+	if _, why := m.questionMisfit(mode, values[1], values[2]); why != "" {
+		m.setQueryError(why)
+		return m, nil
+	}
 	var rels []string
 	if mode == "list-relations" {
 		if m.knownNoModel() {

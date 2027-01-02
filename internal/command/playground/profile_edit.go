@@ -63,14 +63,18 @@ func (m Model) newProfileForm(add bool, method string, w int) *field.Form {
 	if method == config.AuthClientCredentials {
 		kept, missing = auth.ClientSecret, "Client secret required"
 	}
+	held := !add && kept != "" && method == auth.Method
 	var f *field.Form
-	f = buildProfileForm(add, method, w, func(typed string) error {
+	f = buildProfileForm(add, method, w, held, func(typed string) error {
 		urlAt := 0
 		if add {
 			urlAt = 1
 		}
-		keeps := !add && kept != "" && method == auth.Method && sameServer(f.Values()[urlAt], stored.APIURL)
+		keeps := held && sameServer(f.Values()[urlAt], stored.APIURL)
 		why := missing
+		if held && !keeps {
+			why += ": the API URL changed"
+		}
 		if keeps && method == config.AuthClientCredentials {
 			at := slices.Index(profileFieldKeys(add, method), "token_url")
 			if keeps = sameServer(f.Values()[at], auth.TokenURL); !keeps {

@@ -715,10 +715,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer list open
 		}
 		if msg.err != nil {
+			m.modelsFailed = true
 			return m, m.toastLoad("models", msg.err)
 		}
 		m.heard(nil)
-		m.models, m.modelsCapped, m.modelBefore = msg.models, msg.capped, msg.before
+		m.models, m.modelsCapped, m.modelBefore, m.modelsFailed = msg.models, msg.capped, msg.before, false
 		m.versionDiffs = map[string]versionDiff{}
 		// A model written since the list was asked for is not in it.
 		if i := slices.IndexFunc(m.models, func(a openfga.AuthorizationModel) bool { return a.ID == m.modelID }); i >= 0 {
@@ -2018,6 +2019,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m, cmd
 	}
 	if key == "r" && m.retriesOnR() {
+		// Its answer brings the rest back too.
+		if h, ok := m.failedQuestion(); ok {
+			return m.rerunHistory(h)
+		}
 		cmd := m.retry()
 		return m, cmd
 	}
