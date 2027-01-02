@@ -178,9 +178,10 @@ Events are read and replayed in this order:
 | 5 | `snapshot.organization.member` | `organization.member.added` | `read:organizations`, `read:organization_members` |
 | 6 | `snapshot.organization.member.role` | `organization.member.role.assigned` | `read:organizations`, `read:organization_members`, `read:organization_member_roles` |
 
-All requests go through one client that makes up to 5 attempts at a request
-and has no overall timeout. Lists are read in pages of 100, and per-item
-requests run up to 8 at a time.
+All requests go through one client. It makes up to 5 attempts at a request that
+Auth0 answers with a server error, and does not repeat one whose connection
+fails: run the command again with `--resume`. There is no overall timeout.
+Lists are read in pages of 100, and per-item requests run up to 8 at a time.
 
 ### Connections
 
@@ -918,10 +919,10 @@ place when the user cache directory cannot be found; without it, the run
 stops with `no place for the work file` and the hint
 `pass --state FILE to choose where the work file goes`.
 
-A new run that finds an unfinished file at its path replaces it and says so:
-`discarding the unfinished run from 2026-11-27 09:30 UTC at <path>`. When the
-unfinished file holds a store copy `drift` can still use, the note reads
-`discarding the unfinished run at <path>; keeping its store copy`.
+A new run that finds an earlier run's file at its path replaces it and says so:
+`discarding the earlier run from 2026-11-27 09:30 UTC at <path>`. When the
+earlier file holds a store copy `drift` can still use, the note reads
+`discarding the earlier run at <path>; keeping its store copy`.
 
 ### `--resume`
 

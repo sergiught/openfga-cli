@@ -746,7 +746,7 @@ func TestKeptCopyInterruptedCatchUp(t *testing.T) {
 	if tok := firstOrganizationToken(fs, reqs); tok != "organization|104" {
 		t.Errorf("the next run started from %q", tok)
 	}
-	if !strings.Contains(stderr, "discarding the unfinished run at ") {
+	if !strings.Contains(stderr, "discarding the earlier run at ") {
 		t.Errorf("no unfinished-run line:\n%s", stderr)
 	}
 	if fresh := freshVerdict(t, fs, mp); !reflect.DeepEqual(got, fresh) {
@@ -789,7 +789,7 @@ func TestKeptCopyAfterFailedWrites(t *testing.T) {
 	fs.failAt = nil
 	fs.replayLog() // the fake does not apply /write to its tuples itself
 	got, stderr := driftVerdict(t, fs, mp, state)
-	if !strings.Contains(stderr, "discarding the unfinished run at ") {
+	if !strings.Contains(stderr, "discarding the earlier run at ") {
 		t.Errorf("no unfinished-run line:\n%s", stderr)
 	}
 	if fresh := freshVerdict(t, fs, mp); !reflect.DeepEqual(got, fresh) {
@@ -813,7 +813,7 @@ func TestKeptCopyUnfinishedRunLine(t *testing.T) {
 	}
 	useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
 	_, stderr = driftVerdict(t, fs, mp, state)
-	if want := "discarding the unfinished run at " + state + "; keeping its store copy"; strings.Count(stderr, want) != 1 {
+	if want := "discarding the earlier run at " + state + "; keeping its store copy"; strings.Count(stderr, want) != 1 {
 		t.Errorf("want one line %q:\n%s", want, stderr)
 	}
 }

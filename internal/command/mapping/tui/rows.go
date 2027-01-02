@@ -261,10 +261,10 @@ func highlightTemplates(s string, open bool) (string, bool) {
 		if open {
 			i := strings.Index(s, "}}")
 			if i < 0 {
-				b.WriteString(templateStyle.Render(s))
+				b.WriteString(templateStyle().Render(s))
 				return b.String(), true
 			}
-			b.WriteString(templateStyle.Render(s[:i+2]))
+			b.WriteString(templateStyle().Render(s[:i+2]))
 			s, open = s[i+2:], false
 			continue
 		}
@@ -279,7 +279,9 @@ func highlightTemplates(s string, open bool) (string, bool) {
 	return b.String(), open
 }
 
-var templateStyle = lipgloss.NewStyle().Foreground(style.Keyword)
+// templateStyle is a function because the theme is chosen after the program
+// starts.
+func templateStyle() lipgloss.Style { return lipgloss.NewStyle().Foreground(style.Keyword) }
 
 // faintly renders a fragment that is often empty — the list marker — without
 // wrapping nothing in escapes.

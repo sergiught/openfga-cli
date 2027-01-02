@@ -59,11 +59,26 @@ func readError(ctx context.Context, err error, what string, scopes []string) err
 			fmt.Errorf("Auth0 is rate limiting reads of %s; try again shortly", what))
 	case clierr.IsConnErr(err):
 		return clierr.WithCode(clierr.CodeNetwork,
-			clierr.WithKind(clierr.KindNetwork, fmt.Errorf("could not reach Auth0 reading %s: %w", what, err)))
+			clierr.WithKind(clierr.KindNetwork, &unreachable{what: what, err: err}))
 	}
 
 	return fmt.Errorf("reading %s: %w", what, err)
 }
+
+// unreachable is a failure to get through to Auth0 at all.
+type unreachable struct {
+	what string
+	err  error
+}
+
+func (u *unreachable) Error() string {
+	return fmt.Sprintf("could not reach Auth0 reading %s: %v", u.what, u.err)
+}
+
+func (u *unreachable) Unwrap() error { return u.err }
+
+// FriendlyAsIs keeps clierr.Friendly from blaming the OpenFGA server.
+func (u *unreachable) FriendlyAsIs() {}
 
 // apiMessage is the "message" Auth0 put in an error body, or the HTTP status
 // text when there is none.

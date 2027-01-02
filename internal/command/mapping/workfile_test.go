@@ -201,7 +201,7 @@ func TestExistingFileIsReplacedWithANotice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v\n%s", err, stderr)
 	}
-	want := "discarding the unfinished run from 2026-11-19 14:03 UTC at " + found[0]
+	want := "discarding the earlier run from 2026-11-19 14:03 UTC at " + found[0]
 	if strings.Count(stderr, "discarding") != 1 || !strings.Contains(stderr, want) {
 		t.Errorf("want one line %q:\n%s", want, stderr)
 	}

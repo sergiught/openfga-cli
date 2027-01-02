@@ -2,6 +2,7 @@ package mapping
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -121,6 +122,8 @@ type fakeStore struct {
 	// getStoreStatus, when > 0, makes GET /stores/{id} answer with it, as a
 	// credential that may read and write tuples but not the store's metadata does.
 	getStoreStatus int
+	// getStoreCode is that answer's code, store_lookup_rejected when empty.
+	getStoreCode string
 	// changes is the store's change log, oldest first. The fake appends to it on
 	// every accepted /write (writes and deletes), stamped with fs.now().
 	changes []fakeChange
@@ -280,7 +283,7 @@ func newFakeStore(t *testing.T, stored ...map[string]any) *fakeStore {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/stores/"+applyStoreID):
 			if fs.getStoreStatus > 0 {
 				w.WriteHeader(fs.getStoreStatus)
-				_, _ = fmt.Fprintf(w, `{"code":"store_lookup_rejected","message":"answered %d"}`, fs.getStoreStatus)
+				_, _ = fmt.Fprintf(w, `{"code":%q,"message":"answered %d"}`, cmp.Or(fs.getStoreCode, "store_lookup_rejected"), fs.getStoreStatus)
 				return
 			}
 			_, _ = io.WriteString(w, `{"id":"`+applyStoreID+`","name":"acme"}`)
